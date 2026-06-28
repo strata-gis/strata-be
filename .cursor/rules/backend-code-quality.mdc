@@ -27,7 +27,7 @@ alwaysApply: true
 ## Clean Code
 
 - Code and identifiers in **English**
-- Explicit names: `createAdVariantService` not `handleCreate`, `AdVariantRepository` not `Repo`
+- Explicit names: `createCreditsService` not `handleCreate`, `CreditsRepository` not `Repo`
 - Single responsibility per module
 - No monolithic route files with mixed concerns
 
@@ -43,6 +43,13 @@ alwaysApply: true
 - Never swallow errors — log and rethrow or return structured error responses
 - Use Fastify's `reply.code(status).send({ error, message })` pattern
 
+## Data Privacy
+
+- Default: persist only layer **metadata** (names, fields, CRS, aliases) in `index` models/jobs — no geometries, coordinates, or sample values unless a schema field explicitly opts in
+- Analytics `events`: store metadata only (`provider`, `model`, `tokens`, `toolName`, `tier`) — never prompt/response body
+- Gateway proxy: do not log full request/response payloads in production; structured metadata logging only
+- Integration tests: use synthetic fixtures; never commit real GIS coordinates in test data
+
 ## Testing Policy
 
 ### Unit tests (local / CI)
@@ -56,7 +63,7 @@ alwaysApply: true
 
 - Required for new or changed **routes**, **Swagger schemas**, and critical **Prisma** flows
 - Boot a real Fastify app instance; use an isolated database or staging environment
-- Verify request/response shapes match OpenAPI (`/docs/json`) — this is the frontend contract
+- Verify request/response shapes match OpenAPI (`/docs/json`) — this is the Strata Desktop client contract
 - Run `npx prisma migrate deploy` against staging before promoting to production
 
 ### Production smoke tests (read-only)
@@ -78,19 +85,19 @@ tests/
 
 ```typescript
 // ❌ BAD — logic + DB in route
-fastify.post('/ad-variants', async (req, reply) => {
+fastify.post('/credits/consume', async (req, reply) => {
   const body = req.body as any;
-  if (!body.name) return reply.code(400).send({ error: 'missing name' });
-  const adVariant = await prisma.adVariant.create({ data: body });
-  return adVariant;
+  if (!body.amount) return reply.code(400).send({ error: 'missing amount' });
+  const entry = await prisma.creditLedger.create({ data: body });
+  return entry;
 });
 
 // ✅ GOOD — schema validation + service + typed response
-fastify.post('/ad-variants', {
-  schema: createAdVariantSchema,
+fastify.post('/credits/consume', {
+  schema: consumeCreditsSchema,
   handler: async (req, reply) => {
-    const adVariant = await adVariantService.create(req.body);
-    return reply.code(201).send(adVariant);
+    const result = await creditsService.consume(req.body);
+    return reply.code(200).send(result);
   },
 });
 ```

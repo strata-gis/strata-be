@@ -9,7 +9,7 @@ alwaysApply: false
 ## Schema
 
 - Single schema file at `prisma/schema.prisma`
-- Model names: PascalCase (`ScanRequest`, `Advert`); every model declares a snake_case table name with `@@map` (`scan_requests`, `adverts`)
+- Model names: PascalCase (`CreditLedger`, `Account`); every model declares a snake_case table name with `@@map` (`credit_ledger`, `accounts`)
 - Field names: camelCase (`createdAt`, `accountId`)
 - Always include `createdAt` and `updatedAt` on models
 - Define both sides of relations with `@relation`
@@ -20,14 +20,14 @@ alwaysApply: false
 - Use `prisma migrate dev` for **development only** (creates migration + applies locally)
 - Use `prisma migrate deploy` for **staging and production** — never `migrate dev` in deployed environments
 - Review generated SQL before applying
-- Use descriptive migration names (e.g. `add_ad_status_index`)
+- Use descriptive migration names (e.g. `add_credit_ledger_user_index`)
 - Never edit applied migration files — create a new migration instead
 
 ### Staging gate (before production)
 
 1. Apply migration on staging: `npx prisma migrate deploy`
 2. Run integration tests against staging DB and critical API flows
-3. Confirm frontend can regenerate client from staging Swagger if contract changed
+3. Confirm Strata Desktop can consume updated staging Swagger at `/docs/json` if contract changed
 4. Only then promote the same migration to production
 
 ### Production data safety in tests
@@ -39,19 +39,19 @@ alwaysApply: false
 ## Data Access
 
 - All Prisma queries live in repository files: `src/modules/<domain>/<domain>.repository.ts`
-- Repositories are factory functions (`createScanRepository(client = prisma)`) — no classes
+- Repositories are factory functions (`createCreditsRepository(client = prisma)`) — no classes
 - Services call repositories — never import the Prisma client in routes or services directly
 - Export a singleton Prisma client from `src/core/prisma.ts` (Prisma 7 with `@prisma/adapter-pg`; the generated client lives in `src/generated/prisma`)
 
 ```typescript
 // ✅ GOOD — repository layer
-export async function findAdVariantsByStatus(status: string) {
-  return prisma.adVariant.findMany({ where: { status } });
+export async function findLedgerEntriesByUserId(userId: string) {
+  return prisma.creditLedger.findMany({ where: { userId } });
 }
 
 // ❌ BAD — Prisma in route handler
-fastify.get('/ad-variants', async () => {
-  return prisma.adVariant.findMany();
+fastify.get('/credits/balance', async () => {
+  return prisma.creditLedger.findMany();
 });
 ```
 

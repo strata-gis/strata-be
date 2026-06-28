@@ -29,6 +29,8 @@ prisma/
   migrations/               # Prisma migrations
 ```
 
+Async work runs in `src/worker.ts` via BullMQ queues defined in `src/core/queue.ts` (e.g. `index-embedding`, `billing-webhooks`).
+
 ## Fastify Conventions
 
 - Register routes as Fastify plugins under `src/modules/<domain>/`
@@ -40,7 +42,7 @@ prisma/
 
 - Every endpoint must have schema definitions for params, body, and response
 - Swagger UI served at `/docs`, JSON spec at `/docs/json`
-- Keep schemas as the single source of truth — frontend generates its client from this spec
+- Keep schemas as the single source of truth — Strata Desktop consumes the OpenAPI spec at `/docs/json`
 - When adding or changing endpoints, verify the Swagger output is correct before merging
 
 ## Layer Separation
