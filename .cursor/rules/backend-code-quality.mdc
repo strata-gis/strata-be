@@ -1,0 +1,96 @@
+---
+description: Backend code quality — 300 line limit, no duplication, clean code
+alwaysApply: true
+---
+
+# Backend Code Quality
+
+## Functional Style (mandatory)
+
+- **The `class` keyword is forbidden** in `src/` and `tests/` (generated code in `src/generated/` is exempt)
+- Services, repositories, connectors and utilities are factory functions: `createXxx(deps)` returning a plain object of closures; no `this`
+- Instance types are derived: `export type Xxx = ReturnType<typeof createXxx>`; narrow dependencies with `Pick<Xxx, 'method'>`
+- Errors are built with factory functions and checked with type guards (`createAppError` / `isAppError` from `src/core/errors.ts`) — never `instanceof` on domain errors
+
+## File Size Limit
+
+- **Maximum 300 lines per file.** Extract services, repositories, schemas, or utilities when exceeded
+- One route plugin per domain area; one service per entity
+
+## No Duplication
+
+- Validation schemas per domain in `src/modules/<domain>/<domain>.schema.ts`; shared envelopes in `src/core/schemas.ts`
+- Shared error handling via a Fastify error handler plugin
+- Reuse repository methods — do not duplicate Prisma queries across services
+- Extract helpers only when duplication is real and stable (rule of three)
+
+## Clean Code
+
+- Code and identifiers in **English**
+- Explicit names: `createAdVariantService` not `handleCreate`, `AdVariantRepository` not `Repo`
+- Single responsibility per module
+- No monolithic route files with mixed concerns
+
+## TypeScript
+
+- Strict mode enabled; no `any`
+- Use schema-inferred types from TypeBox/JSON Schema for request/response
+- Export types from dedicated type files, not inline in route handlers
+
+## Error Handling
+
+- Map domain errors to HTTP status codes in services or a central error handler
+- Never swallow errors — log and rethrow or return structured error responses
+- Use Fastify's `reply.code(status).send({ error, message })` pattern
+
+## Testing Policy
+
+### Unit tests (local / CI)
+
+- Required when changing **services**, **repositories**, or error-mapping logic
+- Mock `PrismaClient` at the repository boundary — never hit a real DB in unit tests
+- Assert HTTP status mapping, validation failures, and domain error branches
+- Keep route handlers thin; test business rules in services, not via full HTTP unless integration
+
+### Integration tests (staging / isolated DB)
+
+- Required for new or changed **routes**, **Swagger schemas**, and critical **Prisma** flows
+- Boot a real Fastify app instance; use an isolated database or staging environment
+- Verify request/response shapes match OpenAPI (`/docs/json`) — this is the frontend contract
+- Run `npx prisma migrate deploy` against staging before promoting to production
+
+### Production smoke tests (read-only)
+
+- Allowed: health checks, authenticated read-only GETs, Swagger `/docs/json` availability
+- Forbidden: bulk deletes, migrations, seed scripts, or repeated non-idempotent writes
+- Ephemeral write tests only with explicit approval, tagged test data, and verified cleanup
+
+### Test layout (when introducing a test suite)
+
+```
+tests/
+  unit/           services, repositories (mocked Prisma)
+  integration/    routes + DB (staging or test container)
+  smoke/          production read-only checks (separate config)
+```
+
+## Examples
+
+```typescript
+// ❌ BAD — logic + DB in route
+fastify.post('/ad-variants', async (req, reply) => {
+  const body = req.body as any;
+  if (!body.name) return reply.code(400).send({ error: 'missing name' });
+  const adVariant = await prisma.adVariant.create({ data: body });
+  return adVariant;
+});
+
+// ✅ GOOD — schema validation + service + typed response
+fastify.post('/ad-variants', {
+  schema: createAdVariantSchema,
+  handler: async (req, reply) => {
+    const adVariant = await adVariantService.create(req.body);
+    return reply.code(201).send(adVariant);
+  },
+});
+```

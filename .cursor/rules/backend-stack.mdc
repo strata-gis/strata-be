@@ -1,0 +1,61 @@
+---
+description: Backend stack — Fastify, Swagger, TypeScript
+globs: "src/**/*.ts"
+alwaysApply: false
+---
+
+# Backend Stack
+
+## Required Technologies
+
+- **Fastify** as the HTTP framework
+- **TypeScript** with strict mode
+- **@fastify/swagger** + **@fastify/swagger-ui** for OpenAPI documentation
+- **Prisma** as the only ORM (see `backend-prisma.mdc`)
+
+## Project Structure
+
+```text
+src/
+  app.ts                    # Fastify instance, plugin registration
+  server.ts                 # HTTP entry point
+  worker.ts                 # BullMQ worker entry point
+  core/                     # config, errors, retry, prisma, queue, sse, schemas, health
+    plugins/                # Fastify plugins (error-handler, cors, swagger)
+  generated/prisma/         # Prisma client output (gitignored)
+  modules/<domain>/         # routes, schema, service, repository per domain
+prisma/
+  schema.prisma             # Database schema
+  migrations/               # Prisma migrations
+```
+
+## Fastify Conventions
+
+- Register routes as Fastify plugins under `src/modules/<domain>/`
+- Define request/response schemas in `src/modules/<domain>/<domain>.schema.ts` and attach to routes
+- Route handlers delegate to services — no business logic in route files
+- Use `@fastify/type-provider-typebox` or JSON Schema for typed routes
+
+## Swagger / OpenAPI
+
+- Every endpoint must have schema definitions for params, body, and response
+- Swagger UI served at `/docs`, JSON spec at `/docs/json`
+- Keep schemas as the single source of truth — frontend generates its client from this spec
+- When adding or changing endpoints, verify the Swagger output is correct before merging
+
+## Layer Separation
+
+```
+Route → Service → Repository → Prisma
+```
+
+- **Route**: parse request, call service, return response
+- **Service**: business rules, orchestration, error mapping
+- **Repository**: Prisma queries, no business logic
+
+## Forbidden
+
+- Express, Hono, or other HTTP frameworks
+- Raw SQL outside Prisma `$queryRaw` with typed parameters
+- Direct Prisma calls inside route handlers
+- Endpoints without Swagger schema definitions
