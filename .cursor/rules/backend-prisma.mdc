@@ -25,6 +25,8 @@ alwaysApply: false
 
 ### Staging gate (before production)
 
+Integration tests must pass locally on Docker (`docker compose` + `migrate deploy` on `strata_test`) before repeating on staging as the pre-production gate.
+
 1. Apply migration on staging: `npx prisma migrate deploy`
 2. Run integration tests against staging DB and critical API flows
 3. Confirm Strata Desktop can consume updated staging Swagger at `/docs/json` if contract changed

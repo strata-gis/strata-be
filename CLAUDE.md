@@ -80,7 +80,32 @@ Route → Service → Repository → Prisma
 7. **Never access Prisma outside repositories.** Singleton at `src/core/prisma.ts`.
 8. **Never use Express, raw SQL drivers, or alternative ORMs.**
 
+## Testing
+
 Add or update tests when changing services, routes, schemas, or repositories.
+
+| Layer | When | Environment |
+| ----- | ---- | ----------- |
+| Unit | services, repositories, error mapping | mock Prisma, no DB |
+| Integration | routes, Swagger schemas, critical Prisma flows | Docker Postgres + Redis |
+| Smoke | health checks, read-only GETs | staging/production only |
+
+Full policy: `.cursor/rules/backend-code-quality.mdc`. Staging gate before production: `.cursor/rules/backend-prisma.mdc`.
+
+### Local integration workflow (Docker)
+
+Integration tests must be **realistic** — boot a real Fastify app against real Postgres and Redis. No in-memory substitutes.
+
+1. `docker compose up -d postgres redis` (Postgres on `:35432`, Redis on `:6380`)
+2. Point `DATABASE_URL` at a dedicated test database (e.g. `strata_test` — not the dev DB)
+3. `npx prisma migrate deploy` against the test database
+4. `npm run test:integration`
+
+Rules:
+
+- Use synthetic fixtures only; never commit real GIS coordinates in test data
+- Verify request/response shapes match OpenAPI at `/docs/json` (Strata Desktop client contract)
+- Repeat integration tests on staging before promoting migrations to production
 
 ## Adding an Endpoint
 
@@ -99,10 +124,12 @@ npm run build                  # Production build (prisma generate first)
 npm start                      # Run built server
 npm run start:worker           # Run built worker
 npx prisma migrate dev         # Create and apply migration (dev only)
-npx prisma migrate deploy      # Apply migrations (staging/production)
+npx prisma migrate deploy      # Apply migrations (staging/production/test DB)
 npx prisma generate            # Regenerate Prisma Client
-npm test                       # All tests; test:unit / test:integration for subsets
-docker compose up -d postgres redis   # Local infra (pg on 35432, redis on 6380)
+docker compose up -d postgres redis   # Required before integration tests (pg 35432, redis 6380)
+npm run test:unit              # Fast; no Docker
+npm run test:integration       # Requires Docker + migrated test DB
+npm test                       # Both layers
 ```
 
 ## Do Not
@@ -113,6 +140,8 @@ docker compose up -d postgres redis   # Local infra (pg on 35432, redis on 6380)
 - Put business logic or Prisma calls in route handlers
 - Ship endpoints without Swagger schema definitions
 - Edit already-applied migration files
+- Use in-memory databases or mock Postgres/Redis in integration tests
+- Run integration tests against the dev or production database
 - Run destructive or non-idempotent tests against production data
 - Persist geometries, coordinates, or sample field values by default — layer metadata only (names, fields, CRS, aliases) unless the data model has explicit opt-in
 - Log or store LLM prompt/response content in analytics events — metadata only (`provider`, `model`, `tokens`, `tool_name`, `tier`)
