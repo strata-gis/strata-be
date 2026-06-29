@@ -1,0 +1,53 @@
+import type { FastifyError, FastifyInstance } from 'fastify';
+import { isAppError } from '../errors.js';
+
+/**
+ * Central error handler. Maps domain AppErrors and Fastify validation errors to the shared
+ * envelope; logs only unexpected 5xx (never request bodies — privacy). Also installs a JSON
+ * not-found handler so 404s share the same contract.
+ */
+export function registerErrorHandler(app: FastifyInstance): void {
+  app.setErrorHandler((error, request, reply) => {
+    if (isAppError(error)) {
+      return reply.code(error.statusCode).send({
+        error: error.code,
+        message: error.message,
+        statusCode: error.statusCode,
+      });
+    }
+
+    const fastifyError = error as FastifyError;
+
+    if (fastifyError.validation) {
+      return reply.code(400).send({
+        error: 'validation_error',
+        message: fastifyError.message,
+        statusCode: 400,
+      });
+    }
+
+    const status = fastifyError.statusCode;
+    if (typeof status === 'number' && status >= 400 && status < 500) {
+      return reply.code(status).send({
+        error: fastifyError.code ?? 'request_error',
+        message: fastifyError.message,
+        statusCode: status,
+      });
+    }
+
+    request.log.error({ err: error }, 'Unhandled error');
+    return reply.code(500).send({
+      error: 'internal_error',
+      message: 'Internal server error',
+      statusCode: 500,
+    });
+  });
+
+  app.setNotFoundHandler((request, reply) => {
+    return reply.code(404).send({
+      error: 'not_found',
+      message: `Route ${request.method} ${request.url} not found`,
+      statusCode: 404,
+    });
+  });
+}

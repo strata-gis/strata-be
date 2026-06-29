@@ -1,0 +1,30 @@
+import { createApp } from './app.js';
+import { createConfig } from './core/config.js';
+import { createPrisma } from './core/prisma.js';
+import { createRedisConnection } from './core/queue.js';
+
+async function main(): Promise<void> {
+  const config = createConfig();
+  const prisma = createPrisma(config.DATABASE_URL);
+  const redis = createRedisConnection(config.REDIS_URL);
+  const app = await createApp({ config, prisma, redis });
+
+  const shutdown = async (signal: string): Promise<void> => {
+    app.log.info({ signal }, 'Shutting down');
+    await app.close();
+    await prisma.$disconnect();
+    redis.disconnect();
+    process.exit(0);
+  };
+  process.on('SIGINT', () => void shutdown('SIGINT'));
+  process.on('SIGTERM', () => void shutdown('SIGTERM'));
+
+  try {
+    await app.listen({ port: config.PORT, host: '0.0.0.0' });
+  } catch (error) {
+    app.log.error(error);
+    process.exit(1);
+  }
+}
+
+void main();

@@ -1,0 +1,118 @@
+// Strata Cloud backend — database schema.
+// Conventions (.cursor/rules/backend-prisma.mdc): PascalCase models with snake_case @@map,
+// camelCase fields, createdAt/updatedAt on every model, @@index on hot paths.
+// Prisma 7 with the @prisma/adapter-pg driver adapter; client output in src/generated/prisma.
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../src/generated/prisma"
+}
+
+// Prisma 7: connection URLs live in prisma.config.ts (migrations use DIRECT_URL);
+// the runtime client connects via the @prisma/adapter-pg driver adapter (src/core/prisma.ts).
+datasource db {
+  provider = "postgresql"
+}
+
+enum Tier {
+  FREE
+  PRO
+  ULTRA
+  ENTERPRISE
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+enum OAuthProvider {
+  GOOGLE
+  APPLE
+}
+
+/// A registered user. Password is optional to allow OAuth-only accounts (B0.2).
+model User {
+  id           String     @id @default(cuid())
+  email        String     @unique
+  passwordHash String?
+  status       UserStatus @default(ACTIVE)
+
+  account         Account?
+  sessions        Session[]
+  apiTokens       ApiToken[]
+  oauthIdentities OAuthIdentity[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("users")
+}
+
+/// Profile + subscription tier, 1:1 with User. Tier drives feature-flags/credits (B1).
+model Account {
+  id          String  @id @default(cuid())
+  userId      String  @unique
+  user        User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  displayName String?
+  tier        Tier    @default(FREE)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("accounts")
+}
+
+/// Refresh-token session for web/JWT flow. Only the SHA-256 hash of the opaque token is stored.
+model Session {
+  id               String    @id @default(cuid())
+  userId           String
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  refreshTokenHash String    @unique
+  userAgent        String?
+  ip               String?
+  expiresAt        DateTime
+  revokedAt        DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+/// Long-lived opaque token for the Strata Desktop / CLI (stored via setPlanSessionToken()).
+/// Only the SHA-256 hash is persisted; tokenPrefix is for display in the UI.
+model ApiToken {
+  id          String    @id @default(cuid())
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name        String?
+  tokenHash   String    @unique
+  tokenPrefix String
+  lastUsedAt  DateTime?
+  expiresAt   DateTime?
+  revokedAt   DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+  @@map("api_tokens")
+}
+
+/// Forward-compatible stub for social login (Google/Apple) — wired in B0.2.
+model OAuthIdentity {
+  id        String        @id @default(cuid())
+  userId    String
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  provider  OAuthProvider
+  subject   String
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([provider, subject])
+  @@index([userId])
+  @@map("oauth_identities")
+}
