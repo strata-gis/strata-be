@@ -1,0 +1,70 @@
+import { describe, expect, it } from 'vitest';
+import { createBillingEventProcessor } from '../../src/modules/billing/billing.webhook.js';
+
+function makeHarness() {
+  const calls = { updateSubscription: [] as any[], setAccountTier: [] as any[], grants: [] as any[] };
+  const repo = {
+    async updateSubscription(accountId: string, data: any) {
+      calls.updateSubscription.push({ accountId, data });
+      return null;
+    },
+    async setAccountTier(accountId: string, tier: string) {
+      calls.setAccountTier.push({ accountId, tier });
+      return null;
+    },
+    async findSubscriptionByCustomer(customer: string) {
+      return customer === 'cus_1' ? { accountId: 'acc1', tier: 'PRO' } : null;
+    },
+    async findPlanByTier(tier: string) {
+      return tier === 'PRO' ? { monthlyCredits: 5_000_000 } : null;
+    },
+  };
+  const creditsService = {
+    async grant(input: any) {
+      calls.grants.push(input);
+      return true;
+    },
+  };
+  const process = createBillingEventProcessor({ repo: repo as never, creditsService: creditsService as never });
+  return { process, calls };
+}
+
+describe('billing event processor', () => {
+  it('checkout.session.completed raises the tier and activates the subscription', async () => {
+    const { process, calls } = makeHarness();
+    await process({
+      eventId: 'evt_1',
+      type: 'checkout.session.completed',
+      object: { customer: 'cus_1', subscription: 'sub_1', metadata: { accountId: 'acc1', tier: 'PRO' } },
+    });
+    expect(calls.setAccountTier).toEqual([{ accountId: 'acc1', tier: 'PRO' }]);
+    expect(calls.updateSubscription[0]).toMatchObject({ accountId: 'acc1', data: { status: 'ACTIVE', tier: 'PRO' } });
+  });
+
+  it('invoice.paid grants the tier monthly credits with an idempotency ref', async () => {
+    const { process, calls } = makeHarness();
+    await process({ eventId: 'evt_2', type: 'invoice.paid', object: { id: 'in_1', customer: 'cus_1' } });
+    expect(calls.grants).toEqual([
+      { accountId: 'acc1', amount: 5_000_000, reason: 'stripe_invoice', refType: 'stripe_invoice', refId: 'in_1' },
+    ]);
+  });
+
+  it('customer.subscription.updated syncs the mapped status', async () => {
+    const { process, calls } = makeHarness();
+    await process({
+      eventId: 'evt_3',
+      type: 'customer.subscription.updated',
+      object: { customer: 'cus_1', status: 'past_due', current_period_end: 1_900_000_000 },
+    });
+    expect(calls.updateSubscription[0].data.status).toBe('PAST_DUE');
+    expect(calls.updateSubscription[0].data.currentPeriodEnd).toBeInstanceOf(Date);
+  });
+
+  it('ignores unknown events and unmapped customers', async () => {
+    const { process, calls } = makeHarness();
+    await process({ eventId: 'e', type: 'payment_intent.created', object: {} });
+    await process({ eventId: 'e2', type: 'invoice.paid', object: { id: 'in_2', customer: 'cus_unknown' } });
+    expect(calls.grants).toHaveLength(0);
+    expect(calls.updateSubscription).toHaveLength(0);
+  });
+});

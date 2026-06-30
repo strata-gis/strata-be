@@ -13,4 +13,8 @@ export default defineConfig({
   datasource: {
     url: directUrl,
   },
+  migrations: {
+    // Seeds the tier catalog + model pricing after migrations (also runnable via `npm run db:seed`).
+    seed: 'tsx prisma/seed.ts',
+  },
 });

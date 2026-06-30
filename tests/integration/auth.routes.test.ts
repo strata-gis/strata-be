@@ -23,6 +23,7 @@ beforeAll(async () => {
   }
   prisma = createPrisma(config.DATABASE_URL);
   redis = createRedisConnection(config.REDIS_URL);
+  await redis.flushdb(); // reset shared rate-limit/state so reruns within a minute stay isolated
   app = await createApp({ config, prisma, redis });
   await prisma.$executeRawUnsafe('TRUNCATE TABLE users CASCADE');
 });

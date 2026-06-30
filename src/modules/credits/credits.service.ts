@@ -1,0 +1,180 @@
+import { badRequest, notFound, paymentRequired } from '../../core/errors.js';
+import type { Database } from '../../core/prisma.js';
+import type { CreditsRepository } from './credits.repository.js';
+
+export interface CreditsServiceDeps {
+  repo: CreditsRepository;
+  prisma: Database;
+}
+
+export interface CreditRef {
+  refType?: string | null;
+  refId?: string | null;
+}
+
+export interface GrantInput {
+  accountId: string;
+  amount: number;
+  reason: string;
+  refType?: string | null;
+  refId?: string | null;
+}
+
+/**
+ * Credits business logic. `CreditBalance` is the authoritative spendable balance; the append-only
+ * `CreditLedger` is the audit log (HOLD/RELEASE are zero-amount memos, only GRANT/DEBIT/REFUND move
+ * the balance, so `available + held == Σ ledger.amount`). Oversell-safety and idempotency come from
+ * guarded conditional updates inside interactive transactions — no Serializable retries needed.
+ */
+export function createCreditsService(deps: CreditsServiceDeps) {
+  const { repo, prisma } = deps;
+
+  async function resolveAccountId(userId: string): Promise<string> {
+    const account = await repo.findAccountIdByUserId(userId);
+    if (!account) {
+      throw notFound('Account not found', 'account_not_found');
+    }
+    return account.id;
+  }
+
+  return {
+    resolveAccountId,
+
+    async getBalance(userId: string): Promise<{ available: number; held: number }> {
+      const accountId = await resolveAccountId(userId);
+      const balance = await repo.findBalance(accountId);
+      return { available: balance?.available ?? 0, held: balance?.held ?? 0 };
+    },
+
+    async getLedger(userId: string, opts: { cursor?: string; limit: number }) {
+      const accountId = await resolveAccountId(userId);
+      const rows = await repo.findLedgerPage(accountId, opts);
+      const hasMore = rows.length > opts.limit;
+      const items = (hasMore ? rows.slice(0, opts.limit) : rows).map((r) => ({
+        id: r.id,
+        type: r.type,
+        amount: r.amount,
+        reason: r.reason,
+        refType: r.refType,
+        refId: r.refId,
+        createdAt: r.createdAt.toISOString(),
+      }));
+      const last = items[items.length - 1];
+      return { items, nextCursor: hasMore && last ? last.id : null };
+    },
+
+    /** Reserve credits before an LLM call. Throws 402 when insufficient. Returns the hold id. */
+    async hold(accountId: string, amount: number, ref: CreditRef = {}): Promise<string> {
+      if (amount <= 0) {
+        throw badRequest('Hold amount must be positive', 'invalid_amount');
+      }
+      return prisma.$transaction(async (tx) => {
+        const reserved = await repo.reserveAvailable(accountId, amount, tx);
+        if (reserved.count === 0) {
+          throw paymentRequired('Insufficient credits', 'insufficient_credits');
+        }
+        const hold = await repo.createHold({ accountId, amount, refType: ref.refType, refId: ref.refId }, tx);
+        await repo.createLedgerEntry(
+          { accountId, type: 'HOLD', amount: 0, reason: 'hold', refType: ref.refType, refId: ref.refId },
+          tx,
+        );
+        return hold.id;
+      });
+    },
+
+    /** Charge actual consumption against an open hold and refund the unused reservation. Idempotent. */
+    async settle(holdId: string, actualCredits: number): Promise<void> {
+      await prisma.$transaction(async (tx) => {
+        const hold = await repo.findHold(holdId, tx);
+        if (!hold || hold.status !== 'OPEN') {
+          return;
+        }
+        const transitioned = await repo.transitionHold(holdId, 'SETTLED', actualCredits, tx);
+        if (transitioned.count === 0) {
+          return; // lost the race — already settled/released
+        }
+        const charged = Math.max(0, Math.min(actualCredits, hold.amount));
+        const refund = hold.amount - charged;
+        await repo.adjustBalance(hold.accountId, refund, -hold.amount, tx);
+        await repo.createLedgerEntry(
+          {
+            accountId: hold.accountId,
+            type: 'DEBIT',
+            amount: -charged,
+            reason: 'settle',
+            refType: hold.refType,
+            refId: hold.refId,
+          },
+          tx,
+        );
+      });
+    },
+
+    /** Release an open hold (abort/error path). Idempotent. */
+    async release(holdId: string): Promise<void> {
+      await prisma.$transaction(async (tx) => {
+        const hold = await repo.findHold(holdId, tx);
+        if (!hold || hold.status !== 'OPEN') {
+          return;
+        }
+        const transitioned = await repo.transitionHold(holdId, 'RELEASED', null, tx);
+        if (transitioned.count === 0) {
+          return;
+        }
+        await repo.adjustBalance(hold.accountId, hold.amount, -hold.amount, tx);
+        await repo.createLedgerEntry(
+          {
+            accountId: hold.accountId,
+            type: 'RELEASE',
+            amount: 0,
+            reason: 'release',
+            refType: hold.refType,
+            refId: hold.refId,
+          },
+          tx,
+        );
+      });
+    },
+
+    /** Credit an account. Idempotent on (refType, refId) when both are provided. Returns whether it granted. */
+    async grant(input: GrantInput): Promise<boolean> {
+      if (input.amount <= 0) {
+        return false;
+      }
+      return prisma.$transaction(async (tx) => {
+        if (input.refType && input.refId) {
+          const existing = await repo.findGrantByRef(input.accountId, input.refType, input.refId, tx);
+          if (existing) {
+            return false;
+          }
+        }
+        await repo.grantToBalance(input.accountId, input.amount, tx);
+        await repo.createLedgerEntry(
+          {
+            accountId: input.accountId,
+            type: 'GRANT',
+            amount: input.amount,
+            reason: input.reason,
+            refType: input.refType,
+            refId: input.refId,
+          },
+          tx,
+        );
+        return true;
+      });
+    },
+
+    /** Token→credit conversion via the seeded ModelPrice catalog (credits per 1000 tokens, ceil). */
+    async quoteCredits(modelId: string, inputTokens: number, outputTokens: number): Promise<number> {
+      const price = await repo.findModelPrice(modelId);
+      if (!price) {
+        throw badRequest(`Unknown model ${modelId}`, 'unknown_model');
+      }
+      const credits =
+        (inputTokens / 1000) * price.creditsPerInput + (outputTokens / 1000) * price.creditsPerOutput;
+      return Math.ceil(credits);
+    },
+  };
+}
+
+export type CreditsService = ReturnType<typeof createCreditsService>;

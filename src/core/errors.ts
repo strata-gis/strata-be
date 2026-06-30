@@ -45,6 +45,9 @@ export const unauthorized = (message = 'Unauthorized', code = 'unauthorized'): A
 export const forbidden = (message = 'Forbidden', code = 'forbidden'): AppError =>
   createAppError({ code, statusCode: 403, message });
 
+export const paymentRequired = (message = 'Payment required', code = 'payment_required'): AppError =>
+  createAppError({ code, statusCode: 402, message });
+
 export const notFound = (message = 'Not found', code = 'not_found'): AppError =>
   createAppError({ code, statusCode: 404, message });
 

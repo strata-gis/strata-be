@@ -1,13 +1,14 @@
 import { createApp } from './app.js';
 import { createConfig } from './core/config.js';
 import { createPrisma } from './core/prisma.js';
-import { createRedisConnection } from './core/queue.js';
+import { createQueues, createRedisConnection } from './core/queue.js';
 
 async function main(): Promise<void> {
   const config = createConfig();
   const prisma = createPrisma(config.DATABASE_URL);
   const redis = createRedisConnection(config.REDIS_URL);
-  const app = await createApp({ config, prisma, redis });
+  const queues = createQueues(redis);
+  const app = await createApp({ config, prisma, redis, queues });
 
   const shutdown = async (signal: string): Promise<void> => {
     app.log.info({ signal }, 'Shutting down');

@@ -1,0 +1,126 @@
+import { describe, expect, it } from 'vitest';
+import { isAppError } from '../../src/core/errors.js';
+import { createCreditsService } from '../../src/modules/credits/credits.service.js';
+
+/**
+ * In-memory model of the credits boundary (single account 'acc1'). Mirrors the guarded primitives:
+ * reserveAvailable only succeeds when funds suffice; transitionHold only acts on OPEN holds. The
+ * fake `$transaction` just runs the callback — atomicity itself is covered by the integration test.
+ */
+function makeHarness(initial = { available: 0, held: 0 }) {
+  const balance = { ...initial };
+  const holds = new Map<string, any>();
+  const ledger: any[] = [];
+  let seq = 0;
+
+  const repo = {
+    async findAccountIdByUserId(userId: string) {
+      return userId === 'u1' ? { id: 'acc1' } : null;
+    },
+    async findBalance() {
+      return { ...balance };
+    },
+    async reserveAvailable(_acc: string, amount: number) {
+      if (balance.available >= amount) {
+        balance.available -= amount;
+        balance.held += amount;
+        return { count: 1 };
+      }
+      return { count: 0 };
+    },
+    async adjustBalance(_acc: string, availableDelta: number, heldDelta: number) {
+      balance.available += availableDelta;
+      balance.held += heldDelta;
+      return null;
+    },
+    async grantToBalance(_acc: string, amount: number) {
+      balance.available += amount;
+      return null;
+    },
+    async createHold(input: any) {
+      const hold = { id: `hold_${++seq}`, status: 'OPEN', ...input };
+      holds.set(hold.id, hold);
+      return hold;
+    },
+    async findHold(id: string) {
+      const h = holds.get(id);
+      return h ? { ...h } : null;
+    },
+    async transitionHold(id: string, target: string, settledTokens: number | null) {
+      const h = holds.get(id);
+      if (!h || h.status !== 'OPEN') return { count: 0 };
+      h.status = target;
+      h.settledTokens = settledTokens;
+      return { count: 1 };
+    },
+    async createLedgerEntry(input: any) {
+      ledger.push(input);
+      return input;
+    },
+    async findGrantByRef(_acc: string, refType: string, refId: string) {
+      return ledger.find((e) => e.type === 'GRANT' && e.refType === refType && e.refId === refId) ?? null;
+    },
+    async findModelPrice(modelId: string) {
+      return modelId === 'managed-plan'
+        ? { modelId, creditsPerInput: 3, creditsPerOutput: 15 }
+        : null;
+    },
+  };
+
+  const prisma = { $transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn(undefined) };
+  const service = createCreditsService({ repo: repo as never, prisma: prisma as never });
+  const ledgerSum = () => ledger.reduce((s, e) => s + e.amount, 0);
+  return { service, balance, ledger, ledgerSum };
+}
+
+describe('credits.service', () => {
+  it('hold → settle charges actual and refunds the rest; ledger reconciles', async () => {
+    const { service, balance, ledgerSum } = makeHarness({ available: 100, held: 0 });
+    const holdId = await service.hold('acc1', 30, { refType: 'chat_request', refId: 'r1' });
+    expect(balance).toEqual({ available: 70, held: 30 });
+
+    await service.settle(holdId, 20);
+    expect(balance).toEqual({ available: 80, held: 0 });
+    // available + held == Σ ledger.amount (GRANT/DEBIT/REFUND; HOLD/RELEASE are zero memos)
+    expect(balance.available + balance.held).toBe(100 + ledgerSum());
+  });
+
+  it('hold → release restores the balance and charges nothing', async () => {
+    const { service, balance } = makeHarness({ available: 50, held: 0 });
+    const holdId = await service.hold('acc1', 40);
+    expect(balance).toEqual({ available: 10, held: 40 });
+    await service.release(holdId);
+    expect(balance).toEqual({ available: 50, held: 0 });
+  });
+
+  it('double settle is a no-op (idempotent)', async () => {
+    const { service, balance } = makeHarness({ available: 100, held: 0 });
+    const holdId = await service.hold('acc1', 30);
+    await service.settle(holdId, 20);
+    const after = { ...balance };
+    await service.settle(holdId, 999);
+    expect(balance).toEqual(after);
+  });
+
+  it('rejects an insufficient hold with 402', async () => {
+    const { service } = makeHarness({ available: 10, held: 0 });
+    await expect(service.hold('acc1', 50)).rejects.toSatisfy(
+      (e: unknown) => isAppError(e) && e.statusCode === 402 && e.code === 'insufficient_credits',
+    );
+  });
+
+  it('grant is idempotent on (refType, refId)', async () => {
+    const { service, balance } = makeHarness({ available: 0, held: 0 });
+    const first = await service.grant({ accountId: 'acc1', amount: 100, reason: 'g', refType: 'stripe_invoice', refId: 'in_1' });
+    const second = await service.grant({ accountId: 'acc1', amount: 100, reason: 'g', refType: 'stripe_invoice', refId: 'in_1' });
+    expect(first).toBe(true);
+    expect(second).toBe(false);
+    expect(balance.available).toBe(100);
+  });
+
+  it('quoteCredits converts tokens with ceil', async () => {
+    const { service } = makeHarness();
+    // 1500 in * 3/1000 + 500 out * 15/1000 = 4.5 + 7.5 = 12
+    expect(await service.quoteCredits('managed-plan', 1500, 500)).toBe(12);
+  });
+});

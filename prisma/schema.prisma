@@ -57,6 +57,12 @@ model Account {
   displayName String?
   tier        Tier    @default(FREE)
 
+  creditLedger  CreditLedger[]
+  creditBalance CreditBalance?
+  creditHolds   CreditHold[]
+  monthlyGrants MonthlyGrant[]
+  subscription  Subscription?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -115,4 +121,157 @@ model OAuthIdentity {
   @@unique([provider, subject])
   @@index([userId])
   @@map("oauth_identities")
+}
+
+// ── B1 — Tier, Billing & Credits ─────────────────────────────────────────────
+
+enum LedgerType {
+  GRANT
+  DEBIT
+  HOLD
+  RELEASE
+  REFUND
+}
+
+enum HoldStatus {
+  OPEN
+  SETTLED
+  RELEASED
+}
+
+/// Tier configuration catalog (seeded). Source of truth for feature-flags + the monthly grant.
+model Plan {
+  id              String   @id @default(cuid())
+  tier            Tier     @unique
+  name            String
+  priceCents      Int      @default(0)
+  monthlyCredits  Int      @default(0)
+  rateLimitPerMin Int      @default(60)
+  allowedModels   String[]
+  allowedTools    String[]
+  stripePriceId   String? // Stripe Price for checkout (B1 Stripe); null for FREE/ENTERPRISE.
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("plans")
+}
+
+/// Token→credit pricing per managed model (seeded). Weighted input/output, credits per 1000 tokens.
+model ModelPrice {
+  id               String   @id @default(cuid())
+  modelId          String   @unique
+  label            String
+  provider         String
+  creditsPerInput  Int
+  creditsPerOutput Int
+  contextWindow    Int      @default(0)
+  active           Boolean  @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("model_prices")
+}
+
+/// Append-only credit movements (audit log). Balance = sum of signed amounts; never updated.
+/// Convention: HOLD/RELEASE are zero-amount memos; only GRANT/DEBIT/REFUND move the balance.
+model CreditLedger {
+  id        String     @id @default(cuid())
+  accountId String
+  account   Account    @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  type      LedgerType
+  amount    Int
+  reason    String
+  refType   String?
+  refId     String?
+
+  createdAt DateTime @default(now())
+
+  @@index([accountId, createdAt])
+  @@index([refType, refId])
+  @@map("credit_ledger")
+}
+
+/// Materialized fast-read balance, one row per account. Updated inside every ledger transaction.
+model CreditBalance {
+  id        String   @id @default(cuid())
+  accountId String   @unique
+  account   Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  available Int      @default(0)
+  held      Int      @default(0)
+  version   Int      @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("credit_balances")
+}
+
+/// Open/settled/released reservations — the bridge between hold and settle/release.
+model CreditHold {
+  id            String     @id @default(cuid())
+  accountId     String
+  account       Account    @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  amount        Int
+  status        HoldStatus @default(OPEN)
+  refType       String?
+  refId         String?
+  settledTokens Int?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([accountId, status])
+  @@map("credit_holds")
+}
+
+/// Idempotency for periodic grants — one row per (account, period). Prevents double-crediting.
+model MonthlyGrant {
+  id        String  @id @default(cuid())
+  accountId String
+  account   Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  period    String
+  amount    Int
+
+  createdAt DateTime @default(now())
+
+  @@unique([accountId, period])
+  @@map("monthly_grants")
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  PAST_DUE
+  CANCELED
+  INCOMPLETE
+  TRIALING
+}
+
+/// Stripe subscription mirror, 1:1 with Account. Updated by verified webhooks.
+model Subscription {
+  id                   String             @id @default(cuid())
+  accountId            String             @unique
+  account              Account            @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  stripeCustomerId     String             @unique
+  stripeSubscriptionId String?            @unique
+  status               SubscriptionStatus @default(INCOMPLETE)
+  tier                 Tier               @default(FREE)
+  currentPeriodEnd     DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([stripeCustomerId])
+  @@map("subscriptions")
+}
+
+/// Webhook idempotency — one row per Stripe event id, inserted before processing.
+model ProcessedWebhookEvent {
+  id          String   @id @default(cuid())
+  eventId     String   @unique
+  type        String
+  processedAt DateTime @default(now())
+
+  @@map("processed_webhook_events")
 }
