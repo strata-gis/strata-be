@@ -1,28 +1,30 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { FastifyInstance } from 'fastify';
+import { createApp } from '../../src/app.js';
 import { createConfig } from '../../src/core/config.js';
 import { createPrisma, type Database } from '../../src/core/prisma.js';
-import { createCreditsRepository } from '../../src/modules/credits/credits.repository.js';
-import { createCreditsService } from '../../src/modules/credits/credits.service.js';
-import { createCreditsGrantRunner, currentPeriod } from '../../src/modules/credits/credits-grant.js';
+import { createLocalTaskQueue, type LocalTaskQueue } from '../../src/core/tasks.js';
+import { currentPeriod } from '../../src/modules/credits/credits-grant.js';
 
 /**
  * The repeatable monthly grant must be idempotent per period: running it twice grants the FREE/PRO
  * monthly credits exactly once (ledger ref + MonthlyGrant unique guard).
  */
+let app: FastifyInstance;
 let prisma: Database;
-let runCreditsGrant: ReturnType<typeof createCreditsGrantRunner>;
+let taskQueue: LocalTaskQueue;
 
 beforeAll(async () => {
   const config = createConfig();
   if (!config.isTest) throw new Error(`Refusing integration with NODE_ENV=${config.NODE_ENV}`);
   prisma = createPrisma(config.DATABASE_URL);
-  const repo = createCreditsRepository(prisma);
-  const creditsService = createCreditsService({ repo, prisma });
-  runCreditsGrant = createCreditsGrantRunner({ repo, creditsService });
-  await prisma.$executeRawUnsafe('TRUNCATE TABLE users CASCADE');
+  taskQueue = createLocalTaskQueue(config);
+  app = await createApp({ config, prisma, taskQueue });
+  await prisma.$executeRawUnsafe('TRUNCATE TABLE users, rate_limit_buckets CASCADE');
 });
 
 afterAll(async () => {
+  await app?.close();
   await prisma?.$disconnect();
 });
 
@@ -36,8 +38,9 @@ describe('credits-grant job', () => {
     const freePlan = await prisma.plan.findUnique({ where: { tier: 'FREE' } });
     const expected = freePlan!.monthlyCredits;
 
-    const first = await runCreditsGrant();
-    expect(first.granted).toBeGreaterThanOrEqual(1);
+    await taskQueue.enqueue({ kind: 'credits-grant', payload: {} });
+    expect(taskQueue.pendingCount()).toBe(1);
+    await taskQueue.drain(app);
     const afterFirst = await prisma.creditBalance.findUnique({ where: { accountId } });
     expect(afterFirst?.available).toBe(expected);
 
@@ -48,10 +51,9 @@ describe('credits-grant job', () => {
     expect(grantRow?.amount).toBe(expected);
 
     // Re-running the same period must not double-credit.
-    const second = await runCreditsGrant();
+    await taskQueue.enqueue({ kind: 'credits-grant', payload: {} });
+    await taskQueue.drain(app);
     const afterSecond = await prisma.creditBalance.findUnique({ where: { accountId } });
     expect(afterSecond?.available).toBe(expected);
-    // The just-created account is no longer granted on the second run.
-    expect(second.granted).toBe(0);
   });
 });

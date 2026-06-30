@@ -1,22 +1,22 @@
 import type { FastifyInstance, FastifyPluginAsync } from 'fastify';
 import { Type } from 'typebox';
-import type { Redis } from 'ioredis';
+import type { AppConfig } from './config.js';
 import type { Database } from './prisma.js';
 
 export interface HealthDeps {
   prisma: Database;
-  redis: Redis;
+  config: AppConfig;
 }
 
 const LivenessResponse = Type.Object({ status: Type.Literal('ok') });
 const ReadinessResponse = Type.Object({
   status: Type.Union([Type.Literal('ready'), Type.Literal('degraded')]),
-  checks: Type.Object({ database: Type.Boolean(), redis: Type.Boolean() }),
+  checks: Type.Object({ database: Type.Boolean(), taskQueue: Type.Boolean() }),
 });
 
 /**
  * Liveness (`/health`) is a cheap process check. Readiness (`/health/ready`) verifies the DB and
- * Redis are reachable and returns 503 when degraded — suitable for load-balancer probes.
+ * task queue configuration — suitable for load-balancer probes.
  */
 export function createHealthRoutes(deps: HealthDeps): FastifyPluginAsync {
   return async (app: FastifyInstance) => {
@@ -28,19 +28,19 @@ export function createHealthRoutes(deps: HealthDeps): FastifyPluginAsync {
       '/health/ready',
       { schema: { tags: ['health'], response: { 200: ReadinessResponse, 503: ReadinessResponse } } },
       async (_request, reply) => {
-        const checks = { database: false, redis: false };
+        const checks = { database: false, taskQueue: false };
         try {
           await deps.prisma.$queryRaw`SELECT 1`;
           checks.database = true;
         } catch {
           checks.database = false;
         }
-        try {
-          checks.redis = (await deps.redis.ping()) === 'PONG';
-        } catch {
-          checks.redis = false;
-        }
-        const ready = checks.database && checks.redis;
+        checks.taskQueue =
+          deps.config.TASK_QUEUE_DRIVER === 'local-test' ||
+          (deps.config.GCP_PROJECT_ID.trim().length > 0 &&
+            deps.config.CLOUD_TASKS_QUEUE_NAME.trim().length > 0 &&
+            deps.config.CLOUD_TASKS_HANDLER_BASE_URL.trim().length > 0);
+        const ready = checks.database && checks.taskQueue;
         return reply.code(ready ? 200 : 503).send({ status: ready ? 'ready' : 'degraded', checks });
       },
     );

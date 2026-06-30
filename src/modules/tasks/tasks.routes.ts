@@ -1,0 +1,89 @@
+import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
+import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
+import { Type } from 'typebox';
+import { unauthorized } from '../../core/errors.js';
+import type { AppConfig } from '../../core/config.js';
+import type { BillingEventProcessor } from '../billing/billing.webhook.js';
+import type { BillingWebhookTask } from '../../core/tasks.js';
+import type { CreditsGrantRunner } from '../credits/credits-grant.js';
+
+const TaskOkResponse = Type.Object({ ok: Type.Boolean() });
+const BillingWebhookTaskBody = Type.Object({
+  eventId: Type.String(),
+  type: Type.String(),
+  object: Type.Unknown(),
+});
+
+const EmptyTaskBody = Type.Object({});
+const UnknownTaskBody = Type.Record(Type.String(), Type.Unknown());
+
+function requireTaskAuth(config: AppConfig) {
+  return async (request: FastifyRequest): Promise<void> => {
+    const secret = request.headers['x-strata-task-secret'];
+    if (secret !== config.TASK_HANDLER_SECRET) {
+      throw unauthorized('Invalid task authentication', 'invalid_task_auth');
+    }
+  };
+}
+
+export function createTaskRoutes(deps: {
+  config: AppConfig;
+  processBillingEvent: BillingEventProcessor;
+  runCreditsGrant: CreditsGrantRunner;
+}): FastifyPluginAsync {
+  return async (fastify) => {
+    const app = fastify.withTypeProvider<TypeBoxTypeProvider>();
+    const taskAuth = requireTaskAuth(deps.config);
+
+    app.post(
+      '/billing-webhook',
+      {
+        preHandler: taskAuth,
+        config: { rateLimit: false },
+        schema: {
+          tags: ['internal'],
+          summary: 'Process a verified Stripe webhook Cloud Task',
+          body: BillingWebhookTaskBody,
+          response: { 200: TaskOkResponse },
+        },
+      },
+      async (request) => {
+        await deps.processBillingEvent(request.body as BillingWebhookTask);
+        return { ok: true };
+      },
+    );
+
+    app.post(
+      '/credits-grant',
+      {
+        preHandler: taskAuth,
+        config: { rateLimit: false },
+        schema: {
+          tags: ['internal'],
+          summary: 'Run the periodic monthly credits grant Cloud Task',
+          body: EmptyTaskBody,
+          response: { 200: TaskOkResponse },
+        },
+      },
+      async () => {
+        await deps.runCreditsGrant();
+        return { ok: true };
+      },
+    );
+
+    app.post(
+      '/index-embedding',
+      {
+        preHandler: taskAuth,
+        config: { rateLimit: false },
+        schema: {
+          tags: ['internal'],
+          summary: 'Reserved Cloud Task endpoint for async index embedding work',
+          body: UnknownTaskBody,
+          response: { 200: TaskOkResponse },
+        },
+      },
+      async () => ({ ok: true }),
+    );
+  };
+}

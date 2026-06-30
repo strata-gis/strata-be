@@ -4,7 +4,6 @@ import { createApp } from '../../src/app.js';
 import { createConfig } from '../../src/core/config.js';
 import { isAppError } from '../../src/core/errors.js';
 import { createPrisma, type Database } from '../../src/core/prisma.js';
-import { createRedisConnection } from '../../src/core/queue.js';
 import { createCreditsRepository } from '../../src/modules/credits/credits.repository.js';
 import { createCreditsService, type CreditsService } from '../../src/modules/credits/credits.service.js';
 
@@ -15,7 +14,6 @@ import { createCreditsService, type CreditsService } from '../../src/modules/cre
  */
 let app: FastifyInstance;
 let prisma: Database;
-let redis: ReturnType<typeof createRedisConnection>;
 let credits: CreditsService;
 
 async function registerUser(email: string): Promise<{ token: string; userId: string; accountId: string }> {
@@ -40,17 +38,14 @@ beforeAll(async () => {
   const config = createConfig();
   if (!config.isTest) throw new Error(`Refusing integration with NODE_ENV=${config.NODE_ENV}`);
   prisma = createPrisma(config.DATABASE_URL);
-  redis = createRedisConnection(config.REDIS_URL);
-  await redis.flushdb(); // reset shared rate-limit/state so reruns within a minute stay isolated
-  app = await createApp({ config, prisma, redis });
+  app = await createApp({ config, prisma });
   credits = createCreditsService({ repo: createCreditsRepository(prisma), prisma });
-  await prisma.$executeRawUnsafe('TRUNCATE TABLE users CASCADE');
+  await prisma.$executeRawUnsafe('TRUNCATE TABLE users, rate_limit_buckets CASCADE');
 });
 
 afterAll(async () => {
   await app?.close();
   await prisma?.$disconnect();
-  redis?.disconnect();
 });
 
 describe('credits balance + ledger', () => {

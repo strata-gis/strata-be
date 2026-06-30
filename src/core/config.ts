@@ -13,10 +13,19 @@ const EnvSchema = Type.Object({
   PORT: Type.Integer({ default: 3001, minimum: 1, maximum: 65535 }),
   DATABASE_URL: Type.String({ minLength: 1 }),
   DIRECT_URL: Type.String({ minLength: 1 }),
-  REDIS_URL: Type.String({ minLength: 1 }),
   JWT_SECRET: Type.String({ minLength: 16 }),
   ACCESS_TOKEN_TTL: Type.Integer({ default: 900, minimum: 60 }),
   REFRESH_TOKEN_TTL: Type.Integer({ default: 2592000, minimum: 3600 }),
+
+  // Async task dispatch. Local tests use an in-process adapter that calls the same HTTP task
+  // handlers via fastify.inject(); production uses Google Cloud Tasks HTTP targets.
+  TASK_QUEUE_DRIVER: Type.Union([Type.Literal('cloud'), Type.Literal('local-test')], { default: 'local-test' }),
+  TASK_HANDLER_SECRET: Type.String({ default: 'dev-task-handler-secret', minLength: 16 }),
+  GCP_PROJECT_ID: Type.String({ default: '' }),
+  CLOUD_TASKS_LOCATION: Type.String({ default: 'europe-west1' }),
+  CLOUD_TASKS_QUEUE_NAME: Type.String({ default: 'strata-tasks' }),
+  CLOUD_TASKS_HANDLER_BASE_URL: Type.String({ default: 'http://localhost:3001' }),
+  CLOUD_TASKS_SERVICE_ACCOUNT_EMAIL: Type.Optional(Type.String()),
 
   // OAuth social login (B0.2). All optional so the app boots without OAuth configured; the
   // OAuth service raises `provider_not_configured` at request time for an unconfigured provider.
@@ -47,10 +56,16 @@ export function createConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     PORT: env.PORT,
     DATABASE_URL: env.DATABASE_URL,
     DIRECT_URL: env.DIRECT_URL,
-    REDIS_URL: env.REDIS_URL,
     JWT_SECRET: env.JWT_SECRET,
     ACCESS_TOKEN_TTL: env.ACCESS_TOKEN_TTL,
     REFRESH_TOKEN_TTL: env.REFRESH_TOKEN_TTL,
+    TASK_QUEUE_DRIVER: env.TASK_QUEUE_DRIVER,
+    TASK_HANDLER_SECRET: env.TASK_HANDLER_SECRET,
+    GCP_PROJECT_ID: env.GCP_PROJECT_ID,
+    CLOUD_TASKS_LOCATION: env.CLOUD_TASKS_LOCATION,
+    CLOUD_TASKS_QUEUE_NAME: env.CLOUD_TASKS_QUEUE_NAME,
+    CLOUD_TASKS_HANDLER_BASE_URL: env.CLOUD_TASKS_HANDLER_BASE_URL,
+    CLOUD_TASKS_SERVICE_ACCOUNT_EMAIL: env.CLOUD_TASKS_SERVICE_ACCOUNT_EMAIL,
     OAUTH_BASE_URL: env.OAUTH_BASE_URL,
     GOOGLE_CLIENT_ID: env.GOOGLE_CLIENT_ID,
     GOOGLE_CLIENT_SECRET: env.GOOGLE_CLIENT_SECRET,
@@ -75,6 +90,9 @@ export function createConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   }
 
   const parsed = converted as Static<typeof EnvSchema>;
+  if (parsed.TASK_QUEUE_DRIVER === 'cloud' && parsed.GCP_PROJECT_ID.trim().length === 0) {
+    throw new Error('Invalid environment configuration:\n  /GCP_PROJECT_ID: required when TASK_QUEUE_DRIVER=cloud');
+  }
   return {
     ...parsed,
     isProduction: parsed.NODE_ENV === 'production',

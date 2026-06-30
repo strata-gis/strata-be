@@ -1,0 +1,139 @@
+import { CloudTasksClient } from '@google-cloud/tasks';
+import type { FastifyInstance } from 'fastify';
+import type { AppConfig } from './config.js';
+
+export interface BillingWebhookTask {
+  eventId: string;
+  type: string;
+  object: unknown;
+}
+
+export type CreditsGrantTask = Record<string, never>;
+export type IndexEmbeddingTask = Record<string, unknown>;
+
+export type TaskKind = 'billing-webhook' | 'credits-grant' | 'index-embedding';
+
+export type TaskPayloadByKind = {
+  'billing-webhook': BillingWebhookTask;
+  'credits-grant': CreditsGrantTask;
+  'index-embedding': IndexEmbeddingTask;
+};
+
+export interface EnqueueTaskInput<K extends TaskKind = TaskKind> {
+  kind: K;
+  payload: TaskPayloadByKind[K];
+  taskId?: string;
+  scheduleAt?: Date;
+}
+
+export interface TaskQueue {
+  enqueue<K extends TaskKind>(input: EnqueueTaskInput<K>): Promise<void>;
+}
+
+export interface LocalTaskQueue extends TaskQueue {
+  pendingCount(): number;
+  drain(app: FastifyInstance): Promise<void>;
+}
+
+const TASK_PATHS: Record<TaskKind, string> = {
+  'billing-webhook': '/internal/tasks/billing-webhook',
+  'credits-grant': '/internal/tasks/credits-grant',
+  'index-embedding': '/internal/tasks/index-embedding',
+};
+
+function taskPath(kind: TaskKind): string {
+  return TASK_PATHS[kind];
+}
+
+function taskUrl(config: AppConfig, kind: TaskKind): string {
+  return new URL(taskPath(kind), config.CLOUD_TASKS_HANDLER_BASE_URL).toString();
+}
+
+function isAlreadyExistsError(error: unknown): boolean {
+  const code = (error as { code?: unknown }).code;
+  return code === 6 || code === 'ALREADY_EXISTS';
+}
+
+export function createCloudTaskQueue(config: AppConfig): TaskQueue {
+  const client = new CloudTasksClient();
+  const parent = client.queuePath(config.GCP_PROJECT_ID, config.CLOUD_TASKS_LOCATION, config.CLOUD_TASKS_QUEUE_NAME);
+
+  return {
+    async enqueue(input) {
+      const body = Buffer.from(JSON.stringify(input.payload)).toString('base64');
+      const taskName = input.taskId
+        ? client.taskPath(config.GCP_PROJECT_ID, config.CLOUD_TASKS_LOCATION, config.CLOUD_TASKS_QUEUE_NAME, input.taskId)
+        : undefined;
+      try {
+        await client.createTask({
+          parent,
+          task: {
+            name: taskName,
+            scheduleTime: input.scheduleAt
+              ? {
+                  seconds: Math.floor(input.scheduleAt.getTime() / 1000),
+                  nanos: (input.scheduleAt.getTime() % 1000) * 1_000_000,
+                }
+              : undefined,
+            httpRequest: {
+              httpMethod: 'POST',
+              url: taskUrl(config, input.kind),
+              headers: {
+                'content-type': 'application/json',
+                'x-strata-task-secret': config.TASK_HANDLER_SECRET,
+              },
+              body,
+              oidcToken: config.CLOUD_TASKS_SERVICE_ACCOUNT_EMAIL
+                ? { serviceAccountEmail: config.CLOUD_TASKS_SERVICE_ACCOUNT_EMAIL }
+                : undefined,
+            },
+          },
+        });
+      } catch (error) {
+        if (input.taskId && isAlreadyExistsError(error)) {
+          return;
+        }
+        throw error;
+      }
+    },
+  };
+}
+
+export function createLocalTaskQueue(config: AppConfig): LocalTaskQueue {
+  const tasks: Array<EnqueueTaskInput> = [];
+
+  return {
+    async enqueue(input) {
+      if (input.taskId && tasks.some((task) => task.taskId === input.taskId)) {
+        return;
+      }
+      tasks.push(input as EnqueueTaskInput);
+    },
+
+    pendingCount() {
+      return tasks.length;
+    },
+
+    async drain(app: FastifyInstance) {
+      while (tasks.length > 0) {
+        const task = tasks.shift()!;
+        const res = await app.inject({
+          method: 'POST',
+          url: taskPath(task.kind),
+          headers: {
+            'content-type': 'application/json',
+            'x-strata-task-secret': config.TASK_HANDLER_SECRET,
+          },
+          payload: task.payload,
+        });
+        if (res.statusCode >= 400) {
+          throw new Error(`Task ${task.kind} failed with ${res.statusCode}: ${res.body}`);
+        }
+      }
+    },
+  };
+}
+
+export function createTaskQueue(config: AppConfig): TaskQueue {
+  return config.TASK_QUEUE_DRIVER === 'cloud' ? createCloudTaskQueue(config) : createLocalTaskQueue(config);
+}

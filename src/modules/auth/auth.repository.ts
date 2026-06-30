@@ -18,6 +18,13 @@ export interface CreateOAuthUserInput {
   subject: string;
 }
 
+export interface CreateOAuthStateInput {
+  stateHash: string;
+  provider: OAuthProvider;
+  codeVerifier: string;
+  expiresAt: Date;
+}
+
 export interface CreateSessionInput {
   userId: string;
   refreshTokenHash: string;
@@ -120,6 +127,24 @@ export function createAuthRepository(prisma: Database) {
         },
         ...userWithAccount,
       });
+    },
+
+    createOAuthState(input: CreateOAuthStateInput) {
+      return prisma.oAuthState.create({
+        data: input,
+      });
+    },
+
+    async consumeOAuthState(stateHash: string, now: Date) {
+      const state = await prisma.oAuthState.findUnique({ where: { stateHash } });
+      if (!state || state.consumedAt || state.expiresAt <= now) {
+        return null;
+      }
+      const consumed = await prisma.oAuthState.updateMany({
+        where: { stateHash, consumedAt: null, expiresAt: { gt: now } },
+        data: { consumedAt: now },
+      });
+      return consumed.count === 1 ? state : null;
     },
   };
 }

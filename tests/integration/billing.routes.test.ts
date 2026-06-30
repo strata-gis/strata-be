@@ -4,21 +4,16 @@ import type Stripe from 'stripe';
 import { createApp } from '../../src/app.js';
 import { createConfig } from '../../src/core/config.js';
 import { createPrisma, type Database } from '../../src/core/prisma.js';
-import { createRedisConnection } from '../../src/core/queue.js';
-import { createCreditsRepository } from '../../src/modules/credits/credits.repository.js';
-import { createCreditsService } from '../../src/modules/credits/credits.service.js';
-import { createBillingRepository } from '../../src/modules/billing/billing.repository.js';
-import { createBillingEventProcessor } from '../../src/modules/billing/billing.webhook.js';
+import { createLocalTaskQueue, type LocalTaskQueue } from '../../src/core/tasks.js';
 
 /**
- * Billing over HTTP with a fake Stripe client and inline webhook processing (onWebhookEnqueue runs
- * the worker processor synchronously against the real DB). Proves: checkout creates a customer,
- * invoice.paid grants the tier credits exactly once (idempotent on duplicate event), a completed
- * checkout raises the tier, and a bad signature is rejected.
+ * Billing over HTTP with a fake Stripe client and the local Cloud Tasks adapter. Proves: checkout
+ * creates a customer, webhook enqueue/drain grants tier credits exactly once, checkout completion
+ * raises the tier, and a bad signature is rejected.
  */
 let app: FastifyInstance;
 let prisma: Database;
-let redis: ReturnType<typeof createRedisConnection>;
+let taskQueue: LocalTaskQueue;
 
 let customerSeq = 0;
 const fakeStripe = {
@@ -45,20 +40,16 @@ beforeAll(async () => {
   const config = createConfig();
   if (!config.isTest) throw new Error(`Refusing integration with NODE_ENV=${config.NODE_ENV}`);
   prisma = createPrisma(config.DATABASE_URL);
-  redis = createRedisConnection(config.REDIS_URL);
-  await redis.flushdb(); // reset shared rate-limit/state so reruns within a minute stay isolated
-  const creditsService = createCreditsService({ repo: createCreditsRepository(prisma), prisma });
-  const processBillingEvent = createBillingEventProcessor({ repo: createBillingRepository(prisma), creditsService });
+  taskQueue = createLocalTaskQueue(config);
   app = await createApp({
     config,
     prisma,
-    redis,
     stripe: fakeStripe,
-    onWebhookEnqueue: (job) => processBillingEvent(job),
+    taskQueue,
   });
   // processed_webhook_events has no FK to users, so it survives TRUNCATE ... users CASCADE; clear it
   // too or a prior run's event id would be deduped and skip processing.
-  await prisma.$executeRawUnsafe('TRUNCATE TABLE users, processed_webhook_events CASCADE');
+  await prisma.$executeRawUnsafe('TRUNCATE TABLE users, processed_webhook_events, rate_limit_buckets CASCADE');
   // PRO must be purchasable — give it a (placeholder) Stripe price for the test.
   await prisma.plan.update({ where: { tier: 'PRO' }, data: { stripePriceId: 'price_pro_test' } });
 });
@@ -66,7 +57,6 @@ beforeAll(async () => {
 afterAll(async () => {
   await app?.close();
   await prisma?.$disconnect();
-  redis?.disconnect();
 });
 
 async function registerUser(email: string) {
@@ -105,6 +95,8 @@ describe('billing', () => {
     const first = await webhook(invoiceEvent);
     expect(first.statusCode).toBe(200);
     expect(first.json()).toEqual({ received: true });
+    expect(taskQueue.pendingCount()).toBe(1);
+    await taskQueue.drain(app);
 
     const balanceAfterGrant = await prisma.creditBalance.findUnique({ where: { accountId: user.accountId } });
     expect(balanceAfterGrant?.available).toBe(expectedGrant);
@@ -112,6 +104,7 @@ describe('billing', () => {
     // 3. Replaying the same event is idempotent: one processed row, balance unchanged.
     const replay = await webhook(invoiceEvent);
     expect(replay.statusCode).toBe(200);
+    expect(taskQueue.pendingCount()).toBe(0);
     const processed = await prisma.processedWebhookEvent.findMany({ where: { eventId: 'evt_invoice_1' } });
     expect(processed).toHaveLength(1);
     const balanceAfterReplay = await prisma.creditBalance.findUnique({ where: { accountId: user.accountId } });
@@ -124,6 +117,8 @@ describe('billing', () => {
       data: { object: { customer: customerId, subscription: 'sub_test_1', metadata: { accountId: user.accountId, tier: 'PRO' } } },
     };
     expect((await webhook(completedEvent)).statusCode).toBe(200);
+    expect(taskQueue.pendingCount()).toBe(1);
+    await taskQueue.drain(app);
     const account = await prisma.account.findUnique({ where: { id: user.accountId } });
     expect(account?.tier).toBe('PRO');
 
@@ -141,5 +136,15 @@ describe('billing', () => {
     const res = await webhook({ id: 'evt_bad', type: 'invoice.paid', data: { object: {} } }, 'bad');
     expect(res.statusCode).toBe(400);
     expect(res.json().error).toBe('invalid_signature');
+  });
+
+  it('rejects direct internal task calls without task authentication', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/internal/tasks/billing-webhook',
+      payload: { eventId: 'evt_direct', type: 'invoice.paid', object: {} },
+    });
+    expect(res.statusCode).toBe(401);
+    expect(res.json().error).toBe('invalid_task_auth');
   });
 });

@@ -1,7 +1,7 @@
 import type Stripe from 'stripe';
 import type { AppConfig } from '../../core/config.js';
 import { badRequest, notFound } from '../../core/errors.js';
-import type { BillingWebhookJob } from '../../core/queue.js';
+import type { BillingWebhookTask } from '../../core/tasks.js';
 import type { Tier } from '../../generated/prisma/index.js';
 import type { BillingRepository } from './billing.repository.js';
 
@@ -9,7 +9,7 @@ export interface BillingServiceDeps {
   repo: BillingRepository;
   stripe: Stripe | null;
   config: Pick<AppConfig, 'BILLING_SUCCESS_URL' | 'BILLING_CANCEL_URL' | 'STRIPE_WEBHOOK_SECRET'>;
-  enqueueWebhook: (job: BillingWebhookJob) => Promise<void>;
+  enqueueWebhook: (job: BillingWebhookTask) => Promise<void>;
 }
 
 /**

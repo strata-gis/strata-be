@@ -15,7 +15,7 @@ Strata Cloud backend — API server for managed AI, accounts, billing, and cloud
 | ORM        | Prisma                                 |
 | API docs   | @fastify/swagger + @fastify/swagger-ui |
 | Validation | TypeBox or JSON Schema                 |
-| Jobs       | BullMQ + Redis                         |
+| Jobs       | Google Cloud Tasks                     |
 
 ## Directory Layout
 
@@ -23,13 +23,13 @@ Strata Cloud backend — API server for managed AI, accounts, billing, and cloud
 src/
   app.ts                    Fastify instance, plugin registration
   server.ts                 HTTP entry point
-  worker.ts                 BullMQ worker entry point
+  worker.ts                 Cloud Tasks bootstrap entry point
   core/                     Cross-cutting infrastructure
     config.ts               Env-driven configuration
     errors.ts               Error factories + type guards (no classes)
     retry.ts                Retry policy + retryable error factories
     prisma.ts               Prisma client singleton
-    queue.ts                BullMQ queues (e.g. index-embedding, billing-webhooks)
+    tasks.ts                Google Cloud Tasks adapter + local test adapter
     schemas.ts              Shared TypeBox schemas (error envelope)
     sse.ts                  SSE helpers
     health.routes.ts        Health/diagnostics endpoints
@@ -67,7 +67,7 @@ Route → Service → Repository → Prisma
 - **Route**: parse request, call service, return typed response
 - **Service**: business rules, orchestration, error mapping
 - **Repository**: Prisma queries only, no business logic
-- **Worker**: long-running or async work via BullMQ queues in `src/worker.ts`
+- **Async work**: Google Cloud Tasks HTTP targets under `/internal/tasks/*`; `src/worker.ts` only bootstraps idempotent scheduled tasks
 
 ## Rules
 
@@ -87,19 +87,20 @@ Add or update tests when changing services, routes, schemas, or repositories.
 | Layer | When | Environment |
 | ----- | ---- | ----------- |
 | Unit | services, repositories, error mapping | mock Prisma, no DB |
-| Integration | routes, Swagger schemas, critical Prisma flows | Docker Postgres + Redis |
+| Integration | routes, Swagger schemas, critical Prisma flows | Docker Postgres + local Cloud Tasks adapter |
 | Smoke | health checks, read-only GETs | staging/production only |
 
 Full policy: `.cursor/rules/backend-code-quality.mdc`. Staging gate before production: `.cursor/rules/backend-prisma.mdc`.
 
 ### Local integration workflow (Docker)
 
-Integration tests must be **realistic** — boot a real Fastify app against real Postgres and Redis. No in-memory substitutes.
+Integration tests must be **realistic** — boot a real Fastify app against real Postgres. Use the local Cloud Tasks adapter, which calls the same internal HTTP task handlers with `fastify.inject()`.
 
-1. `docker compose up -d postgres redis` (Postgres on `:35432`, Redis on `:6380`)
+1. `docker compose up -d postgres` (Postgres on `:35432`)
 2. Point `DATABASE_URL` at a dedicated test database (e.g. `strata_test` — not the dev DB)
 3. `npx prisma migrate deploy` against the test database
-4. `npm run test:integration`
+4. `npm run db:seed:test`
+5. `npm run test:integration`
 
 Rules:
 
@@ -119,14 +120,14 @@ Rules:
 
 ```bash
 npm run dev                    # Start dev server with hot reload (port 3001)
-npm run worker                 # Start BullMQ worker with hot reload
+npm run worker                 # Bootstrap Cloud Tasks schedules with hot reload
 npm run build                  # Production build (prisma generate first)
 npm start                      # Run built server
 npm run start:worker           # Run built worker
 npx prisma migrate dev         # Create and apply migration (dev only)
 npx prisma migrate deploy      # Apply migrations (staging/production/test DB)
 npx prisma generate            # Regenerate Prisma Client
-docker compose up -d postgres redis   # Required before integration tests (pg 35432, redis 6380)
+docker compose up -d postgres         # Required before integration tests (pg 35432)
 npm run test:unit              # Fast; no Docker
 npm run test:integration       # Requires Docker + migrated test DB
 npm test                       # Both layers
@@ -140,7 +141,7 @@ npm test                       # Both layers
 - Put business logic or Prisma calls in route handlers
 - Ship endpoints without Swagger schema definitions
 - Edit already-applied migration files
-- Use in-memory databases or mock Postgres/Redis in integration tests
+- Use in-memory databases or Redis/BullMQ in integration tests
 - Run integration tests against the dev or production database
 - Run destructive or non-idempotent tests against production data
 - Persist geometries, coordinates, or sample field values by default — layer metadata only (names, fields, CRS, aliases) unless the data model has explicit opt-in

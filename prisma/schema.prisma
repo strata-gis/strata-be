@@ -123,6 +123,37 @@ model OAuthIdentity {
   @@map("oauth_identities")
 }
 
+/// One-shot OAuth CSRF/PKCE state. Only a SHA-256 hash of the state is stored.
+model OAuthState {
+  id           String        @id @default(cuid())
+  stateHash    String        @unique
+  provider     OAuthProvider
+  codeVerifier String
+  expiresAt    DateTime
+  consumedAt   DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([expiresAt])
+  @@map("oauth_states")
+}
+
+/// Fixed-window rate limit bucket backed by Postgres. Replaces Redis for local/prod throttling.
+model RateLimitBucket {
+  id          String   @id @default(cuid())
+  key         String   @unique
+  windowStart DateTime
+  expiresAt   DateTime
+  count       Int      @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([expiresAt])
+  @@map("rate_limit_buckets")
+}
+
 // ── B1 — Tier, Billing & Credits ─────────────────────────────────────────────
 
 enum LedgerType {

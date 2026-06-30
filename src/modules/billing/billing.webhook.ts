@@ -1,5 +1,5 @@
 import type { SubscriptionStatus, Tier } from '../../generated/prisma/index.js';
-import type { BillingWebhookJob } from '../../core/queue.js';
+import type { BillingWebhookTask } from '../../core/tasks.js';
 import type { CreditsService } from '../credits/credits.service.js';
 import type { BillingRepository } from './billing.repository.js';
 
@@ -24,7 +24,7 @@ type StripeSubscription = { customer?: string; status?: string; current_period_e
 type Invoice = { id?: string; customer?: string };
 
 /**
- * Worker-side Stripe event processor (BullMQ is at-least-once, so every effect is idempotent):
+ * Cloud Task Stripe event processor (tasks are at-least-once, so every effect is idempotent):
  * - checkout.session.completed → raise Account.tier + activate the Subscription
  * - customer.subscription.updated/deleted → sync status + period end
  * - invoice.paid → grant the tier's monthly credits (idempotent on refType+refId=invoice.id)
@@ -35,7 +35,7 @@ export function createBillingEventProcessor(deps: {
 }) {
   const { repo, creditsService } = deps;
 
-  return async function processBillingEvent(job: BillingWebhookJob): Promise<void> {
+  return async function processBillingEvent(job: BillingWebhookTask): Promise<void> {
     switch (job.type) {
       case 'checkout.session.completed': {
         const session = job.object as CheckoutSession;

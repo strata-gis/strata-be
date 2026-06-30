@@ -3,27 +3,11 @@ import { isAppError } from '../../src/core/errors.js';
 import { createOAuthService } from '../../src/modules/auth/oauth.service.js';
 import type { OAuthRegistry, OAuthIdentityClaims } from '../../src/modules/auth/oauth.providers.js';
 
-/** In-memory Redis double supporting just the two commands the service uses. */
-function makeFakeRedis() {
-  const store = new Map<string, string>();
-  return {
-    async set(key: string, value: string) {
-      store.set(key, value);
-      return 'OK' as const;
-    },
-    async getdel(key: string) {
-      const v = store.get(key) ?? null;
-      store.delete(key);
-      return v;
-    },
-    _store: store,
-  };
-}
-
 /** In-memory auth repository boundary for OAuth identity resolution. */
 function makeFakeRepo() {
   const usersByEmail = new Map<string, { id: string }>();
   const identities = new Map<string, { userId: string }>();
+  const states = new Map<string, { provider: string; codeVerifier: string; expiresAt: Date; consumedAt: Date | null }>();
   let seq = 0;
   const key = (provider: string, subject: string) => `${provider}:${subject}`;
   return {
@@ -43,8 +27,19 @@ function makeFakeRepo() {
       identities.set(key(input.provider, input.subject), { userId: user.id });
       return user;
     },
+    async createOAuthState(input: { stateHash: string; provider: string; codeVerifier: string; expiresAt: Date }) {
+      states.set(input.stateHash, { ...input, consumedAt: null });
+      return null as never;
+    },
+    async consumeOAuthState(stateHash: string, now: Date) {
+      const state = states.get(stateHash);
+      if (!state || state.consumedAt || state.expiresAt <= now) return null;
+      state.consumedAt = now;
+      return state;
+    },
     _usersByEmail: usersByEmail,
     _identities: identities,
+    _states: states,
   };
 }
 
@@ -65,28 +60,25 @@ function makeRegistry(claims: OAuthIdentityClaims): OAuthRegistry {
 }
 
 function makeService(overrides?: { claims?: OAuthIdentityClaims; registry?: OAuthRegistry }) {
-  const redis = makeFakeRedis();
   const repo = makeFakeRepo();
   const claims = overrides?.claims ?? { subject: 'sub-1', email: 'new@example.com', emailVerified: true };
   const registry = overrides?.registry ?? makeRegistry(claims);
   const service = createOAuthService({
     authService: mintingAuthService,
     repo: repo as never,
-    redis: redis as never,
     registry,
   });
-  return { service, redis, repo };
+  return { service, repo };
 }
 
 describe('oauth.service', () => {
-  it('start() stores state in Redis and returns the authorization URL', async () => {
-    const { service, redis } = makeService();
+  it('start() stores state in the repository and returns the authorization URL', async () => {
+    const { service, repo } = makeService();
     const url = await service.start('google');
     expect(url).toContain('https://provider.test/authorize?state=');
-    expect(redis._store.size).toBe(1);
-    const [storedKey, storedValue] = [...redis._store.entries()][0]!;
-    expect(storedKey).toMatch(/^oauth:state:/);
-    expect(JSON.parse(storedValue)).toMatchObject({ provider: 'google' });
+    expect(repo._states.size).toBe(1);
+    const storedValue = [...repo._states.values()][0]!;
+    expect(storedValue.provider).toBe('GOOGLE');
   });
 
   it('handleCallback() creates an OAuth-only user and mints a token (new email)', async () => {

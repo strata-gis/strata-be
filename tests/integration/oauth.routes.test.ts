@@ -3,18 +3,16 @@ import type { FastifyInstance } from 'fastify';
 import { createApp } from '../../src/app.js';
 import { createConfig } from '../../src/core/config.js';
 import { createPrisma, type Database } from '../../src/core/prisma.js';
-import { createRedisConnection } from '../../src/core/queue.js';
 import type { OAuthFlow, OAuthIdentityClaims, OAuthRegistry } from '../../src/modules/auth/oauth.providers.js';
 
 /**
- * Boots the real app against the strata_test database/Redis with a FAKE OAuth registry injected,
- * so the flow runs end-to-end (state in Redis, identity upsert, token mint, paste page) without
+ * Boots the real app against the strata_test database with a FAKE OAuth registry injected,
+ * so the flow runs end-to-end (state in Postgres, identity upsert, token mint, paste page) without
  * ever calling Google/Apple. Verifies the desktop acceptance: the callback yields a session token
  * that authenticates /v1/auth/me, and OAuthIdentity rows are created for both providers.
  */
 let app: FastifyInstance;
 let prisma: Database;
-let redis: ReturnType<typeof createRedisConnection>;
 
 const makeFlow = (claims: OAuthIdentityClaims): OAuthFlow => ({
   usesPkce: true,
@@ -39,16 +37,13 @@ beforeAll(async () => {
     throw new Error(`Refusing to run integration tests with NODE_ENV=${config.NODE_ENV} (expected test)`);
   }
   prisma = createPrisma(config.DATABASE_URL);
-  redis = createRedisConnection(config.REDIS_URL);
-  await redis.flushdb(); // reset shared rate-limit/state so reruns within a minute stay isolated
-  app = await createApp({ config, prisma, redis, oauthRegistry: fakeRegistry });
-  await prisma.$executeRawUnsafe('TRUNCATE TABLE users CASCADE');
+  app = await createApp({ config, prisma, oauthRegistry: fakeRegistry });
+  await prisma.$executeRawUnsafe('TRUNCATE TABLE users, oauth_states, rate_limit_buckets CASCADE');
 });
 
 afterAll(async () => {
   await app?.close();
   await prisma?.$disconnect();
-  redis?.disconnect();
 });
 
 async function runFlow(provider: 'google' | 'apple', callback: (state: string) => Promise<string>): Promise<string> {

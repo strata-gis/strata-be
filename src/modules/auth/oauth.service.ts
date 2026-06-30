@@ -1,19 +1,25 @@
 import { generateCodeVerifier, generateState } from 'arctic';
-import type { Redis } from 'ioredis';
 import { badRequest } from '../../core/errors.js';
+import { hashToken } from '../../core/tokens.js';
 import type { OAuthProvider } from '../../generated/prisma/index.js';
 import type { AuthService } from './auth.service.js';
 import type { AuthRepository } from './auth.repository.js';
 import type { OAuthFlow, OAuthIdentityClaims, OAuthProviderName, OAuthRegistry } from './oauth.providers.js';
 
 const STATE_TTL_SECONDS = 600;
-const stateKey = (state: string): string => `oauth:state:${state}`;
 const toEnum = (provider: OAuthProviderName): OAuthProvider => (provider === 'google' ? 'GOOGLE' : 'APPLE');
 
 export interface OAuthServiceDeps {
   authService: Pick<AuthService, 'mintApiToken'>;
-  repo: Pick<AuthRepository, 'findOAuthIdentity' | 'createOAuthIdentity' | 'createOAuthUserWithAccount' | 'findUserByEmail'>;
-  redis: Pick<Redis, 'set' | 'getdel'>;
+  repo: Pick<
+    AuthRepository,
+    | 'findOAuthIdentity'
+    | 'createOAuthIdentity'
+    | 'createOAuthUserWithAccount'
+    | 'findUserByEmail'
+    | 'createOAuthState'
+    | 'consumeOAuthState'
+  >;
   registry: OAuthRegistry;
 }
 
@@ -44,12 +50,12 @@ button{margin-top:.75rem;padding:.5rem .9rem;border:0;border-radius:8px;backgrou
 }
 
 /**
- * OAuth social-login orchestration. Owns the CSRF/PKCE state lifecycle (Redis, one-shot, 600s TTL),
+ * OAuth social-login orchestration. Owns the CSRF/PKCE state lifecycle (Postgres, one-shot, 600s TTL),
  * provider-agnostic identity resolution (link by verified email or create an OAuth-only user), and
  * minting the opaque session token the desktop stores. Provider crypto lives in `oauth.providers.ts`.
  */
 export function createOAuthService(deps: OAuthServiceDeps) {
-  const { authService, repo, redis, registry } = deps;
+  const { authService, repo, registry } = deps;
 
   const requireFlow = (provider: OAuthProviderName): OAuthFlow => {
     const flow = registry[provider];
@@ -95,7 +101,12 @@ export function createOAuthService(deps: OAuthServiceDeps) {
       const flow = requireFlow(provider);
       const state = generateState();
       const codeVerifier = generateCodeVerifier();
-      await redis.set(stateKey(state), JSON.stringify({ provider, codeVerifier }), 'EX', STATE_TTL_SECONDS);
+      await repo.createOAuthState({
+        stateHash: hashToken(state),
+        provider: toEnum(provider),
+        codeVerifier,
+        expiresAt: new Date(Date.now() + STATE_TTL_SECONDS * 1000),
+      });
       return flow.authorizationUrl({ state, codeVerifier }).toString();
     },
 
@@ -110,12 +121,11 @@ export function createOAuthService(deps: OAuthServiceDeps) {
       if (!input.code || !input.state) {
         throw badRequest('Missing code or state', 'oauth_invalid_callback');
       }
-      const raw = await redis.getdel(stateKey(input.state));
-      if (!raw) {
+      const stored = await repo.consumeOAuthState(hashToken(input.state), new Date());
+      if (!stored) {
         throw badRequest('Invalid or expired state', 'oauth_state_invalid');
       }
-      const stored = JSON.parse(raw) as { provider: OAuthProviderName; codeVerifier: string };
-      if (stored.provider !== provider) {
+      if (stored.provider !== toEnum(provider)) {
         throw badRequest('State does not match provider', 'oauth_state_mismatch');
       }
 

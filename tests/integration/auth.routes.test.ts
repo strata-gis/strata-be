@@ -3,16 +3,14 @@ import type { FastifyInstance } from 'fastify';
 import { createApp } from '../../src/app.js';
 import { createConfig } from '../../src/core/config.js';
 import { createPrisma, type Database } from '../../src/core/prisma.js';
-import { createRedisConnection } from '../../src/core/queue.js';
 
 /**
  * Realistic integration: boots the real Fastify app against the Dockerized strata_test database
- * and Redis (env from .env.test via the test:integration script). Run `npm run db:up` and
+ * (env from .env.test via the test:integration script). Run `npm run db:up` and
  * `npm run migrate:test` first. Uses fastify.inject() — no network sockets.
  */
 let app: FastifyInstance;
 let prisma: Database;
-let redis: ReturnType<typeof createRedisConnection>;
 
 const credentials = { email: 'integration@example.com', password: 'supersecret123' };
 
@@ -22,23 +20,20 @@ beforeAll(async () => {
     throw new Error(`Refusing to run integration tests with NODE_ENV=${config.NODE_ENV} (expected test)`);
   }
   prisma = createPrisma(config.DATABASE_URL);
-  redis = createRedisConnection(config.REDIS_URL);
-  await redis.flushdb(); // reset shared rate-limit/state so reruns within a minute stay isolated
-  app = await createApp({ config, prisma, redis });
-  await prisma.$executeRawUnsafe('TRUNCATE TABLE users CASCADE');
+  app = await createApp({ config, prisma });
+  await prisma.$executeRawUnsafe('TRUNCATE TABLE users, rate_limit_buckets CASCADE');
 });
 
 afterAll(async () => {
   await app?.close();
   await prisma?.$disconnect();
-  redis?.disconnect();
 });
 
 describe('health', () => {
-  it('reports readiness with DB and Redis reachable', async () => {
+  it('reports readiness with DB and task queue configured', async () => {
     const res = await app.inject({ method: 'GET', url: '/health/ready' });
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toMatchObject({ status: 'ready', checks: { database: true, redis: true } });
+    expect(res.json()).toMatchObject({ status: 'ready', checks: { database: true, taskQueue: true } });
   });
 });
 
@@ -166,5 +161,24 @@ describe('auth + account flow', () => {
     });
     expect(bad.statusCode).toBe(401);
     expect(bad.json().error).toBe('invalid_credentials');
+  });
+
+  it('rate limits sensitive auth routes using Postgres buckets', async () => {
+    await prisma.rateLimitBucket.deleteMany();
+    for (let i = 0; i < 10; i += 1) {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/v1/auth/login',
+        payload: { email: `missing-${i}@example.com`, password: 'wrongbutlongenough' },
+      });
+      expect(res.statusCode).toBe(401);
+    }
+    const limited = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/login',
+      payload: { email: 'missing-11@example.com', password: 'wrongbutlongenough' },
+    });
+    expect(limited.statusCode).toBe(429);
+    expect(limited.json().error).toBe('rate_limited');
   });
 });

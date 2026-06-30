@@ -49,7 +49,7 @@ Riassunto operativo da `.cursor/rules/` e `CLAUDE.md` — vincolano **come** si 
 
 | Area | Regola |
 |---|---|
-| Stack | Fastify · TypeScript strict · Prisma · `@fastify/swagger(+ui)` · TypeBox/JSON Schema · BullMQ + Redis |
+| Stack | Fastify · TypeScript strict · Prisma · `@fastify/swagger(+ui)` · TypeBox/JSON Schema · Google Cloud Tasks |
 | Stile | **Funzionale puro**: niente `class` in `src/`/`tests/` (solo `src/generated/` esente). Factory `createXxx(deps)` → plain object; tipo `export type Xxx = ReturnType<typeof createXxx>` |
 | Errori | Factory + type guard (`createXxxError` / `isXxxError`), **mai** `class X extends Error`, **mai** `instanceof` su errori di dominio |
 | Layering | `Route → Service → Repository → Prisma`. Prisma **solo** nei repository, singleton in `src/core/prisma.ts` |
@@ -58,7 +58,7 @@ Riassunto operativo da `.cursor/rules/` e `CLAUDE.md` — vincolano **come** si 
 | Privacy | **Metadata-only** di default: mai geometrie/coordinate/sample value senza opt-in esplicito; eventi analytics **senza** contenuto prompt/response (`provider`, `model`, `tokens`, `tool_name`, `tier`) |
 | DB | Model PascalCase, tabella snake_case via `@@map`; sempre `createdAt`/`updatedAt`; mai editare migrazioni già applicate |
 
-Layout per dominio: `src/modules/<domain>/<domain>.{routes,schema,service,repository}.ts`. Worker async in `src/worker.ts` su code BullMQ.
+Layout per dominio: `src/modules/<domain>/<domain>.{routes,schema,service,repository}.ts`. Async work via Google Cloud Tasks verso handler HTTP interni `/internal/tasks/*`; `src/worker.ts` fa solo bootstrap/scheduling idempotente.
 
 ---
 
@@ -121,11 +121,11 @@ flowchart LR
 
   GW -->|chiavi upstream server-side| UP["OpenAI / Anthropic / OpenRouter"]
   Backend --> DB[("Postgres + pgvector")]
-  Backend --> RQ[("Redis + BullMQ")]
+  Backend --> TQ[("Google Cloud Tasks")]
   BILL --> ST["Stripe"]
 ```
 
-Worker BullMQ (`src/worker.ts`): code `billing-webhooks`, `index-embedding`, `credits-grant` (repeatable mensile), in futuro `gis-workers`.
+Google Cloud Tasks: handler `billing-webhook`, `index-embedding`, `credits-grant` (mensile/idempotente), in futuro `gis-workers`.
 
 ---
 
@@ -139,8 +139,8 @@ Fondamenta del progetto e identità utente. È il prerequisito del binario **Man
 
 **Scaffold & core**
 - `src/app.ts` (istanza Fastify + registrazione plugin), `src/server.ts`, `src/worker.ts`.
-- `src/core/`: `config.ts` (env), `errors.ts` (factory + type guard), `retry.ts`, `prisma.ts` (singleton), `queue.ts`, `schemas.ts` (error envelope condiviso), `sse.ts`, `health.routes.ts`, `plugins/` (error-handler, cors, swagger).
-- `docker-compose` Postgres (35432) + Redis (6380); `prisma migrate dev` iniziale.
+- `src/core/`: `config.ts` (env), `errors.ts` (factory + type guard), `retry.ts`, `prisma.ts` (singleton), `tasks.ts`, `schemas.ts` (error envelope condiviso), `sse.ts`, `health.routes.ts`, `plugins/` (error-handler, cors, swagger).
+- `docker-compose` Postgres/pgvector (35432); `prisma migrate dev` iniziale.
 
 **Modelli Prisma (chiave)**
 - `User` (email, passwordHash argon2id nullable per soli-OAuth, status).
@@ -158,7 +158,7 @@ Fondamenta del progetto e identità utente. È il prerequisito del binario **Man
 - Plugin di autenticazione: risolve `Bearer` → utente/tier, decora `request.user`.
 
 **Sicurezza**
-- Rate-limit su login/registrazione (Redis), hashing argon2id, rotazione/revoca token, secret solo via env. Verifica firma sui token opachi (hash compare).
+- Rate-limit su login/registrazione (Postgres), hashing argon2id, rotazione/revoca token, secret solo via env. Verifica firma sui token opachi (hash compare).
 
 **Acceptance (`AUTH-00x`)**
 1. Il desktop configura l'endpoint Plan e ottiene/incolla un session token valido.
@@ -185,7 +185,7 @@ Trasforma l'identità in **capacità di spesa**. Introduce il ledger crediti e l
 
 **Dominio `billing` (Stripe)**
 - `POST /v1/billing/checkout` (Free/Pro), `GET /v1/billing/portal`, `GET /v1/billing/subscription`.
-- `POST /v1/billing/webhook` — **verifica firma** + **idempotente** (idempotency key su event id); processa async via queue **`billing-webhooks`** nel worker: su `checkout.session.completed`/`invoice.paid` → aggiorna `Subscription` + emette `grant` nel ledger.
+- `POST /v1/billing/webhook` — **verifica firma** + **idempotente** (idempotency key su event id); processa async via Cloud Task **`billing-webhook`**: su `checkout.session.completed`/`invoice.paid` → aggiorna `Subscription` + emette `grant` nel ledger.
 
 **Dominio `credits`**
 - `GET /v1/credits/balance`, `GET /v1/credits/ledger` (paginato).
@@ -194,7 +194,7 @@ Trasforma l'identità in **capacità di spesa**. Introduce il ledger crediti e l
   - `settle(holdId, actualTokens)` addebita il consumo reale a fine stream;
   - `release(holdId)` rilascia su errore/abort.
 - Tabella conversione **token → crediti** per modello (input/output pesati).
-- Job BullMQ repeatable **`credits-grant`**: accredito mensile Free/Pro.
+- Cloud Task idempotente **`credits-grant`**: accredito mensile Free/Pro.
 
 **Acceptance (`BILL-00x`, `CRED-00x`)**
 1. Checkout Stripe in test mode alza il tier; il webhook (idempotente) accredita i crediti; `balance` riflette il grant.
@@ -218,7 +218,7 @@ Il cuore commerciale: proxy LLM gestito che il `Provider::Plan` del desktop chia
 - **Streaming SSE** via `core/sse.ts`: re-emette i delta upstream come `content_block_delta` (formato già parsato dal client), forwarda i blocchi `tool_use`, chiude con `message_delta` + `usage:{input_tokens,output_tokens}`.
 
 **Accounting integrato (il nodo dello streaming)**
-1. Pre-flight: `feature-flags` valida il modello per il tier (→ **403** se vietato) e il rate limit (token-bucket Redis; → 429).
+1. Pre-flight: `feature-flags` valida il modello per il tier (→ **403** se vietato) e il rate limit DB-backed (→ 429).
 2. `credits.hold(stima)` su input + `max_tokens`.
 3. Proxy + stream.
 4. Su `usage` finale: `credits.settle(actual)`; su abort/errore: `credits.release`.
@@ -272,7 +272,7 @@ Oggi il client indicizza **solo localmente** (E5-small **384-dim** ONNX) o via *
 
 **Dominio `index`**
 - `POST /v1/embeddings` — **batch** che il nuovo provider `strata-cloud` del client chiama: `{texts[], role: "query"|"passage"}` → vettori float32. Integrazione minima: il client tiene la sua SQLite locale ma usa **embeddings gestiti** (parità BYOK ma managed).
-- `POST /v1/index/:ws/chunks` — upsert con **dedup per contentHash**; embedding async via queue **`index-embedding`**.
+- `POST /v1/index/:ws/chunks` — upsert con **dedup per contentHash**; embedding async via Cloud Task **`index-embedding`**.
 - `POST /v1/index/:ws/search` — ricerca semantica server-side (pgvector/cosine) con output che **rispecchia lo schema del tool `search_workspace`** (`{source_type, path, chunk_index, score, text, [layer_id, feature_id_min/max]}`), così il tool client può puntare cloud o locale in modo trasparente.
 - `GET /v1/index/:ws/status` — parità con `index_status` (file/chunk count, last sync). Reindex incrementale (contentHash + `sourceMtime`); `ReplaceScope` `All|AllFiles|AllLayers|SingleLayer`.
 
@@ -337,7 +337,7 @@ Backlog `ENT-00x` (allineato agli item `ENT-*` della roadmap desktop).
 Esecuzione remota e integrazioni esterne.
 
 - **Public REST API**: API key + scopes per integrazioni terze.
-- **GIS Workers**: orchestrazione **QGIS headless** (BullMQ + pool container) per batch/scheduled agent runs; coda **approvazione umana**; webhook.
+- **GIS Workers**: orchestrazione **QGIS headless** (Google Cloud Tasks + pool container) per batch/scheduled agent runs; coda **approvazione umana**; webhook.
 - **Cloud agent loop**: l'esecuzione server-side dell'agente rinviata da B5 (il backend esegue il loop tool in ambiente headless).
 - Scheduled runs, dashboard di orchestrazione.
 
@@ -351,11 +351,11 @@ Validi per **tutte** le fasi; non sono una fase a sé.
 
 | Tema | Pratiche |
 |---|---|
-| **Sicurezza** | Chiavi upstream **solo server-side**; token hashed at rest; rate limit (Redis); anti **credit-farming**/abuse; CORS stretto; secret via env/secret manager |
+| **Sicurezza** | Chiavi upstream **solo server-side**; token hashed at rest; rate limit DB-backed; anti **credit-farming**/abuse; CORS stretto; secret via env/secret manager |
 | **Osservabilità** | Logging strutturato **senza contenuto** prompt/response; metriche (latency, token, errori per modello); tracing; dominio `events` come fonte business |
 | **Multi-tenancy** | Scoping per `orgId`/`workspaceId` su ogni query; isolamento dati index; opzione **data residency EU** |
 | **Idempotency** | Webhook Stripe e operazioni crediti idempotenti (chiavi su event/ref id) |
-| **Testing** | Unit (Prisma mockato) su service/repository; integration su pg/redis (`docker compose`); **contract test** sull'OpenAPI consumato dal client (`/docs/json`) |
+| **Testing** | Unit (Prisma mockato) su service/repository; integration su Postgres reale + local Cloud Tasks adapter (`docker compose`); **contract test** sull'OpenAPI consumato dal client (`/docs/json`) |
 | **Disciplina DB** | Migrazioni mai editate dopo apply; `migrate deploy` in staging/prod; `createdAt`/`updatedAt` ovunque |
 | **GDPR** | Right-to-delete, export dati, DPA enterprise; metadata-first sull'index |
 

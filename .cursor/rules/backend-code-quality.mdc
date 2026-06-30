@@ -62,10 +62,10 @@ alwaysApply: true
 ### Integration tests (Docker local / staging gate)
 
 - Required for new or changed **routes**, **Swagger schemas**, and critical **Prisma** flows
-- **Local default**: Docker Compose (`postgres` + `redis`), dedicated test database (e.g. `strata_test`) — never the dev DB
+- **Local default**: Docker Compose (`postgres`), dedicated test database (e.g. `strata_test`) — never the dev DB
 - **Pre-prod**: repeat on staging before production deploy (see `backend-prisma.mdc`)
-- Boot a real Fastify app instance (same wiring as `src/app.ts`) — no in-memory DB or Redis substitutes
-- Use real Postgres via `@prisma/adapter-pg`; use real Redis when routes depend on queues, rate limits, or sessions
+- Boot a real Fastify app instance (same wiring as `src/app.ts`) — no in-memory DB substitutes
+- Use real Postgres via `@prisma/adapter-pg`; use the local Cloud Tasks adapter for async flows so tests hit the same `/internal/tasks/*` handlers
 - Apply schema with `npx prisma migrate deploy` on the test DB — never `migrate dev` in CI or integration runs
 - Reset DB between suites (FK-safe truncate) or use per-test transaction rollback
 - Verify request/response shapes match OpenAPI (`/docs/json`) — this is the Strata Desktop client contract
@@ -81,7 +81,7 @@ alwaysApply: true
 ```
 tests/
   unit/           services, repositories (mocked Prisma)
-  integration/    routes + real pg/redis via Docker (local) or staging
+  integration/    routes + real Postgres via Docker and local Cloud Tasks adapter
   smoke/          production read-only checks (separate config)
 ```
 

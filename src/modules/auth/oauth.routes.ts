@@ -7,7 +7,7 @@ import { OAuthCallbackBody, OAuthCallbackQuery, ProviderParams } from './oauth.s
 
 /**
  * OAuth social-login routes (B0.2). Mounted under /v1/auth/oauth.
- * - GET /:provider           → 302 to the provider authorization URL (CSRF/PKCE state stored in Redis)
+ * - GET /:provider           → 302 to the provider authorization URL (CSRF/PKCE state stored in Postgres)
  * - GET /:provider/callback  → Google redirect (query params), renders the paste-token page
  * - POST /:provider/callback → Apple redirect (form_post body), renders the paste-token page
  */
