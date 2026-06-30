@@ -42,6 +42,11 @@ model User {
   sessions        Session[]
   apiTokens       ApiToken[]
   oauthIdentities OAuthIdentity[]
+  workspaces      Workspace[]
+  memberships     Membership[]
+  publicApiKeys   PublicApiKey[]
+  auditEvents     AuditEvent[]
+  gisWorkerRuns   GisWorkerRun[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -305,4 +310,195 @@ model ProcessedWebhookEvent {
   processedAt DateTime @default(now())
 
   @@map("processed_webhook_events")
+}
+
+// ── B2-B7 — Managed gateway, workspaces, index, agents, enterprise, public API ──
+
+model Event {
+  id        String  @id @default(cuid())
+  userId    String?
+  type      String
+  provider  String?
+  model     String?
+  tokens    Int?
+  toolName  String?
+  tier      Tier?
+  installId String?
+  metadata  Json?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, createdAt])
+  @@map("events")
+}
+
+model Workspace {
+  id          String  @id @default(cuid())
+  ownerId     String
+  owner       User    @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  fingerprint String
+  name        String
+  settings    Json?
+
+  sessions ChatSession[]
+  chunks   IndexChunk[]
+  members  WorkspaceMember[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([ownerId, fingerprint])
+  @@index([ownerId])
+  @@map("workspaces")
+}
+
+model WorkspaceMember {
+  id          String    @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  userId      String?
+  email       String?
+  role        String    @default("member")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([workspaceId])
+  @@map("workspace_members")
+}
+
+model ChatSession {
+  id          String    @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  externalId  String
+  title       String?
+  agent       String?
+  messageCount Int      @default(0)
+  contentOptIn Boolean  @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([workspaceId, externalId])
+  @@index([workspaceId])
+  @@map("chat_sessions")
+}
+
+model IndexChunk {
+  id          String    @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  sourceType  String
+  path        String?
+  layerId     String?
+  chunkIndex  Int
+  text        String?
+  contentHash String
+  providerId  String
+  modelId     String
+  embeddingDimension Int @default(384)
+  embedding   Float[]
+  metadata    Json?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([workspaceId, contentHash])
+  @@index([workspaceId, sourceType])
+  @@map("index_chunks")
+}
+
+model AgentPreset {
+  id            String   @id @default(cuid())
+  mode          String
+  label         String
+  allowedTools  String[]
+  allowedModels String[]
+  scope         String   @default("global")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("agent_presets")
+}
+
+model AuditEvent {
+  id          String  @id @default(cuid())
+  userId      String?
+  user        User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+  workspaceId String?
+  type        String
+  toolName    String?
+  outcome     String?
+  metadata    Json?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, createdAt])
+  @@map("audit_events")
+}
+
+model Organization {
+  id      String @id @default(cuid())
+  name    String
+  policy  Json?
+
+  memberships Membership[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("organizations")
+}
+
+model Membership {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role           String       @default("member")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([organizationId, userId])
+  @@index([userId])
+  @@map("memberships")
+}
+
+model PublicApiKey {
+  id          String    @id @default(cuid())
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name        String?
+  tokenHash   String    @unique
+  tokenPrefix String
+  scopes      String[]
+  revokedAt   DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+  @@map("public_api_keys")
+}
+
+model GisWorkerRun {
+  id       String @id @default(cuid())
+  userId   String
+  user     User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind     String
+  status   String @default("queued")
+  payload  Json?
+  result   Json?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, createdAt])
+  @@map("gis_worker_runs")
 }

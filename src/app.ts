@@ -34,6 +34,29 @@ import { createBillingService } from './modules/billing/billing.service.js';
 import { createBillingEventProcessor } from './modules/billing/billing.webhook.js';
 import { createCreditsGrantRunner } from './modules/credits/credits-grant.js';
 import { createTaskRoutes } from './modules/tasks/tasks.routes.js';
+import { createModelsRepository } from './modules/models/models.repository.js';
+import { createModelsRoutes } from './modules/models/models.routes.js';
+import { createModelsService } from './modules/models/models.service.js';
+import { createGatewayRoutes } from './modules/gateway/gateway.routes.js';
+import { createGatewayService } from './modules/gateway/gateway.service.js';
+import { createEventsRepository } from './modules/events/events.repository.js';
+import { createEventsRoutes } from './modules/events/events.routes.js';
+import { createEventsService } from './modules/events/events.service.js';
+import { createWorkspacesRepository } from './modules/workspaces/workspaces.repository.js';
+import { createWorkspacesRoutes } from './modules/workspaces/workspaces.routes.js';
+import { createWorkspacesService } from './modules/workspaces/workspaces.service.js';
+import { createIndexRepository } from './modules/index/index.repository.js';
+import { createIndexRoutes } from './modules/index/index.routes.js';
+import { createIndexService } from './modules/index/index.service.js';
+import { createAgentsRepository } from './modules/agents/agents.repository.js';
+import { createAgentsRoutes } from './modules/agents/agents.routes.js';
+import { createAgentsService } from './modules/agents/agents.service.js';
+import { createEnterpriseRepository } from './modules/enterprise/enterprise.repository.js';
+import { createEnterpriseRoutes } from './modules/enterprise/enterprise.routes.js';
+import { createEnterpriseService } from './modules/enterprise/enterprise.service.js';
+import { createPublicApiRepository } from './modules/public-api/public-api.repository.js';
+import { createPublicApiRoutes } from './modules/public-api/public-api.routes.js';
+import { createPublicApiService } from './modules/public-api/public-api.service.js';
 import type { AccessTokenPayload } from './modules/auth/auth.types.js';
 
 export interface AppDeps {
@@ -101,6 +124,17 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
     creditsService,
   });
   const featureFlagsService = createFeatureFlagsService({ repo: createFeatureFlagsRepository(prisma) });
+  const modelsService = createModelsService({ repo: createModelsRepository(prisma) });
+  const gatewayService = createGatewayService({ creditsService, featureFlagsService });
+  const eventsService = createEventsService({ repo: createEventsRepository(prisma) });
+  const workspacesService = createWorkspacesService({ repo: createWorkspacesRepository(prisma) });
+  const indexService = createIndexService({ repo: createIndexRepository(prisma) });
+  const agentsService = createAgentsService({
+    repo: createAgentsRepository(prisma),
+    featureFlagsService,
+  });
+  const enterpriseService = createEnterpriseService({ repo: createEnterpriseRepository(prisma) });
+  const publicApiService = createPublicApiService({ repo: createPublicApiRepository(prisma) });
   const taskQueue = deps.taskQueue ?? createTaskQueue(config);
 
   const stripe =
@@ -130,6 +164,14 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(createCreditsRoutes({ creditsService }), { prefix: '/v1/credits' });
   await app.register(createFeatureFlagsRoutes({ featureFlagsService }), { prefix: '/v1' });
   await app.register(createBillingRoutes({ billingService }), { prefix: '/v1/billing' });
+  await app.register(createModelsRoutes({ modelsService }), { prefix: '/v1' });
+  await app.register(createGatewayRoutes({ gatewayService }));
+  await app.register(createEventsRoutes({ eventsService }), { prefix: '/v1' });
+  await app.register(createWorkspacesRoutes({ workspacesService }), { prefix: '/v1' });
+  await app.register(createIndexRoutes({ indexService }), { prefix: '/v1' });
+  await app.register(createAgentsRoutes({ agentsService }), { prefix: '/v1' });
+  await app.register(createEnterpriseRoutes({ enterpriseService }), { prefix: '/v1' });
+  await app.register(createPublicApiRoutes({ publicApiService }), { prefix: '/v1' });
   await app.register(createTaskRoutes({ config, processBillingEvent, runCreditsGrant }), { prefix: '/internal/tasks' });
 
   await app.ready();

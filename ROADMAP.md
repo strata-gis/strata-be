@@ -2,7 +2,7 @@
 
 > Documento operativo per costruire il backend **Strata Cloud** da zero fino al modello di business: desktop **GPL gratuito**, monetizzazione su **AI gestita, crediti, cloud, integrazioni, automazioni**.
 >
-> **Revisione:** giugno 2026 — `strata-be/` è **greenfield** (solo `CLAUDE.md`, `AGENTS.md`, `LICENSE`, `.cursor/rules/`). Nessun `src/`, `package.json` o schema Prisma: tutte le fasi partono da `[MANCANTE 0%]`.
+> **Revisione:** giugno 2026 — `strata-be/` contiene una baseline Fastify/Prisma con auth, billing, crediti, Cloud Tasks, gateway managed, workspace, index, agents, enterprise foundations e public API.
 >
 > Il documento è scritto in italiano; identificatori, path, endpoint e nomi di modello restano in inglese.
 
@@ -37,7 +37,7 @@ Strata Desktop è un fork **GPL** di QGIS con assistant AI integrato e resta **s
 - **A) Managed** — l'utente fa login, riceve **crediti**, e le chiamate LLM/embeddings passano dal **gateway Strata** (chiavi upstream nostre, monetizziamo noi).
 - **B) BYOK** — l'utente usa le proprie API key verso i provider terzi: **il backend non è richiesto**, paga l'utente il provider, noi monetizziamo eventualmente solo feature non-LLM. BYOK resta **sempre gratis** per non alienare la community OSS e gli utenti privacy-conscious.
 
-> **Legenda stato** — `[FATTO]` implementato e in produzione · `[PARZIALE]` base presente ma incompleta · `[MANCANTE]` nessuna implementazione. Oggi: tutto `[MANCANTE]`.
+> **Legenda stato** — `[FATTO]` implementato e in produzione · `[PARZIALE]` base presente ma incompleta · `[MANCANTE]` nessuna implementazione. Oggi: baseline backend `[PARZIALE]` su B0-B7.
 
 Il client consuma il contratto OpenAPI pubblicato a `/docs/json`: mantenere accurati request/response schema **è** il contratto tra client e backend.
 
@@ -84,14 +84,14 @@ Il client **ha già** il seam "managed": `Provider::Plan` in `strata/src/app/ai/
 
 | Fase | Orizzonte | Obiettivo | Esito atteso | Dipende da | Area utente | Stato |
 |---:|---|---|---|---|---|---|
-| **B0** | breve | Bootstrap + Auth | Login (email/Google/Apple) + session token desktop | — | 1 | `[MANCANTE 0%]` |
-| **B1** | breve | Tier, Billing & Credits | Free/Pro su Stripe + ledger crediti + 402 | B0 | 2 | `[MANCANTE 0%]` |
-| **B2** | breve–medio | Managed Gateway | Streaming gestito end-to-end con addebito reale | B0, B1 | 3, 4 | `[MANCANTE 0%]` |
-| **B3** | medio | Workspaces & Sync | Workspace per fingerprint, base multi-tenant | B0 | 5 | `[MANCANTE 0%]` |
-| **B4** | medio | Cloud RAG Index | Embeddings gestiti + vector store metadata-first | B1, B3 | 6 | `[MANCANTE 0%]` |
-| **B5** | medio | Managed Agents & Policies | Allowlist tool/modelli per tier + preset + audit | B2, B3 | 7 | `[MANCANTE 0%]` |
-| **B6** | lungo | Team & Enterprise | Org, seats, SSO, policy, on-prem (≈ Fase desktop 7) | B3, B5 | — | `[MANCANTE 0%]` |
-| **B7** | lungo | GIS Workers & Public API | REST API + agent runs headless (≈ Fase desktop 8) | B5, B6 | — | `[MANCANTE 0%]` |
+| **B0** | breve | Bootstrap + Auth | Login (email/Google/Apple) + session token desktop | — | 1 | `[PARZIALE]` |
+| **B1** | breve | Tier, Billing & Credits | Free/Pro su Stripe + ledger crediti + 402 | B0 | 2 | `[PARZIALE]` |
+| **B2** | breve–medio | Managed Gateway | Streaming gestito end-to-end con addebito reale | B0, B1 | 3, 4 | `[PARZIALE]` |
+| **B3** | medio | Workspaces & Sync | Workspace per fingerprint, base multi-tenant | B0 | 5 | `[PARZIALE]` |
+| **B4** | medio | Cloud RAG Index | Embeddings gestiti + vector store metadata-first | B1, B3 | 6 | `[PARZIALE]` |
+| **B5** | medio | Managed Agents & Policies | Allowlist tool/modelli per tier + preset + audit | B2, B3 | 7 | `[PARZIALE]` |
+| **B6** | lungo | Team & Enterprise | Org, seats, SSO, policy, on-prem (≈ Fase desktop 7) | B3, B5 | — | `[PARZIALE]` |
+| **B7** | lungo | GIS Workers & Public API | REST API + agent runs headless (≈ Fase desktop 8) | B5, B6 | — | `[PARZIALE]` |
 
 **MVP commerciale = B0 + B1 + B2** (Free + Pro funzionanti col desktop).
 
