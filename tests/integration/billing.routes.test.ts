@@ -130,6 +130,25 @@ describe('billing', () => {
     });
     expect(subRes.statusCode).toBe(200);
     expect(subRes.json()).toMatchObject({ status: 'ACTIVE', tier: 'PRO' });
+
+    // 6. Cancellation downgrades the account and subscription mirror back to FREE.
+    const deletedEvent = {
+      id: 'evt_deleted_1',
+      type: 'customer.subscription.deleted',
+      data: { object: { customer: customerId, status: 'active' } },
+    };
+    expect((await webhook(deletedEvent)).statusCode).toBe(200);
+    await taskQueue.drain(app);
+    const downgraded = await prisma.account.findUnique({ where: { id: user.accountId } });
+    expect(downgraded?.tier).toBe('FREE');
+
+    const canceledSub = await app.inject({
+      method: 'GET',
+      url: '/v1/billing/subscription',
+      headers: { authorization: `Bearer ${user.token}` },
+    });
+    expect(canceledSub.statusCode).toBe(200);
+    expect(canceledSub.json()).toMatchObject({ status: 'CANCELED', tier: 'FREE' });
   });
 
   it('rejects a webhook with an invalid signature (400)', async () => {

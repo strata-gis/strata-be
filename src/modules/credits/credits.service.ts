@@ -93,9 +93,8 @@ export function createCreditsService(deps: CreditsServiceDeps) {
         if (transitioned.count === 0) {
           return; // lost the race — already settled/released
         }
-        const charged = Math.max(0, Math.min(actualCredits, hold.amount));
-        const refund = hold.amount - charged;
-        await repo.adjustBalance(hold.accountId, refund, -hold.amount, tx);
+        const charged = Math.max(0, Math.ceil(actualCredits));
+        await repo.adjustBalance(hold.accountId, hold.amount - charged, -hold.amount, tx);
         await repo.createLedgerEntry(
           {
             accountId: hold.accountId,
@@ -141,27 +140,34 @@ export function createCreditsService(deps: CreditsServiceDeps) {
       if (input.amount <= 0) {
         return false;
       }
-      return prisma.$transaction(async (tx) => {
-        if (input.refType && input.refId) {
-          const existing = await repo.findGrantByRef(input.accountId, input.refType, input.refId, tx);
-          if (existing) {
-            return false;
+      try {
+        return await prisma.$transaction(async (tx) => {
+          if (input.refType && input.refId) {
+            const existing = await repo.findGrantByRef(input.accountId, input.refType, input.refId, tx);
+            if (existing) {
+              return false;
+            }
           }
+          await repo.grantToBalance(input.accountId, input.amount, tx);
+          await repo.createLedgerEntry(
+            {
+              accountId: input.accountId,
+              type: 'GRANT',
+              amount: input.amount,
+              reason: input.reason,
+              refType: input.refType,
+              refId: input.refId,
+            },
+            tx,
+          );
+          return true;
+        });
+      } catch (error) {
+        if ((error as { code?: string }).code === 'P2002') {
+          return false;
         }
-        await repo.grantToBalance(input.accountId, input.amount, tx);
-        await repo.createLedgerEntry(
-          {
-            accountId: input.accountId,
-            type: 'GRANT',
-            amount: input.amount,
-            reason: input.reason,
-            refType: input.refType,
-            refId: input.refId,
-          },
-          tx,
-        );
-        return true;
-      });
+        throw error;
+      }
     },
 
     /** Token→credit conversion via the seeded ModelPrice catalog (credits per 1000 tokens, ceil). */

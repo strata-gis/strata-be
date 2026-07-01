@@ -78,6 +78,34 @@ describe('credits balance + ledger', () => {
       (e: unknown) => isAppError(e) && e.statusCode === 402 && e.code === 'insufficient_credits',
     );
   });
+
+  it('settles real usage above the original hold without breaking ledger reconciliation', async () => {
+    const user = await createAccount('credits-overage@example.com');
+    await credits.grant({ accountId: user.accountId, amount: 100, reason: 'test' });
+    const holdId = await credits.hold(user.accountId, 30, { refType: 'chat_request', refId: 'overage-1' });
+
+    await credits.settle(holdId, 45);
+
+    const balance = await credits.getBalance(user.userId);
+    expect(balance).toEqual({ available: 55, held: 0 });
+    expect(balance.available + balance.held).toBe(await ledgerSum(user.accountId));
+  });
+
+  it('dedupes concurrent grants with the same idempotency ref at the database boundary', async () => {
+    const user = await createAccount('credits-grant-race@example.com');
+    const results = await Promise.all([
+      credits.grant({ accountId: user.accountId, amount: 100, reason: 'invoice', refType: 'stripe_invoice', refId: 'in_race' }),
+      credits.grant({ accountId: user.accountId, amount: 100, reason: 'invoice', refType: 'stripe_invoice', refId: 'in_race' }),
+    ]);
+
+    expect(results.filter(Boolean)).toHaveLength(1);
+    const balance = await credits.getBalance(user.userId);
+    expect(balance).toEqual({ available: 100, held: 0 });
+    const grants = await prisma.creditLedger.findMany({
+      where: { accountId: user.accountId, type: 'GRANT', refType: 'stripe_invoice', refId: 'in_race' },
+    });
+    expect(grants).toHaveLength(1);
+  });
 });
 
 describe('concurrent holds never oversell', () => {

@@ -63,10 +63,15 @@ export function createBillingEventProcessor(deps: {
         if (!record) {
           return;
         }
+        const status = job.type === 'customer.subscription.deleted' ? 'CANCELED' : mapStatus(sub.status ?? 'incomplete');
         await repo.updateSubscription(record.accountId, {
-          status: mapStatus(sub.status ?? 'incomplete'),
+          status,
+          ...(status === 'CANCELED' ? { tier: 'FREE' } : {}),
           currentPeriodEnd: sub.current_period_end ? new Date(sub.current_period_end * 1000) : null,
         });
+        if (status === 'CANCELED') {
+          await repo.setAccountTier(record.accountId, 'FREE');
+        }
         return;
       }
 

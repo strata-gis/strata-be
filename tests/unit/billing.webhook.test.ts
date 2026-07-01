@@ -60,6 +60,17 @@ describe('billing event processor', () => {
     expect(calls.updateSubscription[0].data.currentPeriodEnd).toBeInstanceOf(Date);
   });
 
+  it('customer.subscription.deleted downgrades the account to FREE', async () => {
+    const { process, calls } = makeHarness();
+    await process({
+      eventId: 'evt_4',
+      type: 'customer.subscription.deleted',
+      object: { customer: 'cus_1', status: 'active' },
+    });
+    expect(calls.updateSubscription[0].data).toMatchObject({ status: 'CANCELED', tier: 'FREE' });
+    expect(calls.setAccountTier).toEqual([{ accountId: 'acc1', tier: 'FREE' }]);
+  });
+
   it('ignores unknown events and unmapped customers', async () => {
     const { process, calls } = makeHarness();
     await process({ eventId: 'e', type: 'payment_intent.created', object: {} });
