@@ -1,11 +1,13 @@
 import { hash as argonHash, verify as argonVerify } from '@node-rs/argon2';
 import type { AppConfig } from '../../core/config.js';
-import { conflict, forbidden, unauthorized } from '../../core/errors.js';
+import { conflict, forbidden, notFound, unauthorized } from '../../core/errors.js';
 import { generateApiToken, generateOpaqueToken, hashToken } from '../../core/tokens.js';
 import type { AuthRepository } from './auth.repository.js';
 import type { AccessTokenPayload, AuthTokens, MintedApiToken, UserContext } from './auth.types.js';
 
 type UserWithAccount = NonNullable<Awaited<ReturnType<AuthRepository['findUserById']>>>;
+type SessionRecord = Awaited<ReturnType<AuthRepository['listSessions']>>[number];
+type ApiTokenRecord = Awaited<ReturnType<AuthRepository['listApiTokens']>>[number];
 
 export interface RequestMeta {
   userAgent?: string | undefined;
@@ -25,6 +27,29 @@ const toUserContext = (user: UserWithAccount): UserContext => ({
   email: user.email,
   tier: user.account?.tier ?? 'FREE',
   status: user.status,
+});
+
+const dateOrNull = (value: Date | null): string | null => (value ? value.toISOString() : null);
+
+const toSessionInfo = (session: SessionRecord) => ({
+  id: session.id,
+  userAgent: session.userAgent,
+  ip: session.ip,
+  expiresAt: session.expiresAt.toISOString(),
+  revokedAt: dateOrNull(session.revokedAt),
+  createdAt: session.createdAt.toISOString(),
+  updatedAt: session.updatedAt.toISOString(),
+});
+
+const toApiTokenInfo = (token: ApiTokenRecord) => ({
+  id: token.id,
+  tokenPrefix: token.tokenPrefix,
+  name: token.name,
+  lastUsedAt: dateOrNull(token.lastUsedAt),
+  expiresAt: dateOrNull(token.expiresAt),
+  revokedAt: dateOrNull(token.revokedAt),
+  createdAt: token.createdAt.toISOString(),
+  updatedAt: token.updatedAt.toISOString(),
 });
 
 /**
@@ -114,10 +139,47 @@ export function createAuthService(deps: AuthServiceDeps) {
       return { success: true };
     },
 
+    async listSessions(userId: string): Promise<{ sessions: ReturnType<typeof toSessionInfo>[] }> {
+      const sessions = await repo.listSessions(userId);
+      return { sessions: sessions.map(toSessionInfo) };
+    },
+
+    async revokeSession(userId: string, sessionId: string): Promise<{ success: boolean }> {
+      const session = await repo.findSessionByIdForUser(sessionId, userId);
+      if (!session) {
+        throw notFound('Session not found', 'session_not_found');
+      }
+      if (!session.revokedAt) {
+        await repo.revokeSessionForUser(sessionId, userId, new Date());
+      }
+      return { success: true };
+    },
+
+    async logoutAll(userId: string): Promise<{ success: boolean }> {
+      await repo.revokeAllSessionsForUser(userId, new Date());
+      return { success: true };
+    },
+
     async mintApiToken(userId: string, name?: string): Promise<MintedApiToken> {
       const { token, tokenPrefix } = generateApiToken();
       const created = await repo.createApiToken({ userId, tokenHash: hashToken(token), tokenPrefix, name });
       return { id: created.id, token, tokenPrefix, name: created.name };
+    },
+
+    async listApiTokens(userId: string): Promise<{ tokens: ReturnType<typeof toApiTokenInfo>[] }> {
+      const tokens = await repo.listApiTokens(userId);
+      return { tokens: tokens.map(toApiTokenInfo) };
+    },
+
+    async revokeApiToken(userId: string, tokenId: string): Promise<{ success: boolean }> {
+      const token = await repo.findApiTokenByIdForUser(tokenId, userId);
+      if (!token) {
+        throw notFound('Token not found', 'token_not_found');
+      }
+      if (!token.revokedAt) {
+        await repo.revokeApiTokenForUser(tokenId, userId, new Date());
+      }
+      return { success: true };
     },
 
     /** Resolves an opaque API token to its user, or null if missing/revoked/expired. */

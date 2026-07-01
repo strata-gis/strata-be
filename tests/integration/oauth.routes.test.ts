@@ -110,6 +110,26 @@ describe('oauth routes', () => {
     expect(cb.json().error).toBe('oauth_state_invalid');
   });
 
+  it('rejects OAuth state replay after a successful callback', async () => {
+    const start = await app.inject({ method: 'GET', url: '/v1/auth/oauth/google' });
+    expect(start.statusCode).toBe(302);
+    const state = new URL(start.headers.location as string).searchParams.get('state');
+    expect(state).toBeTruthy();
+
+    const first = await app.inject({
+      method: 'GET',
+      url: `/v1/auth/oauth/google/callback?code=fake-code&state=${encodeURIComponent(state!)}`,
+    });
+    expect(first.statusCode).toBe(200);
+
+    const replay = await app.inject({
+      method: 'GET',
+      url: `/v1/auth/oauth/google/callback?code=fake-code&state=${encodeURIComponent(state!)}`,
+    });
+    expect(replay.statusCode).toBe(400);
+    expect(replay.json().error).toBe('oauth_state_invalid');
+  });
+
   it('rejects an unsupported provider with a validation error', async () => {
     const res = await app.inject({ method: 'GET', url: '/v1/auth/oauth/twitter' });
     expect(res.statusCode).toBe(400);

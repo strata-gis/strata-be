@@ -87,6 +87,34 @@ export function createAuthRepository(prisma: Database) {
       return prisma.session.update({ where: { id }, data: { revokedAt: when } });
     },
 
+    listSessions(userId: string) {
+      return prisma.session.findMany({
+        where: { userId },
+        orderBy: { createdAt: 'desc' },
+        select: {
+          id: true,
+          userAgent: true,
+          ip: true,
+          expiresAt: true,
+          revokedAt: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+      });
+    },
+
+    findSessionByIdForUser(id: string, userId: string) {
+      return prisma.session.findFirst({ where: { id, userId } });
+    },
+
+    revokeSessionForUser(id: string, userId: string, when: Date) {
+      return prisma.session.updateMany({ where: { id, userId, revokedAt: null }, data: { revokedAt: when } });
+    },
+
+    revokeAllSessionsForUser(userId: string, when: Date) {
+      return prisma.session.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: when } });
+    },
+
     createApiToken(input: CreateApiTokenInput) {
       return prisma.apiToken.create({
         data: {
@@ -105,6 +133,31 @@ export function createAuthRepository(prisma: Database) {
 
     touchApiToken(id: string, when: Date) {
       return prisma.apiToken.update({ where: { id }, data: { lastUsedAt: when } });
+    },
+
+    listApiTokens(userId: string) {
+      return prisma.apiToken.findMany({
+        where: { userId },
+        orderBy: { createdAt: 'desc' },
+        select: {
+          id: true,
+          tokenPrefix: true,
+          name: true,
+          lastUsedAt: true,
+          expiresAt: true,
+          revokedAt: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+      });
+    },
+
+    findApiTokenByIdForUser(id: string, userId: string) {
+      return prisma.apiToken.findFirst({ where: { id, userId } });
+    },
+
+    revokeApiTokenForUser(id: string, userId: string, when: Date) {
+      return prisma.apiToken.updateMany({ where: { id, userId, revokedAt: null }, data: { revokedAt: when } });
     },
 
     findOAuthIdentity(provider: OAuthProvider, subject: string) {

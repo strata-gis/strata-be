@@ -34,6 +34,11 @@ export const MintTokenBody = Type.Object(
   { $id: 'MintTokenBody', additionalProperties: false },
 );
 
+export const ResourceIdParams = Type.Object(
+  { id: Type.String({ minLength: 1 }) },
+  { $id: 'AuthResourceIdParams', additionalProperties: false },
+);
+
 export const TokensResponse = Type.Object(
   {
     accessToken: Type.String(),
@@ -54,6 +59,43 @@ export const ApiTokenResponse = Type.Object(
   { $id: 'ApiTokenResponse' },
 );
 
+export const ApiTokenMetadataResponse = Type.Object(
+  {
+    id: Type.String(),
+    tokenPrefix: Type.String(),
+    name: Type.Union([Type.String(), Type.Null()]),
+    lastUsedAt: Type.Union([Type.String({ format: 'date-time' }), Type.Null()]),
+    expiresAt: Type.Union([Type.String({ format: 'date-time' }), Type.Null()]),
+    revokedAt: Type.Union([Type.String({ format: 'date-time' }), Type.Null()]),
+    createdAt: Type.String({ format: 'date-time' }),
+    updatedAt: Type.String({ format: 'date-time' }),
+  },
+  { $id: 'ApiTokenMetadataResponse' },
+);
+
+export const ApiTokenListResponse = Type.Object(
+  { tokens: Type.Array(ApiTokenMetadataResponse) },
+  { $id: 'ApiTokenListResponse' },
+);
+
+export const SessionMetadataResponse = Type.Object(
+  {
+    id: Type.String(),
+    userAgent: Type.Union([Type.String(), Type.Null()]),
+    ip: Type.Union([Type.String(), Type.Null()]),
+    expiresAt: Type.String({ format: 'date-time' }),
+    revokedAt: Type.Union([Type.String({ format: 'date-time' }), Type.Null()]),
+    createdAt: Type.String({ format: 'date-time' }),
+    updatedAt: Type.String({ format: 'date-time' }),
+  },
+  { $id: 'SessionMetadataResponse' },
+);
+
+export const SessionListResponse = Type.Object(
+  { sessions: Type.Array(SessionMetadataResponse) },
+  { $id: 'SessionListResponse' },
+);
+
 export const MeResponse = Type.Object(
   {
     id: Type.String(),
@@ -71,3 +113,4 @@ export type LoginBody = Static<typeof LoginBody>;
 export type RefreshBody = Static<typeof RefreshBody>;
 export type LogoutBody = Static<typeof LogoutBody>;
 export type MintTokenBody = Static<typeof MintTokenBody>;
+export type ResourceIdParams = Static<typeof ResourceIdParams>;

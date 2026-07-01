@@ -3,6 +3,7 @@ import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
 import { errorResponses } from '../../core/schemas.js';
 import type { AuthService, RequestMeta } from './auth.service.js';
 import {
+  ApiTokenListResponse,
   ApiTokenResponse,
   LoginBody,
   LogoutBody,
@@ -11,6 +12,8 @@ import {
   MintTokenBody,
   RefreshBody,
   RegisterBody,
+  ResourceIdParams,
+  SessionListResponse,
   TokensResponse,
 } from './auth.schema.js';
 
@@ -93,6 +96,55 @@ export function createAuthRoutes(deps: { authService: AuthService }): FastifyPlu
     );
 
     app.post(
+      '/logout-all',
+      {
+        preHandler: app.authenticate,
+        schema: {
+          tags: ['auth'],
+          summary: 'Revoke every refresh-token session for the authenticated user',
+          security: [{ bearerAuth: [] }],
+          response: { 200: LogoutResponse, ...errorResponses },
+        },
+      },
+      async (request, reply) => {
+        return reply.code(200).send(await authService.logoutAll(request.user.id));
+      },
+    );
+
+    app.get(
+      '/sessions',
+      {
+        preHandler: app.authenticate,
+        schema: {
+          tags: ['auth'],
+          summary: 'List refresh-token sessions for the authenticated user',
+          security: [{ bearerAuth: [] }],
+          response: { 200: SessionListResponse, ...errorResponses },
+        },
+      },
+      async (request, reply) => {
+        return reply.code(200).send(await authService.listSessions(request.user.id));
+      },
+    );
+
+    app.delete(
+      '/sessions/:id',
+      {
+        preHandler: app.authenticate,
+        schema: {
+          tags: ['auth'],
+          summary: 'Revoke one refresh-token session for the authenticated user',
+          security: [{ bearerAuth: [] }],
+          params: ResourceIdParams,
+          response: { 200: LogoutResponse, ...errorResponses },
+        },
+      },
+      async (request, reply) => {
+        return reply.code(200).send(await authService.revokeSession(request.user.id, request.params.id));
+      },
+    );
+
+    app.post(
       '/token',
       {
         preHandler: app.authenticate,
@@ -107,6 +159,39 @@ export function createAuthRoutes(deps: { authService: AuthService }): FastifyPlu
       async (request, reply) => {
         const minted = await authService.mintApiToken(request.user.id, request.body.name);
         return reply.code(201).send(minted);
+      },
+    );
+
+    app.get(
+      '/tokens',
+      {
+        preHandler: app.authenticate,
+        schema: {
+          tags: ['auth'],
+          summary: 'List opaque desktop/API tokens for the authenticated user',
+          security: [{ bearerAuth: [] }],
+          response: { 200: ApiTokenListResponse, ...errorResponses },
+        },
+      },
+      async (request, reply) => {
+        return reply.code(200).send(await authService.listApiTokens(request.user.id));
+      },
+    );
+
+    app.delete(
+      '/tokens/:id',
+      {
+        preHandler: app.authenticate,
+        schema: {
+          tags: ['auth'],
+          summary: 'Revoke an opaque desktop/API token for the authenticated user',
+          security: [{ bearerAuth: [] }],
+          params: ResourceIdParams,
+          response: { 200: LogoutResponse, ...errorResponses },
+        },
+      },
+      async (request, reply) => {
+        return reply.code(200).send(await authService.revokeApiToken(request.user.id, request.params.id));
       },
     );
 

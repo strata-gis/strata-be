@@ -3,6 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { createApp } from '../../src/app.js';
 import { createConfig } from '../../src/core/config.js';
 import { createPrisma, type Database } from '../../src/core/prisma.js';
+import { hashToken } from '../../src/core/tokens.js';
 
 /**
  * Realistic integration: boots the real Fastify app against the Dockerized strata_test database
@@ -41,6 +42,7 @@ describe('auth + account flow', () => {
   let accessToken = '';
   let refreshToken = '';
   let opaqueToken = '';
+  let opaqueTokenId = '';
 
   it('registers and returns a token bundle', async () => {
     const res = await app.inject({ method: 'POST', url: '/v1/auth/register', payload: credentials });
@@ -90,6 +92,7 @@ describe('auth + account flow', () => {
     expect(minted.token).toMatch(/^strata_/);
     expect(minted.name).toBe('desktop');
     opaqueToken = minted.token;
+    opaqueTokenId = minted.id;
 
     const me = await app.inject({
       method: 'GET',
@@ -130,6 +133,66 @@ describe('auth + account flow', () => {
     });
     expect(patch.statusCode).toBe(200);
     expect(patch.json().displayName).toBe('Francesco');
+  });
+
+  it('lists sessions and revokes a specific refresh-token session', async () => {
+    const login = await app.inject({ method: 'POST', url: '/v1/auth/login', payload: credentials });
+    expect(login.statusCode).toBe(200);
+    const loginRefreshToken = login.json().refreshToken as string;
+
+    const session = await prisma.session.findUnique({
+      where: { refreshTokenHash: hashToken(loginRefreshToken) },
+    });
+    expect(session).not.toBeNull();
+
+    const list = await app.inject({
+      method: 'GET',
+      url: '/v1/auth/sessions',
+      headers: { authorization: `Bearer ${accessToken}` },
+    });
+    expect(list.statusCode).toBe(200);
+    expect(list.json().sessions.some((item: { id: string }) => item.id === session!.id)).toBe(true);
+
+    const revoked = await app.inject({
+      method: 'DELETE',
+      url: `/v1/auth/sessions/${session!.id}`,
+      headers: { authorization: `Bearer ${accessToken}` },
+    });
+    expect(revoked.statusCode).toBe(200);
+    expect(revoked.json()).toEqual({ success: true });
+
+    const reuse = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/refresh',
+      payload: { refreshToken: loginRefreshToken },
+    });
+    expect(reuse.statusCode).toBe(401);
+  });
+
+  it('lists and revokes opaque desktop tokens without exposing token hashes', async () => {
+    const list = await app.inject({
+      method: 'GET',
+      url: '/v1/auth/tokens',
+      headers: { authorization: `Bearer ${accessToken}` },
+    });
+    expect(list.statusCode).toBe(200);
+    const tokens = list.json().tokens as Array<{ id: string; token?: string; tokenHash?: string }>;
+    expect(tokens.some((token) => token.id === opaqueTokenId)).toBe(true);
+    expect(tokens.every((token) => token.token === undefined && token.tokenHash === undefined)).toBe(true);
+
+    const revoked = await app.inject({
+      method: 'DELETE',
+      url: `/v1/auth/tokens/${opaqueTokenId}`,
+      headers: { authorization: `Bearer ${accessToken}` },
+    });
+    expect(revoked.statusCode).toBe(200);
+
+    const me = await app.inject({
+      method: 'GET',
+      url: '/v1/auth/me',
+      headers: { authorization: `Bearer ${opaqueToken}` },
+    });
+    expect(me.statusCode).toBe(401);
   });
 
   it('rotates the refresh token and invalidates the old one', async () => {
@@ -180,5 +243,26 @@ describe('auth + account flow', () => {
     });
     expect(limited.statusCode).toBe(429);
     expect(limited.json().error).toBe('rate_limited');
+  });
+
+  it('revokes all refresh-token sessions for the authenticated user', async () => {
+    await prisma.rateLimitBucket.deleteMany();
+    const login = await app.inject({ method: 'POST', url: '/v1/auth/login', payload: credentials });
+    expect(login.statusCode).toBe(200);
+    const body = login.json();
+
+    const revoked = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/logout-all',
+      headers: { authorization: `Bearer ${body.accessToken}` },
+    });
+    expect(revoked.statusCode).toBe(200);
+
+    const refresh = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/refresh',
+      payload: { refreshToken: body.refreshToken },
+    });
+    expect(refresh.statusCode).toBe(401);
   });
 });
