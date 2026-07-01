@@ -146,7 +146,7 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
   const taskQueue = deps.taskQueue ?? createTaskQueue(config);
   const indexService = createIndexService({ repo: createIndexRepository(prisma), creditsService, taskQueue });
   const enterpriseService = createEnterpriseService({ repo: createEnterpriseRepository(prisma) });
-  const publicApiService = createPublicApiService({ repo: createPublicApiRepository(prisma) });
+  const publicApiService = createPublicApiService({ repo: createPublicApiRepository(prisma), taskQueue });
 
   const stripe =
     deps.stripe !== undefined ? deps.stripe : config.STRIPE_SECRET_KEY ? new Stripe(config.STRIPE_SECRET_KEY) : null;
@@ -189,6 +189,7 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
       processBillingEvent,
       runCreditsGrant,
       processIndexEmbedding: indexService.processEmbeddingTask,
+      processGisRun: publicApiService.processGisRun,
     }),
     { prefix: '/internal/tasks' },
   );

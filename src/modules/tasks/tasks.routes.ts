@@ -4,7 +4,7 @@ import { Type } from 'typebox';
 import { unauthorized } from '../../core/errors.js';
 import type { AppConfig } from '../../core/config.js';
 import type { BillingEventProcessor } from '../billing/billing.webhook.js';
-import type { BillingWebhookTask, IndexEmbeddingTask } from '../../core/tasks.js';
+import type { BillingWebhookTask, GisRunTask, IndexEmbeddingTask } from '../../core/tasks.js';
 import type { CreditsGrantRunner } from '../credits/credits-grant.js';
 
 const TaskOkResponse = Type.Object({ ok: Type.Boolean() });
@@ -16,6 +16,7 @@ const BillingWebhookTaskBody = Type.Object({
 
 const EmptyTaskBody = Type.Object({});
 const UnknownTaskBody = Type.Record(Type.String(), Type.Unknown());
+const GisRunTaskBody = Type.Object({ runId: Type.String() });
 
 function requireTaskAuth(config: AppConfig) {
   return async (request: FastifyRequest): Promise<void> => {
@@ -31,6 +32,7 @@ export function createTaskRoutes(deps: {
   processBillingEvent: BillingEventProcessor;
   runCreditsGrant: CreditsGrantRunner;
   processIndexEmbedding: (task: IndexEmbeddingTask) => Promise<void>;
+  processGisRun: (task: GisRunTask) => Promise<void>;
 }): FastifyPluginAsync {
   return async (fastify) => {
     const app = fastify.withTypeProvider<TypeBoxTypeProvider>();
@@ -86,6 +88,24 @@ export function createTaskRoutes(deps: {
       },
       async (request) => {
         await deps.processIndexEmbedding(request.body as unknown as IndexEmbeddingTask);
+        return { ok: true };
+      },
+    );
+
+    app.post(
+      '/gis-run',
+      {
+        preHandler: taskAuth,
+        config: { rateLimit: false },
+        schema: {
+          tags: ['internal'],
+          summary: 'Process a queued GIS worker run Cloud Task',
+          body: GisRunTaskBody,
+          response: { 200: TaskOkResponse },
+        },
+      },
+      async (request) => {
+        await deps.processGisRun(request.body);
         return { ok: true };
       },
     );
