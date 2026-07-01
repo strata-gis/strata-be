@@ -27,6 +27,43 @@ export function createEnterpriseRepository(prisma: Database) {
     updatePolicy(id: string, policy: Prisma.InputJsonValue) {
       return prisma.organization.update({ where: { id }, data: { policy } });
     },
+
+    findUserByEmail(email: string) {
+      return prisma.user.findUnique({ where: { email }, select: { id: true, email: true } });
+    },
+
+    countMembers(organizationId: string) {
+      return prisma.membership.count({ where: { organizationId } });
+    },
+
+    upsertMembership(input: { organizationId: string; userId: string; role: string }) {
+      return prisma.membership.upsert({
+        where: { organizationId_userId: { organizationId: input.organizationId, userId: input.userId } },
+        create: input,
+        update: { role: input.role },
+      });
+    },
+
+    listMembers(organizationId: string) {
+      return prisma.membership.findMany({
+        where: { organizationId },
+        include: { user: { select: { email: true } } },
+        orderBy: { createdAt: 'asc' },
+      });
+    },
+
+    removeMembership(organizationId: string, memberId: string) {
+      return prisma.membership.deleteMany({ where: { organizationId, id: memberId } });
+    },
+
+    async auditEventsForOrganization(organizationId: string) {
+      const members = await prisma.membership.findMany({ where: { organizationId }, select: { userId: true } });
+      return prisma.auditEvent.findMany({
+        where: { userId: { in: members.map((member) => member.userId) } },
+        orderBy: { createdAt: 'desc' },
+        take: 100,
+      });
+    },
   };
 }
 
