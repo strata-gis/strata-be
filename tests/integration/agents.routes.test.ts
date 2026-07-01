@@ -58,10 +58,12 @@ describe('managed agent policies', () => {
     expect(agents.statusCode).toBe(200);
     const reviewer = agents.json().items.find((item: { mode: string }) => item.mode === 'reviewer');
     expect(reviewer).toMatchObject({ label: 'Reviewer' });
-    expect(reviewer.allowedTools).toEqual(['search']);
+    expect(reviewer.allowedTools).toContain('search');
+    expect(reviewer.allowedTools).toContain('web_search');
 
     const policy = await app.inject({ method: 'GET', url: '/v1/agents/policy', headers: auth() });
     expect(policy.statusCode).toBe(200);
+    expect(policy.json().modes).toContain('ask_before_edits');
     expect(policy.json().presets.map((preset: { mode: string }) => preset.mode)).toContain('planner');
     const planner = policy.json().presets.find((preset: { mode: string }) => preset.mode === 'planner');
     expect(planner.allowedTools).not.toContain('code');
@@ -88,5 +90,80 @@ describe('managed agent policies', () => {
     });
     expect(audit).toMatchObject({ toolName: 'code', outcome: 'denied' });
     expect(JSON.stringify(audit?.metadata)).not.toContain('Plan this');
+  });
+
+  it('enforces managed run modes and approval before mutating tools', async () => {
+    const ask = await app.inject({
+      method: 'POST',
+      url: '/v1/agents/runs',
+      headers: auth(),
+      payload: { mode: 'ask', model: 'managed-plan', tools: ['code'] },
+    });
+    expect(ask.statusCode).toBe(403);
+
+    const plan = await app.inject({
+      method: 'POST',
+      url: '/v1/agents/runs',
+      headers: auth(),
+      payload: { mode: 'plan', model: 'managed-plan', tools: ['search'] },
+    });
+    expect(plan.statusCode).toBe(200);
+    expect(plan.json()).toMatchObject({ mode: 'plan', status: 'blocked' });
+
+    const pending = await app.inject({
+      method: 'POST',
+      url: '/v1/agents/runs',
+      headers: auth(),
+      payload: { mode: 'ask_before_edits', model: 'managed-plan', tools: ['code'] },
+    });
+    expect(pending.statusCode).toBe(403);
+
+    await prisma.account.update({ where: { id: accountId }, data: { tier: 'PRO' } });
+    await prisma.rateLimitBucket.deleteMany();
+    const proRun = await app.inject({
+      method: 'POST',
+      url: '/v1/agents/runs',
+      headers: auth(),
+      payload: { mode: 'ask_before_edits', model: 'managed-plan', tools: ['code'] },
+    });
+    expect(proRun.statusCode).toBe(200);
+    expect(proRun.json()).toMatchObject({ mode: 'ask_before_edits', status: 'approval_required' });
+
+    const denied = await app.inject({
+      method: 'POST',
+      url: '/ai/messages',
+      headers: auth(),
+      payload: {
+        model: 'managed-plan',
+        stream: false,
+        agentRunId: proRun.json().id,
+        tools: [{ name: 'code' }],
+        messages: [{ role: 'user', content: 'edit project' }],
+      },
+    });
+    expect(denied.statusCode).toBe(403);
+    expect(denied.json().error).toBe('agent_approval_required');
+
+    const approved = await app.inject({
+      method: 'POST',
+      url: `/v1/agents/runs/${proRun.json().id}/approve`,
+      headers: auth(),
+    });
+    expect(approved.statusCode).toBe(200);
+    expect(approved.json().status).toBe('approved');
+
+    const allowed = await app.inject({
+      method: 'POST',
+      url: '/ai/messages',
+      headers: auth(),
+      payload: {
+        model: 'managed-plan',
+        stream: false,
+        agentRunId: proRun.json().id,
+        tools: [{ name: 'code' }],
+        messages: [{ role: 'user', content: 'edit project' }],
+      },
+    });
+    expect(allowed.statusCode).toBe(200);
   });
 });

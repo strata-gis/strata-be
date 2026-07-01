@@ -5,29 +5,42 @@ import { createPrisma } from '../src/core/prisma.js';
  * the source of truth for feature-flags and the gateway's per-request cost lookup. Idempotent
  * (upsert by unique key) so it is safe to re-run after any catalog tweak. Runs over DIRECT_URL.
  */
-const ALL_MODELS = ['managed-plan', 'gpt-4o-mini', 'gpt-4o', 'claude-3-5-sonnet', 'strata-embedding-384'];
-const ALL_TOOLS = ['search', 'code', 'vision'];
+const ALL_MODELS = [
+  'managed-plan',
+  'gpt-4o-mini',
+  'gpt-4o',
+  'claude-3-5-sonnet',
+  'openrouter/auto',
+  'anthropic/claude-sonnet-4.6',
+  'deepseek/deepseek-v4-flash',
+  'strata-embedding-384',
+];
+const READ_TOOLS = ['search', 'web_search', 'search_workspace'];
+const ALL_TOOLS = [...READ_TOOLS, 'code', 'vision'];
 
 const PLANS = [
-  { tier: 'FREE' as const, name: 'Free', priceCents: 0, monthlyCredits: 100_000, rateLimitPerMin: 20, allowedModels: ['managed-plan', 'gpt-4o-mini'], allowedTools: ['search'] },
-  { tier: 'PRO' as const, name: 'Pro', priceCents: 2000, monthlyCredits: 5_000_000, rateLimitPerMin: 120, allowedModels: ['managed-plan', 'gpt-4o-mini', 'gpt-4o', 'claude-3-5-sonnet'], allowedTools: ['search', 'code', 'vision'] },
+  { tier: 'FREE' as const, name: 'Free', priceCents: 0, monthlyCredits: 100_000, rateLimitPerMin: 20, allowedModels: ['managed-plan', 'gpt-4o-mini'], allowedTools: READ_TOOLS },
+  { tier: 'PRO' as const, name: 'Pro', priceCents: 2000, monthlyCredits: 5_000_000, rateLimitPerMin: 120, allowedModels: ['managed-plan', 'gpt-4o-mini', 'gpt-4o', 'claude-3-5-sonnet', 'openrouter/auto', 'deepseek/deepseek-v4-flash'], allowedTools: ALL_TOOLS },
   { tier: 'ULTRA' as const, name: 'Ultra', priceCents: 5000, monthlyCredits: 20_000_000, rateLimitPerMin: 240, allowedModels: ALL_MODELS, allowedTools: ALL_TOOLS },
   { tier: 'ENTERPRISE' as const, name: 'Enterprise', priceCents: 0, monthlyCredits: 0, rateLimitPerMin: 600, allowedModels: ALL_MODELS, allowedTools: ALL_TOOLS },
 ];
 
 // Credits per 1000 tokens, weighted input/output.
 const MODEL_PRICES = [
-  { modelId: 'managed-plan', label: 'Strata Managed', provider: 'anthropic', creditsPerInput: 3, creditsPerOutput: 15, contextWindow: 200_000 },
-  { modelId: 'gpt-4o-mini', label: 'GPT-4o mini', provider: 'openai', creditsPerInput: 1, creditsPerOutput: 2, contextWindow: 128_000 },
-  { modelId: 'gpt-4o', label: 'GPT-4o', provider: 'openai', creditsPerInput: 5, creditsPerOutput: 15, contextWindow: 128_000 },
-  { modelId: 'claude-3-5-sonnet', label: 'Claude 3.5 Sonnet', provider: 'anthropic', creditsPerInput: 3, creditsPerOutput: 15, contextWindow: 200_000 },
-  { modelId: 'strata-embedding-384', label: 'Strata Embeddings 384', provider: 'strata', creditsPerInput: 1, creditsPerOutput: 0, contextWindow: 8_192 },
+  { modelId: 'managed-plan', label: 'Strata Managed', provider: 'anthropic', creditsPerInput: 3, creditsPerOutput: 15, contextWindow: 200_000, capabilities: ['chat', 'streaming', 'tools', 'vision'] },
+  { modelId: 'gpt-4o-mini', label: 'GPT-4o mini', provider: 'openai', creditsPerInput: 1, creditsPerOutput: 2, contextWindow: 128_000, capabilities: ['chat', 'streaming', 'tools', 'vision'] },
+  { modelId: 'gpt-4o', label: 'GPT-4o', provider: 'openai', creditsPerInput: 5, creditsPerOutput: 15, contextWindow: 128_000, capabilities: ['chat', 'streaming', 'tools', 'vision'] },
+  { modelId: 'claude-3-5-sonnet', label: 'Claude 3.5 Sonnet', provider: 'anthropic', creditsPerInput: 3, creditsPerOutput: 15, contextWindow: 200_000, capabilities: ['chat', 'streaming', 'tools', 'vision'] },
+  { modelId: 'openrouter/auto', label: 'OpenRouter Auto', provider: 'openrouter', creditsPerInput: 2, creditsPerOutput: 8, contextWindow: 128_000, capabilities: ['chat', 'streaming', 'tools'] },
+  { modelId: 'anthropic/claude-sonnet-4.6', label: 'Claude Sonnet via OpenRouter', provider: 'openrouter', creditsPerInput: 4, creditsPerOutput: 18, contextWindow: 200_000, capabilities: ['chat', 'streaming', 'tools', 'vision'] },
+  { modelId: 'deepseek/deepseek-v4-flash', label: 'DeepSeek V4 Flash via OpenRouter', provider: 'openrouter', creditsPerInput: 1, creditsPerOutput: 2, contextWindow: 64_000, capabilities: ['chat', 'streaming', 'tools'] },
+  { modelId: 'strata-embedding-384', label: 'Strata Embeddings 384', provider: 'strata', creditsPerInput: 1, creditsPerOutput: 0, contextWindow: 8_192, capabilities: ['embeddings'] },
 ];
 
 const AGENT_PRESETS = [
-  { mode: 'reviewer', label: 'Reviewer', allowedTools: ['search'], allowedModels: ['managed-plan', 'gpt-4o-mini'], scope: 'global' },
-  { mode: 'planner', label: 'Planner', allowedTools: ['search', 'code'], allowedModels: ['managed-plan', 'gpt-4o-mini', 'gpt-4o'], scope: 'global' },
-  { mode: 'editor', label: 'Editor', allowedTools: ['search', 'code', 'vision'], allowedModels: ALL_MODELS, scope: 'global' },
+  { mode: 'reviewer', label: 'Reviewer', allowedTools: READ_TOOLS, allowedModels: ['managed-plan', 'gpt-4o-mini'], scope: 'global' },
+  { mode: 'planner', label: 'Planner', allowedTools: READ_TOOLS, allowedModels: ['managed-plan', 'gpt-4o-mini', 'gpt-4o'], scope: 'global' },
+  { mode: 'editor', label: 'Editor', allowedTools: ALL_TOOLS, allowedModels: ALL_MODELS, scope: 'global' },
 ];
 
 async function main(): Promise<void> {

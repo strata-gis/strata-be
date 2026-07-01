@@ -50,6 +50,14 @@ const EnvSchema = Type.Object({
   ANTHROPIC_API_KEY: Type.Optional(Type.String()),
   OPENROUTER_API_KEY: Type.Optional(Type.String()),
   MANAGED_PLAN_UPSTREAM_MODEL: Type.Optional(Type.String()),
+
+  // Managed context/search providers. Tests default to deterministic local adapters; production can
+  // opt into upstream services without changing route contracts.
+  EMBEDDINGS_PROVIDER: Type.Union([Type.Literal('local-test'), Type.Literal('openai')], { default: 'local-test' }),
+  EMBEDDINGS_MODEL: Type.String({ default: 'text-embedding-3-small' }),
+  EMBEDDINGS_DIMENSION: Type.Integer({ default: 384, minimum: 1, maximum: 4096 }),
+  WEB_SEARCH_PROVIDER: Type.Union([Type.Literal('local-test'), Type.Literal('brave')], { default: 'local-test' }),
+  BRAVE_SEARCH_API_KEY: Type.Optional(Type.String()),
 });
 
 export type AppConfig = Static<typeof EnvSchema> & {
@@ -88,6 +96,11 @@ export function createConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     ANTHROPIC_API_KEY: env.ANTHROPIC_API_KEY,
     OPENROUTER_API_KEY: env.OPENROUTER_API_KEY,
     MANAGED_PLAN_UPSTREAM_MODEL: env.MANAGED_PLAN_UPSTREAM_MODEL,
+    EMBEDDINGS_PROVIDER: env.EMBEDDINGS_PROVIDER,
+    EMBEDDINGS_MODEL: env.EMBEDDINGS_MODEL,
+    EMBEDDINGS_DIMENSION: env.EMBEDDINGS_DIMENSION,
+    WEB_SEARCH_PROVIDER: env.WEB_SEARCH_PROVIDER,
+    BRAVE_SEARCH_API_KEY: env.BRAVE_SEARCH_API_KEY,
   };
 
   const withDefaults = Value.Default(EnvSchema, raw);
@@ -103,6 +116,12 @@ export function createConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const parsed = converted as Static<typeof EnvSchema>;
   if (parsed.TASK_QUEUE_DRIVER === 'cloud' && parsed.GCP_PROJECT_ID.trim().length === 0) {
     throw new Error('Invalid environment configuration:\n  /GCP_PROJECT_ID: required when TASK_QUEUE_DRIVER=cloud');
+  }
+  if (parsed.EMBEDDINGS_PROVIDER === 'openai' && !parsed.OPENAI_API_KEY) {
+    throw new Error('Invalid environment configuration:\n  /OPENAI_API_KEY: required when EMBEDDINGS_PROVIDER=openai');
+  }
+  if (parsed.WEB_SEARCH_PROVIDER === 'brave' && !parsed.BRAVE_SEARCH_API_KEY) {
+    throw new Error('Invalid environment configuration:\n  /BRAVE_SEARCH_API_KEY: required when WEB_SEARCH_PROVIDER=brave');
   }
   return {
     ...parsed,

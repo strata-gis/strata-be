@@ -5,7 +5,7 @@ export function createModelsService(deps: { repo: ModelsRepository }) {
 
   return {
     async listModels() {
-      const models = await repo.listActiveModels();
+      const [models, plans] = await Promise.all([repo.listActiveModels(), repo.listPlans()]);
       return {
         items: models.map((model) => ({
           id: model.modelId,
@@ -13,7 +13,12 @@ export function createModelsService(deps: { repo: ModelsRepository }) {
           provider: model.provider,
           contextWindow: model.contextWindow,
           priceInCredits: { input: model.creditsPerInput, output: model.creditsPerOutput },
-          capabilities: model.modelId.includes('embedding') ? ['embeddings'] : ['chat', 'streaming'],
+          capabilities: model.capabilities.length > 0
+            ? model.capabilities
+            : model.modelId.includes('embedding') ? ['embeddings'] : ['chat', 'streaming'],
+          tierAvailability: plans
+            .filter((plan) => plan.allowedModels.includes(model.modelId))
+            .map((plan) => plan.tier),
         })),
       };
     },

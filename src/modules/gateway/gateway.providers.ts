@@ -1,4 +1,5 @@
 import type { AppConfig } from '../../core/config.js';
+import { readSseData } from './gateway.sse.js';
 
 export interface ProviderMessage {
   role: string;
@@ -18,8 +19,16 @@ export interface ProviderCompletion {
   usage: { input_tokens: number; output_tokens: number };
 }
 
+export interface ProviderStreamEvent {
+  text?: string;
+  provider: string;
+  model: string;
+  usage?: { input_tokens: number; output_tokens: number };
+}
+
 export interface GatewayProviderAdapter {
   complete(input: ProviderCompletionInput): Promise<ProviderCompletion>;
+  stream?: (input: ProviderCompletionInput) => AsyncIterable<ProviderStreamEvent>;
 }
 
 type ProviderConfig = Pick<
@@ -111,6 +120,44 @@ async function openRouterCompletion(config: ProviderConfig, input: ProviderCompl
   };
 }
 
+async function* openRouterStream(config: ProviderConfig, input: ProviderCompletionInput): AsyncIterable<ProviderStreamEvent> {
+  const model = upstreamModel(config, input.model, 'openai/gpt-4o-mini');
+  const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+    method: 'POST',
+    headers: { authorization: `Bearer ${config.OPENROUTER_API_KEY}`, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      model,
+      stream: true,
+      stream_options: { include_usage: true },
+      messages: input.messages.map((message) => ({ role: message.role, content: message.content })),
+      ...(input.maxTokens ? { max_tokens: input.maxTokens } : {}),
+    }),
+  });
+  if (!response.ok || !response.body) {
+    const body = await response.text().catch(() => '');
+    throw new Error(`openrouter upstream failed with ${response.status}: ${body.slice(0, 500)}`);
+  }
+  for await (const data of readSseData(response.body)) {
+    if (data === '[DONE]') break;
+    const event = JSON.parse(data) as {
+      choices?: Array<{ delta?: { content?: string } }>;
+      usage?: { prompt_tokens?: number; completion_tokens?: number };
+    };
+    const text = event.choices?.map((choice) => choice.delta?.content ?? '').join('') ?? '';
+    if (text) yield { text, provider: 'openrouter', model };
+    if (event.usage) {
+      yield {
+        provider: 'openrouter',
+        model,
+        usage: {
+          input_tokens: event.usage.prompt_tokens ?? input.messages.reduce((sum, m) => sum + estimateTokens(m.content), 0),
+          output_tokens: event.usage.completion_tokens ?? 0,
+        },
+      };
+    }
+  }
+}
+
 async function anthropicCompletion(config: ProviderConfig, input: ProviderCompletionInput): Promise<ProviderCompletion> {
   const model = upstreamModel(config, input.model, 'claude-3-5-sonnet-latest');
   const system = input.messages.find((message) => message.role === 'system')?.content;
@@ -163,6 +210,16 @@ export function createManagedProviderAdapter(config: ProviderConfig): GatewayPro
         return openRouterCompletion(config, input);
       }
       return localCompletion(input);
+    },
+    stream(input) {
+      if (config.OPENROUTER_API_KEY) {
+        return openRouterStream(config, input);
+      }
+      return (async function* fallback() {
+        const completion = localCompletion(input);
+        yield { text: completion.text, provider: completion.provider, model: completion.model };
+        yield { provider: completion.provider, model: completion.model, usage: completion.usage };
+      })();
     },
   };
 }

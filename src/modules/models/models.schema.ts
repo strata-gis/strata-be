@@ -7,6 +7,7 @@ export const ModelEntry = Type.Object({
   contextWindow: Type.Integer(),
   priceInCredits: Type.Object({ input: Type.Integer(), output: Type.Integer() }),
   capabilities: Type.Array(Type.String()),
+  tierAvailability: Type.Array(Type.String()),
 });
 
 export const ModelsResponse = Type.Object({

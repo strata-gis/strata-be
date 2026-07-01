@@ -11,6 +11,9 @@ export const GatewayBody = Type.Object({
   messages: Type.Array(GatewayMessage, { minItems: 1 }),
   tools: Type.Optional(Type.Array(Type.Unknown())),
   max_tokens: Type.Optional(Type.Integer()),
+  agent_mode: Type.Optional(Type.String()),
+  agentMode: Type.Optional(Type.String()),
+  agentRunId: Type.Optional(Type.String()),
 });
 
 export const GatewayResponse = Type.Object({

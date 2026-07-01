@@ -5,6 +5,10 @@ export function createModelsRepository(prisma: Database) {
     listActiveModels() {
       return prisma.modelPrice.findMany({ where: { active: true }, orderBy: { modelId: 'asc' } });
     },
+
+    listPlans() {
+      return prisma.plan.findMany({ orderBy: { priceCents: 'asc' } });
+    },
   };
 }
 

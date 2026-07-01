@@ -47,6 +47,7 @@ model User {
   publicApiKeys   PublicApiKey[]
   auditEvents     AuditEvent[]
   gisWorkerRuns   GisWorkerRun[]
+  agentRuns       AgentRun[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -202,6 +203,7 @@ model ModelPrice {
   creditsPerInput  Int
   creditsPerOutput Int
   contextWindow    Int      @default(0)
+  capabilities     String[] @default([])
   active           Boolean  @default(true)
 
   createdAt DateTime @default(now())
@@ -422,6 +424,25 @@ model AgentPreset {
   updatedAt DateTime @updatedAt
 
   @@map("agent_presets")
+}
+
+model AgentRun {
+  id             String   @id @default(cuid())
+  userId         String
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspaceId    String?
+  mode           String
+  status         String
+  model          String?
+  requestedTools String[] @default([])
+  approvedAt     DateTime?
+  metadata       Json?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, createdAt])
+  @@map("agent_runs")
 }
 
 model AuditEvent {

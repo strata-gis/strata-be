@@ -63,6 +63,9 @@ describe('B2 managed gateway + catalog + events', () => {
     const models = await app.inject({ method: 'GET', url: '/v1/models' });
     expect(models.statusCode).toBe(200);
     expect(models.json().items.map((item: { id: string }) => item.id)).toContain('managed-plan');
+    const managed = models.json().items.find((item: { id: string }) => item.id === 'managed-plan');
+    expect(managed.capabilities).toContain('tools');
+    expect(managed.tierAvailability).toContain('FREE');
 
     const before = await credits.getBalance(userId);
     const chat = await app.inject({
@@ -220,6 +223,43 @@ describe('B3/B4 workspaces and cloud index', () => {
     });
     expect(forbidden.statusCode).toBe(400);
   });
+
+  it('indexes opted-in PDF, image, rules, and skills context without sensitive GIS payloads', async () => {
+    const ingested = await app.inject({
+      method: 'POST',
+      url: `/v1/index/${workspaceId}/context`,
+      headers: auth(),
+      payload: {
+        contentOptIn: true,
+        items: [
+          { sourceType: 'pdf', path: 'docs/report.pdf', text: 'zoning report constraints', mimeType: 'application/pdf' },
+          { sourceType: 'image', path: 'screens/map.png', caption: 'map screenshot with road labels', mimeType: 'image/png' },
+          { sourceType: 'rule', path: '.strata/rules/base.md', text: 'Always cite GIS assumptions' },
+          { sourceType: 'skill', path: '.strata/skills/qgis.md', text: 'Use layer metadata before edits' },
+        ],
+      },
+    });
+    expect(ingested.statusCode).toBe(200);
+    expect(ingested.json()).toMatchObject({ upserted: 0, queued: 4 });
+    await taskQueue.drain(app);
+
+    const search = await app.inject({
+      method: 'POST',
+      url: `/v1/index/${workspaceId}/search`,
+      headers: auth(),
+      payload: { query: 'zoning constraints', limit: 5 },
+    });
+    expect(search.statusCode).toBe(200);
+    expect(search.json().items.map((item: { source_type: string }) => item.source_type)).toContain('pdf');
+
+    const rejected = await app.inject({
+      method: 'POST',
+      url: `/v1/index/${workspaceId}/context`,
+      headers: auth(),
+      payload: { contentOptIn: true, items: [{ sourceType: 'pdf', text: 'bad', coordinates: [1, 2] }] },
+    });
+    expect(rejected.statusCode).toBe(400);
+  });
 });
 
 describe('B5-B7 agents, enterprise, public API', () => {
@@ -243,6 +283,21 @@ describe('B5-B7 agents, enterprise, public API', () => {
       payload: { type: 'bad', metadata: { response: 'secret' } },
     });
     expect(bad.statusCode).toBe(400);
+  });
+
+  it('runs local-test web search as a policy-gated managed tool', async () => {
+    const result = await app.inject({
+      method: 'POST',
+      url: '/v1/tools/web-search',
+      headers: auth(),
+      payload: { query: 'QGIS zoning constraints', limit: 2 },
+    });
+    expect(result.statusCode).toBe(200);
+    expect(result.json().tool).toBe('web_search');
+    expect(result.json().items[0]).toMatchObject({
+      title: 'Local web result for QGIS zoning constraints',
+      url: 'https://example.invalid/search-result',
+    });
   });
 
   it('creates orgs, API keys, and queued GIS runs', async () => {

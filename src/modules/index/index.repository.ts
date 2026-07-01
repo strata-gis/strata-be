@@ -1,4 +1,5 @@
 import type { Database } from '../../core/prisma.js';
+import type { Prisma } from '../../generated/prisma/index.js';
 
 function vectorLiteral(values: number[]): string {
   return `[${values.map((value) => Number(value.toFixed(6))).join(',')}]`;
@@ -34,6 +35,7 @@ export function createIndexRepository(prisma: Database) {
       contentHash: string;
       providerId: string;
       modelId: string;
+      metadata?: Prisma.InputJsonValue;
       embedding: number[];
     }) {
       const { workspaceId, contentHash, ...data } = input;

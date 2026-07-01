@@ -49,9 +49,13 @@ import { createWorkspacesService } from './modules/workspaces/workspaces.service
 import { createIndexRepository } from './modules/index/index.repository.js';
 import { createIndexRoutes } from './modules/index/index.routes.js';
 import { createIndexService } from './modules/index/index.service.js';
+import { createEmbeddingProvider } from './modules/index/embedding.provider.js';
 import { createAgentsRepository } from './modules/agents/agents.repository.js';
 import { createAgentsRoutes } from './modules/agents/agents.routes.js';
 import { createAgentsService } from './modules/agents/agents.service.js';
+import { createWebSearchProvider } from './modules/search/search.provider.js';
+import { createSearchRoutes } from './modules/search/search.routes.js';
+import { createSearchService } from './modules/search/search.service.js';
 import { createEnterpriseRepository } from './modules/enterprise/enterprise.repository.js';
 import { createEnterpriseRoutes } from './modules/enterprise/enterprise.routes.js';
 import { createEnterpriseService } from './modules/enterprise/enterprise.service.js';
@@ -144,7 +148,16 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
   });
   const workspacesService = createWorkspacesService({ repo: createWorkspacesRepository(prisma) });
   const taskQueue = deps.taskQueue ?? createTaskQueue(config);
-  const indexService = createIndexService({ repo: createIndexRepository(prisma), creditsService, taskQueue });
+  const indexService = createIndexService({
+    repo: createIndexRepository(prisma),
+    creditsService,
+    taskQueue,
+    embeddingProvider: createEmbeddingProvider(config),
+  });
+  const searchService = createSearchService({
+    provider: createWebSearchProvider(config),
+    featureFlagsService,
+  });
   const enterpriseService = createEnterpriseService({ repo: createEnterpriseRepository(prisma) });
   const publicApiService = createPublicApiService({ repo: createPublicApiRepository(prisma), taskQueue });
 
@@ -181,6 +194,7 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(createWorkspacesRoutes({ workspacesService }), { prefix: '/v1' });
   await app.register(createIndexRoutes({ indexService }), { prefix: '/v1' });
   await app.register(createAgentsRoutes({ agentsService }), { prefix: '/v1' });
+  await app.register(createSearchRoutes({ searchService }), { prefix: '/v1' });
   await app.register(createEnterpriseRoutes({ enterpriseService }), { prefix: '/v1' });
   await app.register(createPublicApiRoutes({ publicApiService }), { prefix: '/v1' });
   await app.register(

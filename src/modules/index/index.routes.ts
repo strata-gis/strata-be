@@ -5,6 +5,7 @@ import type { IndexService } from './index.service.js';
 import {
   ChunkBody,
   ChunkResponse,
+  ContextBody,
   EmbeddingsBody,
   EmbeddingsResponse,
   IndexStatusResponse,
@@ -24,6 +25,10 @@ export function createIndexRoutes(deps: { indexService: IndexService }): Fastify
       preHandler: app.authenticate,
       schema: { tags: ['index'], security: [{ bearerAuth: [] }], params: WorkspaceParam, body: ChunkBody, response: { 200: ChunkResponse, ...errorResponses } },
     }, async (request) => deps.indexService.enqueueChunks(request.user, request.params.ws, request.body.chunks));
+    app.post('/index/:ws/context', {
+      preHandler: app.authenticate,
+      schema: { tags: ['index'], security: [{ bearerAuth: [] }], params: WorkspaceParam, body: ContextBody, response: { 200: ChunkResponse, ...errorResponses } },
+    }, async (request) => deps.indexService.ingestContext(request.user, request.params.ws, request.body));
     app.post('/index/:ws/search', {
       preHandler: app.authenticate,
       schema: { tags: ['index'], security: [{ bearerAuth: [] }], params: WorkspaceParam, body: SearchBody, response: { 200: SearchResponse, ...errorResponses } },

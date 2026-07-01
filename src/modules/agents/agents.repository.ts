@@ -7,6 +7,26 @@ export function createAgentsRepository(prisma: Database) {
       return prisma.agentPreset.findMany({ orderBy: { mode: 'asc' } });
     },
 
+    createRun(input: {
+      userId: string;
+      workspaceId?: string;
+      mode: string;
+      status: string;
+      model?: string;
+      requestedTools: string[];
+      metadata?: Prisma.InputJsonValue;
+    }) {
+      return prisma.agentRun.create({ data: input });
+    },
+
+    findRun(userId: string, id: string) {
+      return prisma.agentRun.findFirst({ where: { id, userId } });
+    },
+
+    updateRunStatus(id: string, status: string, approvedAt?: Date) {
+      return prisma.agentRun.update({ where: { id }, data: { status, approvedAt } });
+    },
+
     createAuditEvent(input: {
       userId: string;
       workspaceId?: string;
