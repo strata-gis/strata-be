@@ -37,7 +37,7 @@ Strata Desktop è un fork **GPL** di QGIS con assistant AI integrato e resta **s
 - **A) Managed** — l'utente fa login, riceve **crediti**, e le chiamate LLM/embeddings passano dal **gateway Strata** (chiavi upstream nostre, monetizziamo noi).
 - **B) BYOK** — l'utente usa le proprie API key verso i provider terzi: **il backend non è richiesto**, paga l'utente il provider, noi monetizziamo eventualmente solo feature non-LLM. BYOK resta **sempre gratis** per non alienare la community OSS e gli utenti privacy-conscious.
 
-> **Legenda stato** — `[FATTO]` implementato e in produzione · `[PARZIALE]` base presente ma incompleta · `[MANCANTE]` nessuna implementazione. Oggi: S0 + B0-B1 `[FATTO]`; baseline backend `[PARZIALE]` su B2-B7.
+> **Legenda stato** — `[FATTO]` implementato e in produzione · `[PARZIALE]` base presente ma incompleta · `[MANCANTE]` nessuna implementazione. Oggi: S0 + B0-B2 `[FATTO]`; baseline backend `[PARZIALE]` su B3-B7.
 
 Il client consuma il contratto OpenAPI pubblicato a `/docs/json`: mantenere accurati request/response schema **è** il contratto tra client e backend.
 
@@ -86,7 +86,7 @@ Il client **ha già** il seam "managed": `Provider::Plan` in `strata/src/app/ai/
 |---:|---|---|---|---|---|---|
 | **B0** | breve | Bootstrap + Auth | Login (email/Google/Apple) + session token desktop | — | 1 | `[FATTO]` |
 | **B1** | breve | Tier, Billing & Credits | Free/Pro su Stripe + ledger crediti + 402 | B0 | 2 | `[FATTO]` |
-| **B2** | breve–medio | Managed Gateway | Streaming gestito end-to-end con addebito reale | B0, B1 | 3, 4 | `[PARZIALE]` |
+| **B2** | breve–medio | Managed Gateway | Streaming gestito end-to-end con addebito reale | B0, B1 | 3, 4 | `[FATTO]` |
 | **B3** | medio | Workspaces & Sync | Workspace per fingerprint, base multi-tenant | B0 | 5 | `[PARZIALE]` |
 | **B4** | medio | Cloud RAG Index | Embeddings gestiti + vector store metadata-first | B1, B3 | 6 | `[PARZIALE]` |
 | **B5** | medio | Managed Agents & Policies | Allowlist tool/modelli per tier + preset + audit | B2, B3 | 7 | `[PARZIALE]` |

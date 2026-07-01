@@ -43,6 +43,13 @@ const EnvSchema = Type.Object({
   STRIPE_WEBHOOK_SECRET: Type.Optional(Type.String()),
   BILLING_SUCCESS_URL: Type.String({ default: 'http://localhost:3001/billing/success' }),
   BILLING_CANCEL_URL: Type.String({ default: 'http://localhost:3001/billing/cancel' }),
+
+  // Managed AI gateway upstreams. Local/test runs can leave these blank; the gateway then uses the
+  // deterministic local adapter while preserving the same accounting and SSE contract.
+  OPENAI_API_KEY: Type.Optional(Type.String()),
+  ANTHROPIC_API_KEY: Type.Optional(Type.String()),
+  OPENROUTER_API_KEY: Type.Optional(Type.String()),
+  MANAGED_PLAN_UPSTREAM_MODEL: Type.Optional(Type.String()),
 });
 
 export type AppConfig = Static<typeof EnvSchema> & {
@@ -77,6 +84,10 @@ export function createConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     STRIPE_WEBHOOK_SECRET: env.STRIPE_WEBHOOK_SECRET,
     BILLING_SUCCESS_URL: env.BILLING_SUCCESS_URL,
     BILLING_CANCEL_URL: env.BILLING_CANCEL_URL,
+    OPENAI_API_KEY: env.OPENAI_API_KEY,
+    ANTHROPIC_API_KEY: env.ANTHROPIC_API_KEY,
+    OPENROUTER_API_KEY: env.OPENROUTER_API_KEY,
+    MANAGED_PLAN_UPSTREAM_MODEL: env.MANAGED_PLAN_UPSTREAM_MODEL,
   };
 
   const withDefaults = Value.Default(EnvSchema, raw);

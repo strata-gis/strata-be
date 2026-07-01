@@ -3,6 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { createApp } from '../../src/app.js';
 import { createConfig } from '../../src/core/config.js';
 import { createPrisma, type Database } from '../../src/core/prisma.js';
+import type { GatewayProviderAdapter } from '../../src/modules/gateway/gateway.providers.js';
 import { createCreditsRepository } from '../../src/modules/credits/credits.repository.js';
 import { createCreditsService, type CreditsService } from '../../src/modules/credits/credits.service.js';
 
@@ -12,6 +13,18 @@ let credits: CreditsService;
 let token = '';
 let userId = '';
 let accountId = '';
+const providerCalls: Array<{ model: string; maxTokens?: number }> = [];
+const fakeProvider: GatewayProviderAdapter = {
+  async complete(input) {
+    providerCalls.push({ model: input.model, maxTokens: input.maxTokens });
+    return {
+      text: `Adapter response for ${input.messages.at(-1)?.content ?? ''}`,
+      provider: 'fake-provider',
+      model: `fake-${input.model}`,
+      usage: { input_tokens: 8, output_tokens: 13 },
+    };
+  },
+};
 
 const auth = () => ({ authorization: `Bearer ${token}` });
 
@@ -19,7 +32,7 @@ beforeAll(async () => {
   const config = createConfig();
   if (!config.isTest) throw new Error(`Refusing integration with NODE_ENV=${config.NODE_ENV}`);
   prisma = createPrisma(config.DATABASE_URL);
-  app = await createApp({ config, prisma });
+  app = await createApp({ config, prisma, gatewayProviderAdapter: fakeProvider });
   credits = createCreditsService({ repo: createCreditsRepository(prisma), prisma });
   await prisma.$executeRawUnsafe(
     'TRUNCATE TABLE users, events, organizations, agent_presets, rate_limit_buckets CASCADE',
@@ -57,9 +70,66 @@ describe('B2 managed gateway + catalog + events', () => {
     });
     expect(chat.statusCode).toBe(200);
     expect(chat.body).toContain('content_block_delta');
+    expect(chat.body).toContain('Adapter response for Summarize layers');
     expect(chat.body).toContain('message_delta');
+    expect(providerCalls.at(-1)).toMatchObject({ model: 'managed-plan' });
     const after = await credits.getBalance(userId);
     expect(after.available).toBeLessThan(before.available);
+
+    const event = await prisma.event.findFirst({
+      where: { userId, type: 'chat_request' },
+      orderBy: { createdAt: 'desc' },
+    });
+    expect(event).toMatchObject({ provider: 'fake-provider', model: 'managed-plan', tokens: 21 });
+    expect(JSON.stringify(event?.metadata)).not.toContain('Summarize layers');
+  });
+
+  it('rejects out-of-tier models and insufficient credits with the shared envelope', async () => {
+    const forbidden = await app.inject({
+      method: 'POST',
+      url: '/ai/messages',
+      headers: auth(),
+      payload: { model: 'gpt-4o', stream: false, messages: [{ role: 'user', content: 'Use bigger model' }] },
+    });
+    expect(forbidden.statusCode).toBe(403);
+    expect(forbidden.json().error).toBe('model_not_allowed');
+
+    const empty = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/register',
+      payload: { email: 'managed-empty@example.com', password: 'supersecret123' },
+    });
+    expect(empty.statusCode).toBe(201);
+    const noCredits = await app.inject({
+      method: 'POST',
+      url: '/ai/messages',
+      headers: { authorization: `Bearer ${empty.json().accessToken}` },
+      payload: { model: 'managed-plan', stream: false, messages: [{ role: 'user', content: 'No credits' }] },
+    });
+    expect(noCredits.statusCode).toBe(402);
+    expect(noCredits.json().error).toBe('insufficient_credits');
+  });
+
+  it('rate limits the managed gateway with the tier plan bucket', async () => {
+    await prisma.plan.update({ where: { tier: 'FREE' }, data: { rateLimitPerMin: 1 } });
+    await prisma.rateLimitBucket.deleteMany({ where: { key: { startsWith: `gateway:${userId}:` } } });
+
+    const first = await app.inject({
+      method: 'POST',
+      url: '/ai/messages',
+      headers: auth(),
+      payload: { model: 'managed-plan', stream: false, messages: [{ role: 'user', content: 'first' }] },
+    });
+    expect(first.statusCode).toBe(200);
+
+    const second = await app.inject({
+      method: 'POST',
+      url: '/ai/messages',
+      headers: auth(),
+      payload: { model: 'managed-plan', stream: false, messages: [{ role: 'user', content: 'second' }] },
+    });
+    expect(second.statusCode).toBe(429);
+    expect(second.json().error).toBe('rate_limited');
   });
 
   it('accepts metadata-only events and rejects content-bearing events', async () => {

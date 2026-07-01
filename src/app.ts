@@ -39,6 +39,7 @@ import { createModelsRoutes } from './modules/models/models.routes.js';
 import { createModelsService } from './modules/models/models.service.js';
 import { createGatewayRoutes } from './modules/gateway/gateway.routes.js';
 import { createGatewayService } from './modules/gateway/gateway.service.js';
+import { createManagedProviderAdapter, type GatewayProviderAdapter } from './modules/gateway/gateway.providers.js';
 import { createEventsRepository } from './modules/events/events.repository.js';
 import { createEventsRoutes } from './modules/events/events.routes.js';
 import { createEventsService } from './modules/events/events.service.js';
@@ -66,6 +67,8 @@ export interface AppDeps {
   oauthRegistry?: OAuthRegistry;
   /** Async task queue. Tests inject a local fake; production uses Google Cloud Tasks. */
   taskQueue?: TaskQueue;
+  /** Test seam: inject a fake managed AI provider so gateway tests never hit upstream APIs. */
+  gatewayProviderAdapter?: GatewayProviderAdapter;
   /** Test seam: inject a fake Stripe client (or null to force "not configured"). */
   stripe?: Stripe | null;
   /** Test seam: override how verified webhook events are dispatched (e.g. process inline). */
@@ -98,7 +101,8 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
   registerErrorHandler(app);
   await registerCors(app, config);
   await registerSwagger(app);
-  await registerRateLimit(app, createRateLimitRepository(prisma));
+  const rateLimitRepository = createRateLimitRepository(prisma);
+  await registerRateLimit(app, rateLimitRepository);
   // Apple posts its OAuth callback as application/x-www-form-urlencoded — Fastify needs this parser.
   await app.register(formbody);
   await app.register(jwt, {
@@ -125,8 +129,14 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
   });
   const featureFlagsService = createFeatureFlagsService({ repo: createFeatureFlagsRepository(prisma) });
   const modelsService = createModelsService({ repo: createModelsRepository(prisma) });
-  const gatewayService = createGatewayService({ creditsService, featureFlagsService });
   const eventsService = createEventsService({ repo: createEventsRepository(prisma) });
+  const gatewayService = createGatewayService({
+    creditsService,
+    featureFlagsService,
+    rateLimitRepository,
+    eventsService,
+    provider: deps.gatewayProviderAdapter ?? createManagedProviderAdapter(config),
+  });
   const workspacesService = createWorkspacesService({ repo: createWorkspacesRepository(prisma) });
   const indexService = createIndexService({ repo: createIndexRepository(prisma) });
   const agentsService = createAgentsService({
