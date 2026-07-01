@@ -1,0 +1,208 @@
+# Strata Cloud Backend
+
+**Backend API per AI gestita, account, billing e servizi cloud — pensato per [Strata Desktop](https://github.com/strata-gis/strata).**
+
+Strata Desktop è un assistente GIS open source (fork di QGIS), **gratuito e GPL**. Questo backend alimenta il piano **managed cloud**: l’utente fa login, consuma crediti e usa l’AI tramite il gateway Strata, senza portarsi dietro le proprie API key.
+
+La modalità **BYOK** (bring your own key) resta sempre disponibile sul desktop e **non richiede** questo server.
+
+---
+
+## Cosa fa
+
+Strata Cloud sta tra **Strata Desktop** e i provider AI upstream (OpenAI, Anthropic, OpenRouter). Gestisce identità, pagamenti, contabilità dei crediti, rate limit e funzionalità cloud rispettose della privacy — esponendo un contratto **OpenAPI** stabile su `/docs/json`, che il client desktop consuma direttamente.
+
+```mermaid
+flowchart LR
+  Desktop["Strata Desktop\n(GPL, gratuito)"]
+  Backend["Strata Cloud\n(questo repo)"]
+  Providers["Provider LLM\nOpenAI · Anthropic · OpenRouter"]
+  DB[("PostgreSQL\n+ pgvector")]
+  Tasks["Google Cloud Tasks"]
+
+  Desktop -->|"Bearer token · chat SSE"| Backend
+  Desktop -->|"embeddings · search · workspace"| Backend
+  Backend --> Providers
+  Backend --> DB
+  Backend --> Tasks
+```
+
+---
+
+## Funzionalità
+
+### Identità e account
+- Registrazione e login email/password con JWT e refresh token opachi
+- Login social OAuth (Google, Apple Sign In)
+- Profilo utente e tier (`FREE`, `PRO`, `ULTRA`, `ENTERPRISE`)
+
+### Billing e crediti
+- Abbonamenti e checkout Stripe
+- Webhook per il ciclo di vita delle subscription
+- Ledger crediti con hold / settle / release
+- Grant mensili per tier (job asincroni via task queue)
+- **HTTP 402** quando i crediti sono esauriti — segnale che il desktop intercetta
+
+### Gateway AI gestito
+- `POST /ai/messages` — chat in SimpleFormat con **streaming SSE** (delta in stile Anthropic)
+- Routing verso provider upstream con addebito crediti per richiesta
+- `GET /v1/models` — catalogo modelli per il menu del desktop
+- `GET /v1/features` — feature flags per tier (modelli e tool consentiti)
+
+### Workspace e indice cloud
+- Workspace identificati da fingerprint progetto (`sha1` della root)
+- Embeddings gestiti a 384 dimensioni, **metadata-first** (niente geometrie grezze di default)
+- Ricerca semantica con pgvector, allineata al tool desktop `search_workspace`
+- Web search (Brave in produzione, adapter deterministico in locale/test)
+
+### Agenti e policy
+- Preset server-side (`reviewer`, `planner`, `editor`)
+- Allowlist di tool e modelli per tier
+- Run agenti con approvazioni e audit trail
+
+### Enterprise
+- Organizzazioni, membri e gestione posti (seats)
+- Configurazione SSO
+- Eventi di audit enterprise
+
+### Public API e GIS workers
+- API key per automazione e integrazioni headless
+- Orchestrazione GIS worker runs via task queue
+- Superficie REST documentata sotto `/v1`
+
+### Piattaforma
+- Health check su `/health/ready` (database + task queue)
+- Documentazione interattiva su `/docs`
+- Job asincroni con **Google Cloud Tasks** (adapter in-process in dev/CI)
+- Eventi analytics strutturati — solo metadata, mai contenuto di prompt/risposte
+
+---
+
+## Stack
+
+| Layer | Tecnologia |
+|-------|------------|
+| HTTP | [Fastify](https://fastify.dev/) 5 |
+| Linguaggio | TypeScript (strict) |
+| ORM | [Prisma](https://www.prisma.io/) 7 + PostgreSQL |
+| Vettori | [pgvector](https://github.com/pgvector/pgvector) |
+| API docs | `@fastify/swagger` + Swagger UI |
+| Validazione | TypeBox / JSON Schema |
+| Job | Google Cloud Tasks |
+| Pagamenti | Stripe |
+| Test | Vitest |
+
+Richiede **Node.js ≥ 22**.
+
+---
+
+## Avvio rapido
+
+### Prerequisiti
+
+- Node.js 22+
+- Docker (Postgres locale)
+
+### 1. Dipendenze
+
+```bash
+npm ci
+npx prisma generate
+```
+
+### 2. Environment
+
+```bash
+cp .env.example .env
+# Modifica .env — al minimo JWT_SECRET e TASK_HANDLER_SECRET
+```
+
+### 3. Database
+
+```bash
+npm run db:up          # Postgres pgvector su localhost:35432
+npm run migrate:dev    # prima installazione schema
+npm run db:seed        # catalogo tier, prezzi modelli, preset agenti
+```
+
+### 4. Server
+
+```bash
+npm run dev            # API su http://localhost:3001
+npm run worker         # bootstrap schedule Cloud Tasks (terminale separato)
+```
+
+Apri **http://localhost:3001/docs** per l’explorer API interattivo.
+
+---
+
+## Test
+
+```bash
+npm run test:unit              # veloci — nessun database
+npm run test:integration       # richiede Docker + DB di test migrato
+npm test                       # entrambi i layer
+```
+
+Workflow integration locale:
+
+```bash
+npm run db:up
+npm run migrate:test
+npm run db:seed:test
+npm run test:integration
+```
+
+Su ogni push e PR verso `main`, [`.github/workflows/ci.yml`](.github/workflows/ci.yml) esegue typecheck, unit test, integration test (Postgres in service container) e build di produzione.
+
+---
+
+## Struttura del progetto
+
+```text
+src/
+  app.ts                 wiring Fastify
+  server.ts              entry point HTTP
+  worker.ts              bootstrap Cloud Tasks
+  core/                  config, errori, prisma, tasks, swagger, health
+  modules/<domain>/      routes · schema · service · repository
+prisma/
+  schema.prisma          schema database
+  migrations/            migrazioni versionate
+  seed.ts                catalogo tier (upsert idempotente)
+tests/
+  unit/                  service con Prisma mockato
+  integration/           app completa + Postgres reale
+```
+
+Regola architetturale: **Route → Service → Repository → Prisma**. La business logic non tocca l’ORM fuori dai repository.
+
+---
+
+## Profili environment
+
+| File | Uso |
+|------|-----|
+| `.env` | Sviluppo locale |
+| `.env.test` | Test di integrazione (database `strata_test`) |
+| `.env.production` | Supabase + Cloud Tasks (mai committare segreti) |
+
+In produzione il database è **Supabase PostgreSQL**; i job asincroni girano su **Google Cloud Tasks** in `europe-west1`.
+
+---
+
+## Documentazione
+
+| Documento | Contenuto |
+|-----------|-----------|
+| [`ROADMAP.md`](ROADMAP.md) | Fasi prodotto, contratto desktop, stato feature |
+| [`AGENTS.md`](AGENTS.md) | Guida contributor, comandi, regole di codice |
+| `/docs/json` | OpenAPI live (source of truth per Strata Desktop) |
+
+---
+
+## Licenza
+
+Proprietaria — vedi [`LICENSE`](LICENSE).
+
+Strata Desktop resta **GPL**. Questo backend è il layer cloud commerciale che monetizza l’AI gestita e le funzionalità team, senza limitare il client open source.
