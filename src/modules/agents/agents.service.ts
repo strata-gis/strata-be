@@ -16,13 +16,29 @@ function hasForbiddenContent(value: unknown): boolean {
 export function createAgentsService(deps: { repo: AgentsRepository; featureFlagsService: FeatureFlagsService }) {
   const { repo, featureFlagsService } = deps;
 
+  function scopedPreset(
+    preset: { mode: string; label: string; allowedTools: string[]; allowedModels: string[] },
+    features: { allowedTools: string[]; allowedModels: string[] },
+  ) {
+    return {
+      mode: preset.mode,
+      label: preset.label,
+      allowedTools: preset.allowedTools.filter((tool) => features.allowedTools.includes(tool)),
+      allowedModels: preset.allowedModels.filter((model) => features.allowedModels.includes(model)),
+    };
+  }
+
   async function policy(user: UserContext) {
-    const features = await featureFlagsService.getFeatures(user.tier);
+    const [features, presets] = await Promise.all([
+      featureFlagsService.getFeatures(user.tier),
+      repo.listPresets(),
+    ]);
     return {
       tier: user.tier,
       modes: MODES,
       allowedTools: features.allowedTools,
       allowedModels: features.allowedModels,
+      presets: presets.map((preset) => scopedPreset(preset, features)),
     };
   }
 
@@ -33,12 +49,7 @@ export function createAgentsService(deps: { repo: AgentsRepository; featureFlags
         repo.listPresets(),
       ]);
       const items = presets.length
-        ? presets.map((preset) => ({
-            mode: preset.mode,
-            label: preset.label,
-            allowedTools: preset.allowedTools,
-            allowedModels: preset.allowedModels,
-          }))
+        ? presets.map((preset) => scopedPreset(preset, features))
         : MODES.map((mode) => ({
             mode,
             label: mode[0]!.toUpperCase() + mode.slice(1),

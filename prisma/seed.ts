@@ -24,6 +24,12 @@ const MODEL_PRICES = [
   { modelId: 'strata-embedding-384', label: 'Strata Embeddings 384', provider: 'strata', creditsPerInput: 1, creditsPerOutput: 0, contextWindow: 8_192 },
 ];
 
+const AGENT_PRESETS = [
+  { mode: 'reviewer', label: 'Reviewer', allowedTools: ['search'], allowedModels: ['managed-plan', 'gpt-4o-mini'], scope: 'global' },
+  { mode: 'planner', label: 'Planner', allowedTools: ['search', 'code'], allowedModels: ['managed-plan', 'gpt-4o-mini', 'gpt-4o'], scope: 'global' },
+  { mode: 'editor', label: 'Editor', allowedTools: ['search', 'code', 'vision'], allowedModels: ALL_MODELS, scope: 'global' },
+];
+
 async function main(): Promise<void> {
   const directUrl = process.env.DIRECT_URL;
   if (!directUrl) {
@@ -39,7 +45,16 @@ async function main(): Promise<void> {
       const { modelId, ...rest } = price;
       await prisma.modelPrice.upsert({ where: { modelId }, create: { modelId, ...rest }, update: rest });
     }
-    process.stdout.write(`[seed] upserted ${PLANS.length} plans, ${MODEL_PRICES.length} model prices\n`);
+    for (const preset of AGENT_PRESETS) {
+      const { mode, scope, ...rest } = preset;
+      const updated = await prisma.agentPreset.updateMany({ where: { mode, scope }, data: rest });
+      if (updated.count === 0) {
+        await prisma.agentPreset.create({ data: { mode, scope, ...rest } });
+      }
+    }
+    process.stdout.write(
+      `[seed] upserted ${PLANS.length} plans, ${MODEL_PRICES.length} model prices, ${AGENT_PRESETS.length} agent presets\n`,
+    );
   } finally {
     await prisma.$disconnect();
   }

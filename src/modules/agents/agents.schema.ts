@@ -1,12 +1,14 @@
 import { Type } from 'typebox';
 
-export const AgentsResponse = Type.Object({
-  items: Type.Array(Type.Object({
+const AgentPreset = Type.Object({
     mode: Type.String(),
     label: Type.String(),
     allowedTools: Type.Array(Type.String()),
     allowedModels: Type.Array(Type.String()),
-  })),
+});
+
+export const AgentsResponse = Type.Object({
+  items: Type.Array(AgentPreset),
 });
 
 export const AgentPolicyResponse = Type.Object({
@@ -14,6 +16,7 @@ export const AgentPolicyResponse = Type.Object({
   modes: Type.Array(Type.String()),
   allowedTools: Type.Array(Type.String()),
   allowedModels: Type.Array(Type.String()),
+  presets: Type.Array(AgentPreset),
 });
 
 export const AuditBody = Type.Object({

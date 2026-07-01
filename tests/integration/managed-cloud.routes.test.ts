@@ -38,7 +38,7 @@ beforeAll(async () => {
   app = await createApp({ config, prisma, gatewayProviderAdapter: fakeProvider, taskQueue });
   credits = createCreditsService({ repo: createCreditsRepository(prisma), prisma });
   await prisma.$executeRawUnsafe(
-    'TRUNCATE TABLE users, events, organizations, agent_presets, rate_limit_buckets CASCADE',
+    'TRUNCATE TABLE users, events, organizations, rate_limit_buckets CASCADE',
   );
   const res = await app.inject({
     method: 'POST',

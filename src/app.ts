@@ -130,20 +130,21 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
   const featureFlagsService = createFeatureFlagsService({ repo: createFeatureFlagsRepository(prisma) });
   const modelsService = createModelsService({ repo: createModelsRepository(prisma) });
   const eventsService = createEventsService({ repo: createEventsRepository(prisma) });
+  const agentsService = createAgentsService({
+    repo: createAgentsRepository(prisma),
+    featureFlagsService,
+  });
   const gatewayService = createGatewayService({
     creditsService,
     featureFlagsService,
     rateLimitRepository,
     eventsService,
+    auditService: agentsService,
     provider: deps.gatewayProviderAdapter ?? createManagedProviderAdapter(config),
   });
   const workspacesService = createWorkspacesService({ repo: createWorkspacesRepository(prisma) });
   const taskQueue = deps.taskQueue ?? createTaskQueue(config);
   const indexService = createIndexService({ repo: createIndexRepository(prisma), creditsService, taskQueue });
-  const agentsService = createAgentsService({
-    repo: createAgentsRepository(prisma),
-    featureFlagsService,
-  });
   const enterpriseService = createEnterpriseService({ repo: createEnterpriseRepository(prisma) });
   const publicApiService = createPublicApiService({ repo: createPublicApiRepository(prisma) });
 
