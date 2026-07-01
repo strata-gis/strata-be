@@ -4,7 +4,7 @@ import { Type } from 'typebox';
 import { unauthorized } from '../../core/errors.js';
 import type { AppConfig } from '../../core/config.js';
 import type { BillingEventProcessor } from '../billing/billing.webhook.js';
-import type { BillingWebhookTask } from '../../core/tasks.js';
+import type { BillingWebhookTask, IndexEmbeddingTask } from '../../core/tasks.js';
 import type { CreditsGrantRunner } from '../credits/credits-grant.js';
 
 const TaskOkResponse = Type.Object({ ok: Type.Boolean() });
@@ -30,6 +30,7 @@ export function createTaskRoutes(deps: {
   config: AppConfig;
   processBillingEvent: BillingEventProcessor;
   runCreditsGrant: CreditsGrantRunner;
+  processIndexEmbedding: (task: IndexEmbeddingTask) => Promise<void>;
 }): FastifyPluginAsync {
   return async (fastify) => {
     const app = fastify.withTypeProvider<TypeBoxTypeProvider>();
@@ -83,7 +84,10 @@ export function createTaskRoutes(deps: {
           response: { 200: TaskOkResponse },
         },
       },
-      async () => ({ ok: true }),
+      async (request) => {
+        await deps.processIndexEmbedding(request.body as unknown as IndexEmbeddingTask);
+        return { ok: true };
+      },
     );
   };
 }

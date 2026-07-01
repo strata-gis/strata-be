@@ -5,7 +5,7 @@ import { createPrisma } from '../src/core/prisma.js';
  * the source of truth for feature-flags and the gateway's per-request cost lookup. Idempotent
  * (upsert by unique key) so it is safe to re-run after any catalog tweak. Runs over DIRECT_URL.
  */
-const ALL_MODELS = ['managed-plan', 'gpt-4o-mini', 'gpt-4o', 'claude-3-5-sonnet'];
+const ALL_MODELS = ['managed-plan', 'gpt-4o-mini', 'gpt-4o', 'claude-3-5-sonnet', 'strata-embedding-384'];
 const ALL_TOOLS = ['search', 'code', 'vision'];
 
 const PLANS = [
@@ -21,6 +21,7 @@ const MODEL_PRICES = [
   { modelId: 'gpt-4o-mini', label: 'GPT-4o mini', provider: 'openai', creditsPerInput: 1, creditsPerOutput: 2, contextWindow: 128_000 },
   { modelId: 'gpt-4o', label: 'GPT-4o', provider: 'openai', creditsPerInput: 5, creditsPerOutput: 15, contextWindow: 128_000 },
   { modelId: 'claude-3-5-sonnet', label: 'Claude 3.5 Sonnet', provider: 'anthropic', creditsPerInput: 3, creditsPerOutput: 15, contextWindow: 200_000 },
+  { modelId: 'strata-embedding-384', label: 'Strata Embeddings 384', provider: 'strata', creditsPerInput: 1, creditsPerOutput: 0, contextWindow: 8_192 },
 ];
 
 async function main(): Promise<void> {

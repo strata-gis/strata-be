@@ -13,7 +13,7 @@ export function createModelsService(deps: { repo: ModelsRepository }) {
           provider: model.provider,
           contextWindow: model.contextWindow,
           priceInCredits: { input: model.creditsPerInput, output: model.creditsPerOutput },
-          capabilities: ['chat', 'streaming'],
+          capabilities: model.modelId.includes('embedding') ? ['embeddings'] : ['chat', 'streaming'],
         })),
       };
     },

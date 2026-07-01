@@ -17,7 +17,7 @@ export const ChunkBody = Type.Object({
   chunks: Type.Array(Type.Record(Type.String(), Type.Unknown()), { minItems: 1 }),
 });
 
-export const ChunkResponse = Type.Object({ upserted: Type.Integer() });
+export const ChunkResponse = Type.Object({ upserted: Type.Integer(), queued: Type.Optional(Type.Integer()) });
 export const SearchBody = Type.Object({ query: Type.String(), limit: Type.Optional(Type.Integer()) });
 export const SearchResponse = Type.Object({ items: Type.Array(Type.Record(Type.String(), Type.Unknown())) });
 export const IndexStatusResponse = Type.Object({ chunks: Type.Integer(), dimension: Type.Integer() });

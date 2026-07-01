@@ -138,14 +138,14 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
     provider: deps.gatewayProviderAdapter ?? createManagedProviderAdapter(config),
   });
   const workspacesService = createWorkspacesService({ repo: createWorkspacesRepository(prisma) });
-  const indexService = createIndexService({ repo: createIndexRepository(prisma) });
+  const taskQueue = deps.taskQueue ?? createTaskQueue(config);
+  const indexService = createIndexService({ repo: createIndexRepository(prisma), creditsService, taskQueue });
   const agentsService = createAgentsService({
     repo: createAgentsRepository(prisma),
     featureFlagsService,
   });
   const enterpriseService = createEnterpriseService({ repo: createEnterpriseRepository(prisma) });
   const publicApiService = createPublicApiService({ repo: createPublicApiRepository(prisma) });
-  const taskQueue = deps.taskQueue ?? createTaskQueue(config);
 
   const stripe =
     deps.stripe !== undefined ? deps.stripe : config.STRIPE_SECRET_KEY ? new Stripe(config.STRIPE_SECRET_KEY) : null;
@@ -182,7 +182,15 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(createAgentsRoutes({ agentsService }), { prefix: '/v1' });
   await app.register(createEnterpriseRoutes({ enterpriseService }), { prefix: '/v1' });
   await app.register(createPublicApiRoutes({ publicApiService }), { prefix: '/v1' });
-  await app.register(createTaskRoutes({ config, processBillingEvent, runCreditsGrant }), { prefix: '/internal/tasks' });
+  await app.register(
+    createTaskRoutes({
+      config,
+      processBillingEvent,
+      runCreditsGrant,
+      processIndexEmbedding: indexService.processEmbeddingTask,
+    }),
+    { prefix: '/internal/tasks' },
+  );
 
   await app.ready();
   return app;

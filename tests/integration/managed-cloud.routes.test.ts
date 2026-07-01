@@ -3,6 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { createApp } from '../../src/app.js';
 import { createConfig } from '../../src/core/config.js';
 import { createPrisma, type Database } from '../../src/core/prisma.js';
+import { createLocalTaskQueue, type LocalTaskQueue } from '../../src/core/tasks.js';
 import type { GatewayProviderAdapter } from '../../src/modules/gateway/gateway.providers.js';
 import { createCreditsRepository } from '../../src/modules/credits/credits.repository.js';
 import { createCreditsService, type CreditsService } from '../../src/modules/credits/credits.service.js';
@@ -10,6 +11,7 @@ import { createCreditsService, type CreditsService } from '../../src/modules/cre
 let app: FastifyInstance;
 let prisma: Database;
 let credits: CreditsService;
+let taskQueue: LocalTaskQueue;
 let token = '';
 let userId = '';
 let accountId = '';
@@ -32,7 +34,8 @@ beforeAll(async () => {
   const config = createConfig();
   if (!config.isTest) throw new Error(`Refusing integration with NODE_ENV=${config.NODE_ENV}`);
   prisma = createPrisma(config.DATABASE_URL);
-  app = await createApp({ config, prisma, gatewayProviderAdapter: fakeProvider });
+  taskQueue = createLocalTaskQueue(config);
+  app = await createApp({ config, prisma, gatewayProviderAdapter: fakeProvider, taskQueue });
   credits = createCreditsService({ repo: createCreditsRepository(prisma), prisma });
   await prisma.$executeRawUnsafe(
     'TRUNCATE TABLE users, events, organizations, agent_presets, rate_limit_buckets CASCADE',
@@ -193,7 +196,9 @@ describe('B3/B4 workspaces and cloud index', () => {
       payload: { chunks: [{ sourceType: 'layer', layerId: 'roads', chunkIndex: 0, text: 'roads metadata' }] },
     });
     expect(chunk.statusCode).toBe(200);
-    expect(chunk.json().upserted).toBe(1);
+    expect(chunk.json()).toMatchObject({ upserted: 0, queued: 1 });
+    expect(taskQueue.pendingCount()).toBe(1);
+    await taskQueue.drain(app);
 
     const status = await app.inject({ method: 'GET', url: `/v1/index/${workspaceId}/status`, headers: auth() });
     expect(status.json()).toMatchObject({ chunks: 1, dimension: 384 });

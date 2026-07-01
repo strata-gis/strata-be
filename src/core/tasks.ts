@@ -9,7 +9,12 @@ export interface BillingWebhookTask {
 }
 
 export type CreditsGrantTask = Record<string, never>;
-export type IndexEmbeddingTask = Record<string, unknown>;
+export interface IndexEmbeddingTask {
+  workspaceId: string;
+  chunks: Array<Record<string, unknown>>;
+  holdId: string;
+  actualCredits: number;
+}
 
 export type TaskKind = 'billing-webhook' | 'credits-grant' | 'index-embedding';
 
