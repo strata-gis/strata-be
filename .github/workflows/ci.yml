@@ -30,6 +30,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - run: npx prisma generate
       - run: npm run typecheck
 
   unit:
@@ -77,6 +78,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - run: npx prisma generate
       - name: Create test database
         run: PGPASSWORD=postgres psql -h localhost -U postgres -d strata -c "CREATE DATABASE strata_test;"
       - run: npm run migrate:ci
