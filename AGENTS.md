@@ -131,6 +131,7 @@ docker compose up -d postgres         # Required before integration tests (pg 35
 npm run test:unit              # Fast; no Docker
 npm run test:integration       # Requires Docker + migrated test DB
 npm test                       # Both layers
+# CI (GitHub Actions): `.github/workflows/ci.yml` runs typecheck, unit, integration (Postgres pgvector service), and build on every PR/push to main.
 ```
 
 ## Do Not
