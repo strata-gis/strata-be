@@ -14,7 +14,7 @@
   "scripts": {
     "dev": "dotenv -e .env -- tsx watch src/server.ts",
     "worker": "dotenv -e .env -- tsx watch src/worker.ts",
-    "build": "prisma generate && tsc -p tsconfig.build.json && cp -R src/generated dist/generated",
+    "build": "prisma generate && tsc -p tsconfig.build.json && rm -rf dist/generated && cp -R src/generated dist/generated",
     "start": "node dist/server.js",
     "start:worker": "node dist/worker.js",
     "tasks:bootstrap": "dotenv -e .env -- tsx src/worker.ts",
