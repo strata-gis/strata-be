@@ -50,6 +50,9 @@ import { createIndexRepository } from './modules/index/index.repository.js';
 import { createIndexRoutes } from './modules/index/index.routes.js';
 import { createIndexService } from './modules/index/index.service.js';
 import { createEmbeddingProvider } from './modules/index/embedding.provider.js';
+import { createInstructionsRepository } from './modules/instructions/instructions.repository.js';
+import { createInstructionsRoutes } from './modules/instructions/instructions.routes.js';
+import { createInstructionsService } from './modules/instructions/instructions.service.js';
 import { createAgentsRepository } from './modules/agents/agents.repository.js';
 import { createAgentsRoutes } from './modules/agents/agents.routes.js';
 import { createAgentsService } from './modules/agents/agents.service.js';
@@ -146,7 +149,12 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
     auditService: agentsService,
     provider: deps.gatewayProviderAdapter ?? createManagedProviderAdapter(config),
   });
-  const workspacesService = createWorkspacesService({ repo: createWorkspacesRepository(prisma) });
+  const workspacesRepository = createWorkspacesRepository(prisma);
+  const workspacesService = createWorkspacesService({ repo: workspacesRepository });
+  const instructionsService = createInstructionsService({
+    repo: createInstructionsRepository(prisma),
+    workspaces: workspacesRepository,
+  });
   const taskQueue = deps.taskQueue ?? createTaskQueue(config);
   const indexService = createIndexService({
     repo: createIndexRepository(prisma),
@@ -192,6 +200,7 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(createGatewayRoutes({ gatewayService }));
   await app.register(createEventsRoutes({ eventsService }), { prefix: '/v1' });
   await app.register(createWorkspacesRoutes({ workspacesService }), { prefix: '/v1' });
+  await app.register(createInstructionsRoutes({ instructionsService }), { prefix: '/v1' });
   await app.register(createIndexRoutes({ indexService }), { prefix: '/v1' });
   await app.register(createAgentsRoutes({ agentsService }), { prefix: '/v1' });
   await app.register(createSearchRoutes({ searchService }), { prefix: '/v1' });

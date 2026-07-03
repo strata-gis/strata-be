@@ -13,3 +13,20 @@ export const ModelEntry = Type.Object({
 export const ModelsResponse = Type.Object({
   items: Type.Array(ModelEntry),
 });
+
+export const ModelPreferenceEntry = Type.Object({
+  modelId: Type.String(),
+  enabled: Type.Boolean(),
+});
+
+export const ModelPreferencesResponse = Type.Object({
+  items: Type.Array(ModelPreferenceEntry),
+});
+
+export const SetModelPreferenceParams = Type.Object({
+  modelId: Type.String(),
+});
+
+export const SetModelPreferenceBody = Type.Object({
+  enabled: Type.Boolean(),
+});

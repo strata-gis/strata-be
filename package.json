@@ -14,7 +14,7 @@
   "scripts": {
     "dev": "dotenv -e .env -- tsx watch src/server.ts",
     "worker": "dotenv -e .env -- tsx watch src/worker.ts",
-    "build": "prisma generate && tsc -p tsconfig.build.json && cp -R src/generated dist/generated",
+    "build": "prisma generate && tsc -p tsconfig.build.json && rm -rf dist/generated && cp -R src/generated dist/generated",
     "start": "node dist/server.js",
     "start:worker": "node dist/worker.js",
     "tasks:bootstrap": "dotenv -e .env -- tsx src/worker.ts",
@@ -24,12 +24,15 @@
     "prisma:generate": "prisma generate",
     "migrate:dev": "dotenv -e .env -- prisma migrate dev",
     "migrate:test": "dotenv -e .env.test -- prisma migrate deploy",
+    "migrate:ci": "prisma migrate deploy",
     "migrate:deploy": "dotenv -e .env.production -- prisma migrate deploy",
     "db:seed": "dotenv -e .env -- tsx prisma/seed.ts",
     "db:seed:test": "dotenv -e .env.test -- tsx prisma/seed.ts",
+    "db:seed:ci": "tsx prisma/seed.ts",
     "test": "npm run test:unit && npm run test:integration",
     "test:unit": "vitest run tests/unit",
-    "test:integration": "dotenv -e .env.test -- vitest run tests/integration"
+    "test:integration": "dotenv -e .env.test -- vitest run tests/integration",
+    "test:integration:ci": "vitest run tests/integration"
   },
   "dependencies": {
     "@fastify/cors": "^11.2.0",

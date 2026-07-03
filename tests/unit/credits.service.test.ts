@@ -15,7 +15,10 @@ function makeHarness(initial = { available: 0, held: 0 }) {
 
   const repo = {
     async findAccountIdByUserId(userId: string) {
-      return userId === 'u1' ? { id: 'acc1' } : null;
+      return userId === 'u1' ? { id: 'acc1', tier: 'FREE' as const } : null;
+    },
+    async findPlanByTier(tier: string) {
+      return tier === 'FREE' ? { monthlyCredits: 100_000 } : null;
     },
     async findBalance() {
       return { ...balance };

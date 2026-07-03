@@ -9,6 +9,22 @@ export function createModelsRepository(prisma: Database) {
     listPlans() {
       return prisma.plan.findMany({ orderBy: { priceCents: 'asc' } });
     },
+
+    findAccountIdByUserId(userId: string) {
+      return prisma.account.findUnique({ where: { userId }, select: { id: true } });
+    },
+
+    findPreferences(accountId: string) {
+      return prisma.accountModelPreference.findMany({ where: { accountId } });
+    },
+
+    upsertPreference(accountId: string, modelId: string, enabled: boolean) {
+      return prisma.accountModelPreference.upsert({
+        where: { accountId_modelId: { accountId, modelId } },
+        create: { accountId, modelId, enabled },
+        update: { enabled },
+      });
+    },
   };
 }
 

@@ -1,5 +1,6 @@
 import { badRequest, notFound, paymentRequired } from '../../core/errors.js';
 import type { Database } from '../../core/prisma.js';
+import type { Tier } from '../../generated/prisma/index.js';
 import type { CreditsRepository } from './credits.repository.js';
 
 export interface CreditsServiceDeps {
@@ -29,21 +30,33 @@ export interface GrantInput {
 export function createCreditsService(deps: CreditsServiceDeps) {
   const { repo, prisma } = deps;
 
-  async function resolveAccountId(userId: string): Promise<string> {
+  async function resolveAccount(userId: string): Promise<{ id: string; tier: Tier }> {
     const account = await repo.findAccountIdByUserId(userId);
     if (!account) {
       throw notFound('Account not found', 'account_not_found');
     }
-    return account.id;
+    return account;
+  }
+
+  async function resolveAccountId(userId: string): Promise<string> {
+    return (await resolveAccount(userId)).id;
   }
 
   return {
     resolveAccountId,
 
-    async getBalance(userId: string): Promise<{ available: number; held: number }> {
-      const accountId = await resolveAccountId(userId);
-      const balance = await repo.findBalance(accountId);
-      return { available: balance?.available ?? 0, held: balance?.held ?? 0 };
+    async getBalance(userId: string): Promise<{ available: number; held: number; tier: Tier; monthlyCredits: number }> {
+      const account = await resolveAccount(userId);
+      const [balance, plan] = await Promise.all([
+        repo.findBalance(account.id),
+        repo.findPlanByTier(account.tier),
+      ]);
+      return {
+        available: balance?.available ?? 0,
+        held: balance?.held ?? 0,
+        tier: account.tier,
+        monthlyCredits: plan?.monthlyCredits ?? 0,
+      };
     },
 
     async getLedger(userId: string, opts: { cursor?: string; limit: number }) {
