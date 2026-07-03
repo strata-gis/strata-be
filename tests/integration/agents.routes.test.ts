@@ -56,17 +56,20 @@ describe('managed agent policies', () => {
   it('returns seeded presets filtered by the authenticated tier', async () => {
     const agents = await app.inject({ method: 'GET', url: '/v1/agents', headers: auth() });
     expect(agents.statusCode).toBe(200);
+    expect(agents.json().toolCatalogVersion).toBe(2);
     const reviewer = agents.json().items.find((item: { mode: string }) => item.mode === 'reviewer');
     expect(reviewer).toMatchObject({ label: 'Reviewer' });
-    expect(reviewer.allowedTools).toContain('search');
+    expect(reviewer.allowedTools).toContain('search_workspace');
     expect(reviewer.allowedTools).toContain('web_search');
+    expect(reviewer.allowedTools).toContain('catalog_search');
 
     const policy = await app.inject({ method: 'GET', url: '/v1/agents/policy', headers: auth() });
     expect(policy.statusCode).toBe(200);
+    expect(policy.json().toolCatalogVersion).toBe(2);
     expect(policy.json().modes).toContain('ask_before_edits');
     expect(policy.json().presets.map((preset: { mode: string }) => preset.mode)).toContain('planner');
     const planner = policy.json().presets.find((preset: { mode: string }) => preset.mode === 'planner');
-    expect(planner.allowedTools).not.toContain('code');
+    expect(planner.allowedTools).toEqual([]);
   });
 
   it('enforces tool allowlists in the gateway and writes metadata-only audit', async () => {
@@ -78,7 +81,7 @@ describe('managed agent policies', () => {
         model: 'managed-plan',
         stream: false,
         messages: [{ role: 'user', content: 'Plan this' }],
-        tools: [{ name: 'code' }],
+        tools: [{ name: 'run_python' }],
       },
     });
     expect(denied.statusCode).toBe(403);
@@ -88,7 +91,7 @@ describe('managed agent policies', () => {
       where: { userId, type: 'policy_denied' },
       orderBy: { createdAt: 'desc' },
     });
-    expect(audit).toMatchObject({ toolName: 'code', outcome: 'denied' });
+    expect(audit).toMatchObject({ toolName: 'run_python', outcome: 'denied' });
     expect(JSON.stringify(audit?.metadata)).not.toContain('Plan this');
   });
 
@@ -97,7 +100,7 @@ describe('managed agent policies', () => {
       method: 'POST',
       url: '/v1/agents/runs',
       headers: auth(),
-      payload: { mode: 'ask', model: 'managed-plan', tools: ['code'] },
+      payload: { mode: 'ask', model: 'managed-plan', tools: ['run_python'] },
     });
     expect(ask.statusCode).toBe(403);
 
@@ -105,7 +108,7 @@ describe('managed agent policies', () => {
       method: 'POST',
       url: '/v1/agents/runs',
       headers: auth(),
-      payload: { mode: 'plan', model: 'managed-plan', tools: ['search'] },
+      payload: { mode: 'plan', model: 'managed-plan', tools: ['search_workspace'] },
     });
     expect(plan.statusCode).toBe(200);
     expect(plan.json()).toMatchObject({ mode: 'plan', status: 'blocked' });
@@ -114,7 +117,7 @@ describe('managed agent policies', () => {
       method: 'POST',
       url: '/v1/agents/runs',
       headers: auth(),
-      payload: { mode: 'ask_before_edits', model: 'managed-plan', tools: ['code'] },
+      payload: { mode: 'ask_before_edits', model: 'managed-plan', tools: ['run_python'] },
     });
     expect(pending.statusCode).toBe(403);
 
@@ -124,7 +127,7 @@ describe('managed agent policies', () => {
       method: 'POST',
       url: '/v1/agents/runs',
       headers: auth(),
-      payload: { mode: 'ask_before_edits', model: 'managed-plan', tools: ['code'] },
+      payload: { mode: 'ask_before_edits', model: 'managed-plan', tools: ['run_python'] },
     });
     expect(proRun.statusCode).toBe(200);
     expect(proRun.json()).toMatchObject({ mode: 'ask_before_edits', status: 'approval_required' });
@@ -137,7 +140,7 @@ describe('managed agent policies', () => {
         model: 'managed-plan',
         stream: false,
         agentRunId: proRun.json().id,
-        tools: [{ name: 'code' }],
+        tools: [{ name: 'run_python' }],
         messages: [{ role: 'user', content: 'edit project' }],
       },
     });
@@ -160,7 +163,7 @@ describe('managed agent policies', () => {
         model: 'managed-plan',
         stream: false,
         agentRunId: proRun.json().id,
-        tools: [{ name: 'code' }],
+        tools: [{ name: 'run_python' }],
         messages: [{ role: 'user', content: 'edit project' }],
       },
     });

@@ -2,14 +2,18 @@ import type { AppConfig } from '../../core/config.js';
 import { createAppError } from '../../core/errors.js';
 import { readSseData } from './gateway.sse.js';
 
+export type ProviderContentBlock = unknown;
+
 export interface ProviderMessage {
   role: string;
-  content: string;
+  content: string | ProviderContentBlock[];
 }
 
 export interface ProviderCompletionInput {
   model: string;
   messages: ProviderMessage[];
+  system?: string;
+  tools?: unknown[];
   maxTokens?: number;
 }
 
@@ -18,10 +22,12 @@ export interface ProviderCompletion {
   provider: string;
   model: string;
   usage: { input_tokens: number; output_tokens: number };
+  raw?: unknown;
 }
 
 export interface ProviderStreamEvent {
   text?: string;
+  raw?: unknown;
   provider: string;
   model: string;
   usage?: { input_tokens: number; output_tokens: number };
@@ -41,8 +47,22 @@ function estimateTokens(text: string): number {
   return Math.max(1, Math.ceil(text.length / 4));
 }
 
+function contentText(content: string | ProviderContentBlock[]): string {
+  if (typeof content === 'string') return content;
+  return content
+    .map((block) => {
+      if (!block || typeof block !== 'object') return '';
+      const record = block as Record<string, unknown>;
+      if (typeof record.text === 'string') return record.text;
+      if (typeof record.content === 'string') return record.content;
+      return '';
+    })
+    .join('');
+}
+
 function lastUserMessage(messages: ProviderMessage[]): string {
-  return [...messages].reverse().find((message) => message.role === 'user')?.content ?? messages.at(-1)?.content ?? '';
+  const message = [...messages].reverse().find((candidate) => candidate.role === 'user') ?? messages.at(-1);
+  return message ? contentText(message.content) : '';
 }
 
 function upstreamModel(config: ProviderConfig, inputModel: string, fallback: string): string {
@@ -60,13 +80,25 @@ async function parseJsonResponse<T>(response: Response, provider: string): Promi
 function localCompletion(input: ProviderCompletionInput): ProviderCompletion {
   const prompt = lastUserMessage(input.messages);
   const text = `Strata managed response: ${prompt}`;
-  const inputTokens = input.messages.reduce((sum, message) => sum + estimateTokens(message.content), 0);
+  const inputTokens = input.messages.reduce((sum, message) => sum + estimateTokens(contentText(message.content)), 0);
   return {
     text,
     provider: 'local',
     model: input.model,
     usage: { input_tokens: inputTokens, output_tokens: estimateTokens(text) },
   };
+}
+
+function hasTools(input: ProviderCompletionInput): boolean {
+  return (input.tools?.length ?? 0) > 0;
+}
+
+function toolProviderUnsupported(): never {
+  throw createAppError({
+    code: 'tool_provider_unsupported',
+    statusCode: 502,
+    message: 'Managed tool calling requires an Anthropic upstream. Configure ANTHROPIC_API_KEY or send a text-only request.',
+  });
 }
 
 function managedUpstreamNotConfigured(): never {
@@ -79,6 +111,7 @@ function managedUpstreamNotConfigured(): never {
 }
 
 function localCompletionOrThrow(config: ProviderConfig, input: ProviderCompletionInput): ProviderCompletion {
+  if (hasTools(input)) toolProviderUnsupported();
   if (config.isProduction) {
     managedUpstreamNotConfigured();
   }
@@ -86,6 +119,10 @@ function localCompletionOrThrow(config: ProviderConfig, input: ProviderCompletio
 }
 
 async function compatibleCompletion(config: ProviderConfig, input: ProviderCompletionInput): Promise<ProviderCompletion | null> {
+  if (hasTools(input)) {
+    if (config.ANTHROPIC_API_KEY) return anthropicCompletion(config, input);
+    toolProviderUnsupported();
+  }
   if ((input.model === 'managed-plan' || input.model.startsWith('claude-')) && config.ANTHROPIC_API_KEY) {
     return anthropicCompletion(config, input);
   }
@@ -99,6 +136,10 @@ async function compatibleCompletion(config: ProviderConfig, input: ProviderCompl
 }
 
 function compatibleCompletionStream(config: ProviderConfig, input: ProviderCompletionInput): AsyncIterable<ProviderStreamEvent> | null {
+  if (hasTools(input)) {
+    if (config.ANTHROPIC_API_KEY) return anthropicStream(config, input);
+    toolProviderUnsupported();
+  }
   if (config.OPENROUTER_API_KEY) {
     return openRouterStream(config, input);
   }
@@ -124,7 +165,7 @@ async function openAiCompletion(config: ProviderConfig, input: ProviderCompletio
     headers: { authorization: `Bearer ${config.OPENAI_API_KEY}`, 'content-type': 'application/json' },
     body: JSON.stringify({
       model,
-      messages: input.messages.map((message) => ({ role: message.role, content: message.content })),
+      messages: input.messages.map((message) => ({ role: message.role, content: contentText(message.content) })),
       ...(input.maxTokens ? { max_tokens: input.maxTokens } : {}),
     }),
   });
@@ -137,7 +178,7 @@ async function openAiCompletion(config: ProviderConfig, input: ProviderCompletio
     provider: 'openai',
     model,
     usage: {
-      input_tokens: data.usage?.prompt_tokens ?? input.messages.reduce((sum, m) => sum + estimateTokens(m.content), 0),
+      input_tokens: data.usage?.prompt_tokens ?? input.messages.reduce((sum, m) => sum + estimateTokens(contentText(m.content)), 0),
       output_tokens: data.usage?.completion_tokens ?? estimateTokens(data.choices?.[0]?.message?.content ?? ''),
     },
   };
@@ -150,7 +191,7 @@ async function openRouterCompletion(config: ProviderConfig, input: ProviderCompl
     headers: { authorization: `Bearer ${config.OPENROUTER_API_KEY}`, 'content-type': 'application/json' },
     body: JSON.stringify({
       model,
-      messages: input.messages.map((message) => ({ role: message.role, content: message.content })),
+      messages: input.messages.map((message) => ({ role: message.role, content: contentText(message.content) })),
       ...(input.maxTokens ? { max_tokens: input.maxTokens } : {}),
     }),
   });
@@ -163,7 +204,7 @@ async function openRouterCompletion(config: ProviderConfig, input: ProviderCompl
     provider: 'openrouter',
     model,
     usage: {
-      input_tokens: data.usage?.prompt_tokens ?? input.messages.reduce((sum, m) => sum + estimateTokens(m.content), 0),
+      input_tokens: data.usage?.prompt_tokens ?? input.messages.reduce((sum, m) => sum + estimateTokens(contentText(m.content)), 0),
       output_tokens: data.usage?.completion_tokens ?? estimateTokens(data.choices?.[0]?.message?.content ?? ''),
     },
   };
@@ -178,7 +219,7 @@ async function* openRouterStream(config: ProviderConfig, input: ProviderCompleti
       model,
       stream: true,
       stream_options: { include_usage: true },
-      messages: input.messages.map((message) => ({ role: message.role, content: message.content })),
+      messages: input.messages.map((message) => ({ role: message.role, content: contentText(message.content) })),
       ...(input.maxTokens ? { max_tokens: input.maxTokens } : {}),
     }),
   });
@@ -199,7 +240,7 @@ async function* openRouterStream(config: ProviderConfig, input: ProviderCompleti
         provider: 'openrouter',
         model,
         usage: {
-          input_tokens: event.usage.prompt_tokens ?? input.messages.reduce((sum, m) => sum + estimateTokens(m.content), 0),
+          input_tokens: event.usage.prompt_tokens ?? input.messages.reduce((sum, m) => sum + estimateTokens(contentText(m.content)), 0),
           output_tokens: event.usage.completion_tokens ?? 0,
         },
       };
@@ -209,7 +250,7 @@ async function* openRouterStream(config: ProviderConfig, input: ProviderCompleti
 
 async function anthropicCompletion(config: ProviderConfig, input: ProviderCompletionInput): Promise<ProviderCompletion> {
   const model = upstreamModel(config, input.model, 'claude-3-5-sonnet-latest');
-  const system = input.messages.find((message) => message.role === 'system')?.content;
+  const system = input.system ?? contentText(input.messages.find((message) => message.role === 'system')?.content ?? '');
   const messages = input.messages
     .filter((message) => message.role !== 'system')
     .map((message) => ({
@@ -227,6 +268,7 @@ async function anthropicCompletion(config: ProviderConfig, input: ProviderComple
       model,
       messages,
       max_tokens: input.maxTokens ?? 1024,
+      ...(input.tools && input.tools.length > 0 ? { tools: input.tools } : {}),
       ...(system ? { system } : {}),
     }),
   });
@@ -240,10 +282,67 @@ async function anthropicCompletion(config: ProviderConfig, input: ProviderComple
     provider: 'anthropic',
     model,
     usage: {
-      input_tokens: data.usage?.input_tokens ?? input.messages.reduce((sum, m) => sum + estimateTokens(m.content), 0),
+      input_tokens: data.usage?.input_tokens ?? input.messages.reduce((sum, m) => sum + estimateTokens(contentText(m.content)), 0),
       output_tokens: data.usage?.output_tokens ?? estimateTokens(text),
     },
+    raw: data,
   };
+}
+
+async function* anthropicStream(config: ProviderConfig, input: ProviderCompletionInput): AsyncIterable<ProviderStreamEvent> {
+  const model = upstreamModel(config, input.model, 'claude-3-5-sonnet-latest');
+  const system = input.system ?? contentText(input.messages.find((message) => message.role === 'system')?.content ?? '');
+  const messages = input.messages
+    .filter((message) => message.role !== 'system')
+    .map((message) => ({
+      role: message.role === 'assistant' ? 'assistant' : 'user',
+      content: message.content,
+    }));
+  const response = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: {
+      'x-api-key': config.ANTHROPIC_API_KEY ?? '',
+      'anthropic-version': '2023-06-01',
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify({
+      model,
+      stream: true,
+      messages,
+      max_tokens: input.maxTokens ?? 1024,
+      ...(input.tools && input.tools.length > 0 ? { tools: input.tools } : {}),
+      ...(system ? { system } : {}),
+    }),
+  });
+  if (!response.ok || !response.body) {
+    const body = await response.text().catch(() => '');
+    throw new Error(`anthropic upstream failed with ${response.status}: ${body.slice(0, 500)}`);
+  }
+
+  for await (const data of readSseData(response.body)) {
+    if (data === '[DONE]') break;
+    const event = JSON.parse(data) as Record<string, unknown>;
+    const eventType = typeof event.type === 'string' ? event.type : '';
+    const message = event.message && typeof event.message === 'object' ? (event.message as Record<string, unknown>) : undefined;
+    const delta = event.delta && typeof event.delta === 'object' ? (event.delta as Record<string, unknown>) : undefined;
+    const usage = event.usage && typeof event.usage === 'object' ? (event.usage as Record<string, unknown>) : undefined;
+
+    let text: string | undefined;
+    if (eventType === 'content_block_delta' && delta?.type === 'text_delta' && typeof delta.text === 'string') {
+      text = delta.text;
+    }
+
+    let parsedUsage: ProviderCompletion['usage'] | undefined;
+    const usageObject = usage ?? (message?.usage && typeof message.usage === 'object' ? (message.usage as Record<string, unknown>) : undefined);
+    if (usageObject) {
+      const inputTokens = typeof usageObject.input_tokens === 'number' ? usageObject.input_tokens : 0;
+      const outputTokens = typeof usageObject.output_tokens === 'number' ? usageObject.output_tokens : 0;
+      if (inputTokens > 0 || outputTokens > 0) parsedUsage = { input_tokens: inputTokens, output_tokens: outputTokens };
+    }
+
+    const servedModel = typeof message?.model === 'string' ? message.model : model;
+    yield { raw: event, text, provider: 'anthropic', model: servedModel, usage: parsedUsage };
+  }
 }
 
 export function createManagedProviderAdapter(config: ProviderConfig): GatewayProviderAdapter {

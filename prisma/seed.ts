@@ -15,8 +15,50 @@ const ALL_MODELS = [
   'deepseek/deepseek-v4-flash',
   'strata-embedding-384',
 ];
-const READ_TOOLS = ['search', 'web_search', 'search_workspace'];
-const ALL_TOOLS = [...READ_TOOLS, 'code', 'vision'];
+const READ_TOOLS = [
+  'read_file',
+  'search_files',
+  'list_files',
+  'list_project_layers',
+  'get_active_canvas_extent',
+  'capture_map_canvas',
+  'read_message_log',
+  'describe_layer',
+  'query_features',
+  'identify_features_at',
+  'index_status',
+  'search_workspace',
+  'web_search',
+  'catalog_search',
+];
+const MUTATING_TOOLS = [
+  'set_canvas_extent',
+  'add_layer_from_file',
+  'add_layer_from_service',
+  'run_processing_algorithm',
+  'edit_feature_geometry',
+  'update_feature_attributes',
+  'calculate_field',
+  'batch_update_attributes',
+  'select_features',
+  'manage_project',
+  'configure_snapping',
+  'style_layer',
+  'style_layer_advanced',
+  'create_print_layout',
+  'edit_print_layout',
+  'export_map',
+  'propose_edit',
+  'propose_create_file',
+  'propose_delete_file',
+  'propose_multi_edit',
+  'run_python',
+  'install_python_package',
+  'download_file',
+  'reindex_workspace',
+  'reindex_layers',
+];
+const ALL_TOOLS = [...READ_TOOLS, ...MUTATING_TOOLS];
 
 const PLANS = [
   { tier: 'FREE' as const, name: 'Free', priceCents: 0, monthlyCredits: 100_000, rateLimitPerMin: 20, allowedModels: ['managed-plan', 'gpt-4o-mini'], allowedTools: READ_TOOLS },
@@ -39,7 +81,7 @@ const MODEL_PRICES = [
 
 const AGENT_PRESETS = [
   { mode: 'reviewer', label: 'Reviewer', allowedTools: READ_TOOLS, allowedModels: ['managed-plan', 'gpt-4o-mini'], scope: 'global' },
-  { mode: 'planner', label: 'Planner', allowedTools: READ_TOOLS, allowedModels: ['managed-plan', 'gpt-4o-mini', 'gpt-4o'], scope: 'global' },
+  { mode: 'planner', label: 'Planner', allowedTools: [], allowedModels: ['managed-plan', 'gpt-4o-mini', 'gpt-4o'], scope: 'global' },
   { mode: 'editor', label: 'Editor', allowedTools: ALL_TOOLS, allowedModels: ALL_MODELS, scope: 'global' },
 ];
 

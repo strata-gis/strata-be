@@ -13,8 +13,21 @@ function estimateTokens(text: string): number {
   return Math.max(1, Math.ceil(text.length / 4));
 }
 
-function estimateInput(messages: Array<{ content: string }>): number {
-  return messages.reduce((sum, message) => sum + estimateTokens(message.content), 0);
+function contentText(content: string | unknown[]): string {
+  if (typeof content === 'string') return content;
+  return content
+    .map((block) => {
+      if (!block || typeof block !== 'object') return '';
+      const record = block as Record<string, unknown>;
+      if (typeof record.text === 'string') return record.text;
+      if (typeof record.content === 'string') return record.content;
+      return '';
+    })
+    .join('');
+}
+
+function estimateInput(messages: Array<{ content: string | unknown[] }>, system?: string): number {
+  return messages.reduce((sum, message) => sum + estimateTokens(contentText(message.content)), system ? estimateTokens(system) : 0);
 }
 
 export function createGatewayRoutes(deps: { gatewayService: GatewayService }): FastifyPluginAsync {
@@ -36,6 +49,7 @@ export function createGatewayRoutes(deps: { gatewayService: GatewayService }): F
         if (!request.body.stream) {
           const prepared = await deps.gatewayService.prepare(request.user, request.body);
           await prepared.settle();
+          if (prepared.raw) return prepared.raw;
           return {
             type: 'message' as const,
             content: prepared.text,
@@ -54,17 +68,29 @@ export function createGatewayRoutes(deps: { gatewayService: GatewayService }): F
           let provider = 'local';
           let upstreamModel = request.body.model;
           let usage: ProviderCompletion['usage'] | undefined;
+          let rawStream = false;
           for await (const event of prepared.stream) {
             provider = event.provider;
             upstreamModel = event.model;
+            if (event.raw) {
+              rawStream = true;
+              reply.raw.write(sseData(event.raw));
+            }
             if (event.text) {
               text += event.text;
-              reply.raw.write(sseData({ type: 'content_block_delta', delta: { type: 'text_delta', text: event.text } }));
+              if (!event.raw) {
+                reply.raw.write(sseData({ type: 'content_block_delta', delta: { type: 'text_delta', text: event.text } }));
+              }
             }
-            if (event.usage) usage = event.usage;
+            if (event.usage) {
+              usage = {
+                input_tokens: event.usage.input_tokens || usage?.input_tokens || 0,
+                output_tokens: event.usage.output_tokens || usage?.output_tokens || 0,
+              };
+            }
           }
-          const finalUsage = usage ?? { input_tokens: estimateInput(request.body.messages), output_tokens: estimateTokens(text) };
-          reply.raw.write(sseData({ type: 'message_delta', usage: finalUsage }));
+          const finalUsage = usage ?? { input_tokens: estimateInput(request.body.messages, request.body.system), output_tokens: estimateTokens(text) };
+          if (!rawStream) reply.raw.write(sseData({ type: 'message_delta', usage: finalUsage }));
           await prepared.settle({ text, provider, model: upstreamModel, usage: finalUsage });
           reply.raw.end();
         } catch (error) {

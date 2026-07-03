@@ -83,4 +83,59 @@ describe('managed gateway provider adapter', () => {
       messages: [{ role: 'user', content: 'hello' }],
     });
   });
+
+  it('rejects tool requests unless an Anthropic upstream is configured', async () => {
+    const adapter = createManagedProviderAdapter({ ...baseConfig, OPENAI_API_KEY: 'sk-test' });
+
+    await expect(
+      adapter.complete({
+        ...input(),
+        tools: [{ name: 'read_file', input_schema: { type: 'object', properties: {} } }],
+      }),
+    ).rejects.toSatisfy(
+      (error: unknown) =>
+        isAppError(error) &&
+        error.statusCode === 502 &&
+        error.code === 'tool_provider_unsupported',
+    );
+  });
+
+  it('forwards Anthropic-style system, block messages, and tools to Anthropic', async () => {
+    const fetchMock = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          type: 'message',
+          content: [{ type: 'tool_use', id: 'call_1', name: 'read_file', input: { path: 'a.txt' } }],
+          stop_reason: 'tool_use',
+          usage: { input_tokens: 7, output_tokens: 3 },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const adapter = createManagedProviderAdapter({ ...baseConfig, ANTHROPIC_API_KEY: 'sk-ant-test' });
+    const completion = await adapter.complete({
+      model: 'managed-plan',
+      system: 'system prompt',
+      messages: [{ role: 'user', content: [{ type: 'text', text: 'read file' }] }],
+      tools: [{ name: 'read_file', input_schema: { type: 'object', properties: {} } }],
+    });
+
+    expect(completion).toMatchObject({
+      provider: 'anthropic',
+      model: 'claude-3-5-sonnet-latest',
+      text: '',
+      usage: { input_tokens: 7, output_tokens: 3 },
+    });
+    expect(completion.raw).toMatchObject({ stop_reason: 'tool_use' });
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('https://api.anthropic.com/v1/messages');
+    expect(JSON.parse(init.body as string)).toMatchObject({
+      model: 'claude-3-5-sonnet-latest',
+      system: 'system prompt',
+      messages: [{ role: 'user', content: [{ type: 'text', text: 'read file' }] }],
+      tools: [{ name: 'read_file', input_schema: { type: 'object', properties: {} } }],
+    });
+  });
 });

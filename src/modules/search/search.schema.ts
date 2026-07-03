@@ -16,3 +16,26 @@ export const WebSearchResponse = Type.Object({
   tool: Type.Literal('web_search'),
   items: Type.Array(WebSearchItem),
 });
+
+export const CatalogSearchBody = Type.Object({
+  query: Type.String({ minLength: 1 }),
+  limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 10 })),
+  trustedOnly: Type.Optional(Type.Boolean()),
+});
+
+export const CatalogSearchItem = Type.Object({
+  title: Type.String(),
+  url: Type.String(),
+  snippet: Type.String(),
+  sourceHost: Type.String(),
+  trustLevel: Type.Union([Type.Literal('official'), Type.Literal('known_catalog'), Type.Literal('unknown')]),
+  format: Type.Optional(Type.String()),
+  license: Type.Optional(Type.String()),
+  reason: Type.String(),
+  publishedAt: Type.Optional(Type.String()),
+});
+
+export const CatalogSearchResponse = Type.Object({
+  tool: Type.Literal('catalog_search'),
+  items: Type.Array(CatalogSearchItem),
+});

@@ -6,12 +6,13 @@ import type { UserContext } from '../auth/auth.types.js';
 import type { CreditsService } from '../credits/credits.service.js';
 import type { EventsService } from '../events/events.service.js';
 import type { FeatureFlagsService } from '../feature-flags/feature-flags.service.js';
-import type { GatewayProviderAdapter, ProviderCompletion, ProviderStreamEvent } from './gateway.providers.js';
+import type { GatewayProviderAdapter, ProviderCompletion, ProviderContentBlock, ProviderStreamEvent } from './gateway.providers.js';
 
 export interface GatewayInput {
   model: string;
   stream: boolean;
-  messages: Array<{ role: string; content: string }>;
+  system?: string;
+  messages: Array<{ role: string; content: string | ProviderContentBlock[] }>;
   tools?: unknown[];
   max_tokens?: number;
   agent_mode?: string;
@@ -23,6 +24,7 @@ export interface GatewayResult {
   requestId: string;
   text: string;
   usage: { input_tokens: number; output_tokens: number };
+  raw?: unknown;
   settle: () => Promise<void>;
   release: () => Promise<void>;
 }
@@ -36,6 +38,19 @@ export interface GatewayStreamResult {
 
 function estimateTokens(text: string): number {
   return Math.max(1, Math.ceil(text.length / 4));
+}
+
+function contentText(content: string | ProviderContentBlock[]): string {
+  if (typeof content === 'string') return content;
+  return content
+    .map((block) => {
+      if (!block || typeof block !== 'object') return '';
+      const record = block as Record<string, unknown>;
+      if (typeof record.text === 'string') return record.text;
+      if (typeof record.content === 'string') return record.content;
+      return '';
+    })
+    .join('');
 }
 
 function toolName(tool: unknown): string | null {
@@ -95,7 +110,9 @@ export function createGatewayService(deps: {
     }
 
     const accountId = await creditsService.resolveAccountId(user.id);
-    const inputTokens = input.messages.reduce((sum, message) => sum + estimateTokens(message.content), 0);
+    const inputTokens =
+      input.messages.reduce((sum, message) => sum + estimateTokens(contentText(message.content)), 0) +
+      (input.system ? estimateTokens(input.system) : 0);
     const estimatedCredits = await creditsService.quoteCredits(model, inputTokens, input.max_tokens ?? 1024);
     const requestId = randomUUID();
     const holdId = await creditsService.hold(accountId, Math.max(1, estimatedCredits), {
@@ -131,7 +148,7 @@ export function createGatewayService(deps: {
 
       let completion: Awaited<ReturnType<GatewayProviderAdapter['complete']>>;
       try {
-        completion = await provider.complete({ model: started.model, messages: input.messages, maxTokens: input.max_tokens });
+        completion = await provider.complete({ model: started.model, messages: input.messages, system: input.system, tools: input.tools, maxTokens: input.max_tokens });
       } catch (error) {
         await creditsService.release(started.holdId);
         throw error;
@@ -140,6 +157,7 @@ export function createGatewayService(deps: {
         requestId: started.requestId,
         text: completion.text,
         usage: completion.usage,
+        raw: completion.raw,
         settle: () => settleCompletion(started.holdId, user, started.requestId, input, completion),
         release: () => creditsService.release(started.holdId),
       };
@@ -150,9 +168,9 @@ export function createGatewayService(deps: {
       let stream: AsyncIterable<ProviderStreamEvent>;
       try {
         stream = provider.stream
-          ? provider.stream({ model: started.model, messages: input.messages, maxTokens: input.max_tokens })
+          ? provider.stream({ model: started.model, messages: input.messages, system: input.system, tools: input.tools, maxTokens: input.max_tokens })
           : (async function* fallback() {
-              const completion = await provider.complete({ model: started.model, messages: input.messages, maxTokens: input.max_tokens });
+              const completion = await provider.complete({ model: started.model, messages: input.messages, system: input.system, tools: input.tools, maxTokens: input.max_tokens });
               yield { text: completion.text, provider: completion.provider, model: completion.model };
               yield { provider: completion.provider, model: completion.model, usage: completion.usage };
             })();

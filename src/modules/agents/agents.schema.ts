@@ -8,11 +8,13 @@ const AgentPreset = Type.Object({
 });
 
 export const AgentsResponse = Type.Object({
+  toolCatalogVersion: Type.Integer(),
   items: Type.Array(AgentPreset),
 });
 
 export const AgentPolicyResponse = Type.Object({
   tier: Type.String(),
+  toolCatalogVersion: Type.Integer(),
   modes: Type.Array(Type.String()),
   allowedTools: Type.Array(Type.String()),
   allowedModels: Type.Array(Type.String()),

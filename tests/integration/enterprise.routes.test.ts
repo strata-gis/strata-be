@@ -115,7 +115,7 @@ describe('team and enterprise foundations', () => {
       method: 'POST',
       url: '/v1/audit',
       headers: auth(member.token),
-      payload: { type: 'tool_used', toolName: 'search', outcome: 'ok', metadata: { mode: 'reviewer' } },
+      payload: { type: 'tool_used', toolName: 'search_workspace', outcome: 'ok', metadata: { mode: 'reviewer' } },
     });
     expect(audit.statusCode).toBe(200);
 

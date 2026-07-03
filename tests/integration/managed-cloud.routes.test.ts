@@ -300,6 +300,29 @@ describe('B5-B7 agents, enterprise, public API', () => {
     });
   });
 
+  it('classifies catalog search sources and filters unknown hosts by default', async () => {
+    const trustedOnly = await app.inject({
+      method: 'POST',
+      url: '/v1/tools/catalog-search',
+      headers: auth(),
+      payload: { query: 'administrative boundaries', limit: 2 },
+    });
+    expect(trustedOnly.statusCode).toBe(200);
+    expect(trustedOnly.json()).toMatchObject({ tool: 'catalog_search', items: [] });
+
+    const unfiltered = await app.inject({
+      method: 'POST',
+      url: '/v1/tools/catalog-search',
+      headers: auth(),
+      payload: { query: 'administrative boundaries', limit: 2, trustedOnly: false },
+    });
+    expect(unfiltered.statusCode).toBe(200);
+    expect(unfiltered.json().items[0]).toMatchObject({
+      sourceHost: 'example.invalid',
+      trustLevel: 'unknown',
+    });
+  });
+
   it('creates orgs, API keys, and queued GIS runs', async () => {
     const org = await app.inject({
       method: 'POST',
