@@ -421,6 +421,8 @@ model IndexChunk {
   modelId     String
   embeddingDimension Int @default(384)
   embedding   Float[]
+  /// pgvector column for cosine search — written via raw SQL in index.repository
+  embeddingVector    Unsupported("vector(384)")?
   metadata    Json?
 
   createdAt DateTime @default(now())
