@@ -62,6 +62,23 @@ describe('model preferences', () => {
     expect(list.json().items).toContainEqual({ modelId: 'gpt-4o-mini', enabled: false });
   });
 
+  it('accepts encoded model ids that contain provider slashes', async () => {
+    const token = await registerUser('model-prefs-slash@example.com');
+    const modelId = 'deepseek/deepseek-v4-flash';
+    const put = await app.inject({
+      method: 'PUT',
+      url: `/v1/models/preferences/${encodeURIComponent(modelId)}`,
+      headers: auth(token),
+      payload: { enabled: false },
+    });
+    expect(put.statusCode).toBe(200);
+    expect(put.json()).toEqual({ modelId, enabled: false });
+
+    const list = await app.inject({ method: 'GET', url: '/v1/models/preferences', headers: auth(token) });
+    expect(list.statusCode).toBe(200);
+    expect(list.json().items).toContainEqual({ modelId, enabled: false });
+  });
+
   it('rejects an unknown model id with 404', async () => {
     const token = await registerUser('model-prefs-c@example.com');
     const res = await app.inject({
