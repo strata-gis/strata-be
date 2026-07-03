@@ -147,13 +147,19 @@ export function createGatewayService(deps: {
 
     async prepareStream(user: UserContext, input: GatewayInput): Promise<GatewayStreamResult> {
       const started = await startRequest(user, input);
-      const stream = provider.stream
-        ? provider.stream({ model: started.model, messages: input.messages, maxTokens: input.max_tokens })
-        : (async function* fallback() {
-            const completion = await provider.complete({ model: started.model, messages: input.messages, maxTokens: input.max_tokens });
-            yield { text: completion.text, provider: completion.provider, model: completion.model };
-            yield { provider: completion.provider, model: completion.model, usage: completion.usage };
-          })();
+      let stream: AsyncIterable<ProviderStreamEvent>;
+      try {
+        stream = provider.stream
+          ? provider.stream({ model: started.model, messages: input.messages, maxTokens: input.max_tokens })
+          : (async function* fallback() {
+              const completion = await provider.complete({ model: started.model, messages: input.messages, maxTokens: input.max_tokens });
+              yield { text: completion.text, provider: completion.provider, model: completion.model };
+              yield { provider: completion.provider, model: completion.model, usage: completion.usage };
+            })();
+      } catch (error) {
+        await creditsService.release(started.holdId);
+        throw error;
+      }
       return {
         requestId: started.requestId,
         stream,

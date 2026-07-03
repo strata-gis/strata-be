@@ -1,4 +1,5 @@
 import type { AppConfig } from '../../core/config.js';
+import { createAppError } from '../../core/errors.js';
 import { readSseData } from './gateway.sse.js';
 
 export interface ProviderMessage {
@@ -33,7 +34,7 @@ export interface GatewayProviderAdapter {
 
 type ProviderConfig = Pick<
   AppConfig,
-  'OPENAI_API_KEY' | 'ANTHROPIC_API_KEY' | 'OPENROUTER_API_KEY' | 'MANAGED_PLAN_UPSTREAM_MODEL'
+  'OPENAI_API_KEY' | 'ANTHROPIC_API_KEY' | 'OPENROUTER_API_KEY' | 'MANAGED_PLAN_UPSTREAM_MODEL' | 'isProduction'
 >;
 
 function estimateTokens(text: string): number {
@@ -66,6 +67,54 @@ function localCompletion(input: ProviderCompletionInput): ProviderCompletion {
     model: input.model,
     usage: { input_tokens: inputTokens, output_tokens: estimateTokens(text) },
   };
+}
+
+function managedUpstreamNotConfigured(): never {
+  throw createAppError({
+    code: 'managed_upstream_not_configured',
+    statusCode: 502,
+    message:
+      'Managed AI upstream is not configured for production. Set OPENROUTER_API_KEY or configure a compatible upstream provider key.',
+  });
+}
+
+function localCompletionOrThrow(config: ProviderConfig, input: ProviderCompletionInput): ProviderCompletion {
+  if (config.isProduction) {
+    managedUpstreamNotConfigured();
+  }
+  return localCompletion(input);
+}
+
+async function compatibleCompletion(config: ProviderConfig, input: ProviderCompletionInput): Promise<ProviderCompletion | null> {
+  if ((input.model === 'managed-plan' || input.model.startsWith('claude-')) && config.ANTHROPIC_API_KEY) {
+    return anthropicCompletion(config, input);
+  }
+  if (input.model.startsWith('gpt-') && config.OPENAI_API_KEY) {
+    return openAiCompletion(config, input);
+  }
+  if (config.OPENROUTER_API_KEY) {
+    return openRouterCompletion(config, input);
+  }
+  return null;
+}
+
+function compatibleCompletionStream(config: ProviderConfig, input: ProviderCompletionInput): AsyncIterable<ProviderStreamEvent> | null {
+  if (config.OPENROUTER_API_KEY) {
+    return openRouterStream(config, input);
+  }
+  if ((input.model === 'managed-plan' || input.model.startsWith('claude-')) && config.ANTHROPIC_API_KEY) {
+    return completionAsStream(anthropicCompletion(config, input));
+  }
+  if (input.model.startsWith('gpt-') && config.OPENAI_API_KEY) {
+    return completionAsStream(openAiCompletion(config, input));
+  }
+  return null;
+}
+
+async function* completionAsStream(completionPromise: Promise<ProviderCompletion>): AsyncIterable<ProviderStreamEvent> {
+  const completion = await completionPromise;
+  yield { text: completion.text, provider: completion.provider, model: completion.model };
+  yield { provider: completion.provider, model: completion.model, usage: completion.usage };
 }
 
 async function openAiCompletion(config: ProviderConfig, input: ProviderCompletionInput): Promise<ProviderCompletion> {
@@ -200,20 +249,13 @@ async function anthropicCompletion(config: ProviderConfig, input: ProviderComple
 export function createManagedProviderAdapter(config: ProviderConfig): GatewayProviderAdapter {
   return {
     async complete(input) {
-      if ((input.model === 'managed-plan' || input.model.startsWith('claude-')) && config.ANTHROPIC_API_KEY) {
-        return anthropicCompletion(config, input);
-      }
-      if (input.model.startsWith('gpt-') && config.OPENAI_API_KEY) {
-        return openAiCompletion(config, input);
-      }
-      if (config.OPENROUTER_API_KEY) {
-        return openRouterCompletion(config, input);
-      }
-      return localCompletion(input);
+      return (await compatibleCompletion(config, input)) ?? localCompletionOrThrow(config, input);
     },
     stream(input) {
-      if (config.OPENROUTER_API_KEY) {
-        return openRouterStream(config, input);
+      const upstreamStream = compatibleCompletionStream(config, input);
+      if (upstreamStream) return upstreamStream;
+      if (config.isProduction) {
+        managedUpstreamNotConfigured();
       }
       return (async function* fallback() {
         const completion = localCompletion(input);

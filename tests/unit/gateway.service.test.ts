@@ -1,0 +1,73 @@
+import { describe, expect, it, vi } from 'vitest';
+import { createAppError, isAppError } from '../../src/core/errors.js';
+import { createGatewayService } from '../../src/modules/gateway/gateway.service.js';
+import type { GatewayProviderAdapter } from '../../src/modules/gateway/gateway.providers.js';
+import type { UserContext } from '../../src/modules/auth/auth.types.js';
+
+const user = {
+  id: 'user_1',
+  email: 'user@example.com',
+  tier: 'FREE',
+  status: 'ACTIVE',
+} as UserContext;
+
+function makeGatewayService(provider: GatewayProviderAdapter) {
+  const release = vi.fn(async () => undefined);
+  const service = createGatewayService({
+    provider,
+    creditsService: {
+      resolveAccountId: vi.fn(async () => 'account_1'),
+      quoteCredits: vi.fn(async () => 10),
+      hold: vi.fn(async () => 'hold_1'),
+      release,
+      settle: vi.fn(async () => undefined),
+    } as never,
+    featureFlagsService: {
+      getFeatures: vi.fn(async () => ({
+        allowedModels: ['managed-plan'],
+        allowedTools: [],
+        rateLimitPerMin: 60,
+      })),
+    } as never,
+    rateLimitRepository: {
+      hit: vi.fn(async () => ({ allowed: true, retryAfterSeconds: 0 })),
+    } as never,
+    eventsService: {
+      ingest: vi.fn(async () => undefined),
+    },
+  });
+  return { service, release };
+}
+
+describe('gateway service streaming', () => {
+  it('releases the credit hold when stream creation fails before headers are sent', async () => {
+    const provider: GatewayProviderAdapter = {
+      async complete() {
+        throw new Error('not used');
+      },
+      stream() {
+        throw createAppError({
+          code: 'managed_upstream_not_configured',
+          statusCode: 502,
+          message: 'Managed AI upstream is not configured for production.',
+        });
+      },
+    };
+    const { service, release } = makeGatewayService(provider);
+
+    await expect(
+      service.prepareStream(user, {
+        model: 'managed-plan',
+        stream: true,
+        messages: [{ role: 'user', content: 'hello' }],
+      }),
+    ).rejects.toSatisfy(
+      (error: unknown) =>
+        isAppError(error) &&
+        error.statusCode === 502 &&
+        error.code === 'managed_upstream_not_configured',
+    );
+
+    expect(release).toHaveBeenCalledWith('hold_1');
+  });
+});
