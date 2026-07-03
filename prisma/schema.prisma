@@ -68,6 +68,7 @@ model Account {
   creditHolds   CreditHold[]
   monthlyGrants MonthlyGrant[]
   subscription  Subscription?
+  modelPreferences AccountModelPreference[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -212,6 +213,22 @@ model ModelPrice {
   @@map("model_prices")
 }
 
+/// Per-account model enable/disable overrides for the managed chat picker.
+model AccountModelPreference {
+  id        String  @id @default(cuid())
+  accountId String
+  account   Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  modelId   String
+  enabled   Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([accountId, modelId])
+  @@index([accountId])
+  @@map("account_model_preferences")
+}
+
 /// Append-only credit movements (audit log). Balance = sum of signed amounts; never updated.
 /// Convention: HOLD/RELEASE are zero-amount memos; only GRANT/DEBIT/REFUND move the balance.
 model CreditLedger {
@@ -346,6 +363,8 @@ model Workspace {
   sessions ChatSession[]
   chunks   IndexChunk[]
   members  WorkspaceMember[]
+  rules    AgentRule[]
+  skills   AgentSkill[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -410,6 +429,50 @@ model IndexChunk {
   @@unique([workspaceId, contentHash])
   @@index([workspaceId, sourceType])
   @@map("index_chunks")
+}
+
+/// Cursor-style agent rule: markdown body always injected (alwaysApply) or referenced
+/// on demand by the desktop agent (globs/description let the client decide relevance).
+model AgentRule {
+  id          String    @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  slug        String
+  name        String
+  description String?
+  globs       String[]  @default([])
+  alwaysApply Boolean   @default(true)
+  enabled     Boolean   @default(true)
+  content     String    @db.Text
+  sortOrder   Int       @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([workspaceId, slug])
+  @@index([workspaceId])
+  @@map("agent_rules")
+}
+
+/// Cursor-style agent skill: name/description form a compact index in the system
+/// prompt; the full SKILL.md `content` is fetched on demand via the read_file tool.
+model AgentSkill {
+  id          String    @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  slug        String
+  name        String
+  description String
+  enabled     Boolean   @default(true)
+  content     String    @db.Text
+  sortOrder   Int       @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([workspaceId, slug])
+  @@index([workspaceId])
+  @@map("agent_skills")
 }
 
 model AgentPreset {

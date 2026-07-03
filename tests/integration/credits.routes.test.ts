@@ -59,7 +59,7 @@ describe('credits balance + ledger', () => {
       headers: { authorization: `Bearer ${user.token}` },
     });
     expect(balance.statusCode).toBe(200);
-    expect(balance.json()).toEqual({ available: 1000, held: 0 });
+    expect(balance.json()).toMatchObject({ available: 1000, held: 0, tier: 'FREE', monthlyCredits: 100_000 });
 
     const ledger = await app.inject({
       method: 'GET',
@@ -87,7 +87,7 @@ describe('credits balance + ledger', () => {
     await credits.settle(holdId, 45);
 
     const balance = await credits.getBalance(user.userId);
-    expect(balance).toEqual({ available: 55, held: 0 });
+    expect(balance).toMatchObject({ available: 55, held: 0, tier: 'FREE' });
     expect(balance.available + balance.held).toBe(await ledgerSum(user.accountId));
   });
 
@@ -100,7 +100,7 @@ describe('credits balance + ledger', () => {
 
     expect(results.filter(Boolean)).toHaveLength(1);
     const balance = await credits.getBalance(user.userId);
-    expect(balance).toEqual({ available: 100, held: 0 });
+    expect(balance).toMatchObject({ available: 100, held: 0, tier: 'FREE' });
     const grants = await prisma.creditLedger.findMany({
       where: { accountId: user.accountId, type: 'GRANT', refType: 'stripe_invoice', refId: 'in_race' },
     });
@@ -133,7 +133,7 @@ describe('concurrent holds never oversell', () => {
 
     const final = await credits.getBalance(user.userId);
     expect(final.available + final.held).toBe(await ledgerSum(user.accountId));
-    expect(final).toEqual({ available: 55, held: 25 });
+    expect(final).toMatchObject({ available: 55, held: 25, tier: 'FREE' });
   });
 });
 

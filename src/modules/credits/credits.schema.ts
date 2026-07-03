@@ -4,6 +4,8 @@ export const BalanceResponse = Type.Object(
   {
     available: Type.Integer({ description: 'Spendable credits' }),
     held: Type.Integer({ description: 'Credits currently reserved by open holds' }),
+    tier: Type.String({ description: 'Account subscription tier' }),
+    monthlyCredits: Type.Integer({ description: 'Monthly credit quota for the current tier (0 = unlimited)' }),
   },
   { $id: 'BalanceResponse' },
 );

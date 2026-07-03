@@ -1,0 +1,95 @@
+import { describe, expect, it } from 'vitest';
+import { isAppError } from '../../src/core/errors.js';
+import { createModelsService } from '../../src/modules/models/models.service.js';
+import type { ModelsRepository } from '../../src/modules/models/models.repository.js';
+
+const CATALOG = [
+  {
+    modelId: 'managed-plan',
+    label: 'Plan backend',
+    provider: 'strata',
+    creditsPerInput: 3,
+    creditsPerOutput: 15,
+    contextWindow: 200_000,
+    capabilities: ['chat', 'streaming'],
+    active: true,
+  },
+  {
+    modelId: 'gpt-4o',
+    label: 'GPT-4o',
+    provider: 'openai',
+    creditsPerInput: 5,
+    creditsPerOutput: 15,
+    contextWindow: 128_000,
+    capabilities: ['chat', 'streaming'],
+    active: true,
+  },
+];
+
+function makeFakeRepo(opts: { userId?: string; overrides?: Array<{ modelId: string; enabled: boolean }> } = {}) {
+  const { userId = 'user_1', overrides = [] } = opts;
+  const stored = new Map(overrides.map((o) => [o.modelId, o.enabled]));
+
+  const repo = {
+    async listActiveModels() {
+      return CATALOG as never;
+    },
+    async listPlans() {
+      return [] as never;
+    },
+    async findAccountIdByUserId(uid: string) {
+      return uid === userId ? { id: 'acc_1' } : null;
+    },
+    async findPreferences() {
+      return Array.from(stored.entries()).map(([modelId, enabled]) => ({ modelId, enabled })) as never;
+    },
+    async upsertPreference(_accountId: string, modelId: string, enabled: boolean) {
+      stored.set(modelId, enabled);
+      return { modelId, enabled } as never;
+    },
+  };
+  return { repo: repo as unknown as ModelsRepository, stored };
+}
+
+describe('models.service preferences', () => {
+  it('defaults every catalog model to enabled when no override exists', async () => {
+    const { repo } = makeFakeRepo();
+    const service = createModelsService({ repo });
+    const prefs = await service.getPreferences('user_1');
+    expect(prefs.items).toEqual([
+      { modelId: 'managed-plan', enabled: true },
+      { modelId: 'gpt-4o', enabled: true },
+    ]);
+  });
+
+  it('reflects a saved override', async () => {
+    const { repo } = makeFakeRepo({ overrides: [{ modelId: 'gpt-4o', enabled: false }] });
+    const service = createModelsService({ repo });
+    const prefs = await service.getPreferences('user_1');
+    expect(prefs.items).toContainEqual({ modelId: 'gpt-4o', enabled: false });
+  });
+
+  it('throws 404 for an unknown account', async () => {
+    const { repo } = makeFakeRepo();
+    const service = createModelsService({ repo });
+    await expect(service.getPreferences('nope')).rejects.toSatisfy(
+      (e: unknown) => isAppError(e) && e.statusCode === 404 && e.code === 'account_not_found',
+    );
+  });
+
+  it('sets a preference and persists it', async () => {
+    const { repo, stored } = makeFakeRepo();
+    const service = createModelsService({ repo });
+    const result = await service.setPreference('user_1', 'gpt-4o', false);
+    expect(result).toEqual({ modelId: 'gpt-4o', enabled: false });
+    expect(stored.get('gpt-4o')).toBe(false);
+  });
+
+  it('rejects a model that is not in the active catalog', async () => {
+    const { repo } = makeFakeRepo();
+    const service = createModelsService({ repo });
+    await expect(service.setPreference('user_1', 'unknown-model', false)).rejects.toSatisfy(
+      (e: unknown) => isAppError(e) && e.statusCode === 404 && e.code === 'unknown_model',
+    );
+  });
+});

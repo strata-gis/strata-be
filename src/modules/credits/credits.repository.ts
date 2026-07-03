@@ -23,7 +23,11 @@ export interface LedgerEntryInput {
 export function createCreditsRepository(prisma: Database) {
   return {
     findAccountIdByUserId(userId: string) {
-      return prisma.account.findUnique({ where: { userId }, select: { id: true } });
+      return prisma.account.findUnique({ where: { userId }, select: { id: true, tier: true } });
+    },
+
+    findPlanByTier(tier: Tier) {
+      return prisma.plan.findUnique({ where: { tier } });
     },
 
     findBalance(accountId: string, client: PrismaLike = prisma) {
