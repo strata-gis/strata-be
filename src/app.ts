@@ -59,6 +59,9 @@ import { createAgentsService } from './modules/agents/agents.service.js';
 import { createWebSearchProvider } from './modules/search/search.provider.js';
 import { createSearchRoutes } from './modules/search/search.routes.js';
 import { createSearchService } from './modules/search/search.service.js';
+import { createWebFetchProvider } from './modules/fetch/fetch.provider.js';
+import { createFetchRoutes } from './modules/fetch/fetch.routes.js';
+import { createFetchService } from './modules/fetch/fetch.service.js';
 import { createEnterpriseRepository } from './modules/enterprise/enterprise.repository.js';
 import { createEnterpriseRoutes } from './modules/enterprise/enterprise.routes.js';
 import { createEnterpriseService } from './modules/enterprise/enterprise.service.js';
@@ -166,6 +169,12 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
     provider: createWebSearchProvider(config),
     featureFlagsService,
   });
+  const fetchService = createFetchService({
+    provider: createWebFetchProvider(config),
+    featureFlagsService,
+    creditsService,
+    eventsService,
+  });
   const enterpriseService = createEnterpriseService({ repo: createEnterpriseRepository(prisma) });
   const publicApiService = createPublicApiService({ repo: createPublicApiRepository(prisma), taskQueue });
 
@@ -204,6 +213,7 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(createIndexRoutes({ indexService }), { prefix: '/v1' });
   await app.register(createAgentsRoutes({ agentsService }), { prefix: '/v1' });
   await app.register(createSearchRoutes({ searchService }), { prefix: '/v1' });
+  await app.register(createFetchRoutes({ fetchService }), { prefix: '/v1' });
   await app.register(createEnterpriseRoutes({ enterpriseService }), { prefix: '/v1' });
   await app.register(createPublicApiRoutes({ publicApiService }), { prefix: '/v1' });
   await app.register(

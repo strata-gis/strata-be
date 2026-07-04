@@ -58,6 +58,9 @@ const EnvSchema = Type.Object({
   EMBEDDINGS_DIMENSION: Type.Integer({ default: 384, minimum: 1, maximum: 4096 }),
   WEB_SEARCH_PROVIDER: Type.Union([Type.Literal('local-test'), Type.Literal('brave')], { default: 'local-test' }),
   BRAVE_SEARCH_API_KEY: Type.Optional(Type.String()),
+  // Jina Reader works keyless at a lower rate limit, so the key stays optional even with provider=jina.
+  WEB_FETCH_PROVIDER: Type.Union([Type.Literal('local-test'), Type.Literal('jina')], { default: 'local-test' }),
+  JINA_API_KEY: Type.Optional(Type.String()),
 });
 
 export type AppConfig = Static<typeof EnvSchema> & {
@@ -101,6 +104,8 @@ export function createConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     EMBEDDINGS_DIMENSION: env.EMBEDDINGS_DIMENSION,
     WEB_SEARCH_PROVIDER: env.WEB_SEARCH_PROVIDER,
     BRAVE_SEARCH_API_KEY: env.BRAVE_SEARCH_API_KEY,
+    WEB_FETCH_PROVIDER: env.WEB_FETCH_PROVIDER,
+    JINA_API_KEY: env.JINA_API_KEY,
   };
 
   const withDefaults = Value.Default(EnvSchema, raw);

@@ -56,3 +56,6 @@ export const conflict = (message = 'Conflict', code = 'conflict'): AppError =>
 
 export const tooManyRequests = (message = 'Too many requests', code = 'rate_limited'): AppError =>
   createAppError({ code, statusCode: 429, message });
+
+export const badGateway = (message = 'Upstream request failed', code = 'bad_gateway'): AppError =>
+  createAppError({ code, statusCode: 502, message });
