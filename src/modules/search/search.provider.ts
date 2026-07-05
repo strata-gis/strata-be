@@ -53,10 +53,34 @@ async function braveSearch(config: AppConfig, input: WebSearchInput): Promise<{ 
   };
 }
 
+async function serperSearch(config: AppConfig, input: WebSearchInput): Promise<{ items: WebSearchItem[] }> {
+  const response = await fetch('https://google.serper.dev/search', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-api-key': config.SERPER_API_KEY ?? '' },
+    body: JSON.stringify({ q: input.query, num: Math.min(Math.max(input.limit ?? 5, 1), 10) }),
+  });
+  if (!response.ok) {
+    const body = await response.text().catch(() => '');
+    throw new Error(`serper search failed with ${response.status}: ${body.slice(0, 500)}`);
+  }
+  const data = (await response.json()) as {
+    organic?: Array<{ title?: string; link?: string; snippet?: string; date?: string }>;
+  };
+  return {
+    items: (data.organic ?? []).map((item) => ({
+      title: item.title ?? '',
+      url: item.link ?? '',
+      snippet: item.snippet ?? '',
+      publishedAt: item.date,
+    })),
+  };
+}
+
 export function createWebSearchProvider(config: AppConfig): WebSearchProvider {
   return {
     search(input) {
       if (config.WEB_SEARCH_PROVIDER === 'brave') return braveSearch(config, input);
+      if (config.WEB_SEARCH_PROVIDER === 'serper') return serperSearch(config, input);
       return Promise.resolve(localSearch(input));
     },
   };
