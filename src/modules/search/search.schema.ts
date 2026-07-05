@@ -15,6 +15,7 @@ export const WebSearchItem = Type.Object({
 export const WebSearchResponse = Type.Object({
   tool: Type.Literal('web_search'),
   items: Type.Array(WebSearchItem),
+  creditsCharged: Type.Integer(),
 });
 
 export const CatalogSearchBody = Type.Object({
@@ -38,4 +39,5 @@ export const CatalogSearchItem = Type.Object({
 export const CatalogSearchResponse = Type.Object({
   tool: Type.Literal('catalog_search'),
   items: Type.Array(CatalogSearchItem),
+  creditsCharged: Type.Integer(),
 });

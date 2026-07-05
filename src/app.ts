@@ -168,6 +168,8 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
   const searchService = createSearchService({
     provider: createWebSearchProvider(config),
     featureFlagsService,
+    creditsService,
+    eventsService,
   });
   const fetchService = createFetchService({
     provider: createWebFetchProvider(config),

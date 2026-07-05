@@ -294,10 +294,28 @@ describe('B5-B7 agents, enterprise, public API', () => {
     });
     expect(result.statusCode).toBe(200);
     expect(result.json().tool).toBe('web_search');
+    expect(result.json().creditsCharged).toBe(1);
     expect(result.json().items[0]).toMatchObject({
       title: 'Local web result for QGIS zoning constraints',
       url: 'https://example.invalid/search-result',
     });
+  });
+
+  it('rejects web search with 402 when the account has no credits', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/register',
+      payload: { email: 'managed-broke@example.com', password: 'supersecret123' },
+    });
+    expect(res.statusCode).toBe(201);
+    const result = await app.inject({
+      method: 'POST',
+      url: '/v1/tools/web-search',
+      headers: { authorization: `Bearer ${res.json().accessToken}` },
+      payload: { query: 'QGIS zoning constraints', limit: 2 },
+    });
+    expect(result.statusCode).toBe(402);
+    expect(result.json().error).toBe('insufficient_credits');
   });
 
   it('classifies catalog search sources and filters unknown hosts by default', async () => {
