@@ -3,8 +3,6 @@ import { isAppError } from '../../src/core/errors.js';
 import { createManagedProviderAdapter } from '../../src/modules/gateway/gateway.providers.js';
 
 const baseConfig = {
-  OPENAI_API_KEY: undefined,
-  ANTHROPIC_API_KEY: undefined,
   OPENROUTER_API_KEY: undefined,
   MANAGED_PLAN_UPSTREAM_MODEL: undefined,
   isProduction: false,
@@ -52,7 +50,7 @@ describe('managed gateway provider adapter', () => {
     expect(() => adapter.stream?.(input())).toThrow(/Managed AI upstream is not configured/);
   });
 
-  it('streams a real compatible completion when OpenRouter is absent but OpenAI is configured', async () => {
+  it('routes every completion through OpenRouter, resolving the managed-plan alias', async () => {
     const fetchMock = vi.fn(async () =>
       new Response(
         JSON.stringify({
@@ -66,26 +64,52 @@ describe('managed gateway provider adapter', () => {
 
     const adapter = createManagedProviderAdapter({
       ...baseConfig,
-      isProduction: true,
-      OPENAI_API_KEY: 'sk-test',
+      OPENROUTER_API_KEY: 'sk-or-test',
+      MANAGED_PLAN_UPSTREAM_MODEL: 'anthropic/claude-sonnet-4.6',
     });
 
-    const events = await collect(adapter.stream!(input('gpt-4o-mini')));
+    const completion = await adapter.complete(input());
 
-    expect(events).toEqual([
-      { text: 'real answer', provider: 'openai', model: 'gpt-4o-mini' },
-      { provider: 'openai', model: 'gpt-4o-mini', usage: { input_tokens: 3, output_tokens: 4 } },
-    ]);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(completion).toMatchObject({
+      provider: 'openrouter',
+      model: 'anthropic/claude-sonnet-4.6',
+      text: 'real answer',
+      usage: { input_tokens: 3, output_tokens: 4 },
+    });
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('https://openrouter.ai/api/v1/chat/completions');
     expect(JSON.parse(init.body as string)).toMatchObject({
-      model: 'gpt-4o-mini',
+      model: 'anthropic/claude-sonnet-4.6',
       messages: [{ role: 'user', content: 'hello' }],
     });
   });
 
-  it('rejects tool requests unless an Anthropic upstream is configured', async () => {
-    const adapter = createManagedProviderAdapter({ ...baseConfig, OPENAI_API_KEY: 'sk-test' });
+  it('streams a real completion for a directly named OpenRouter model', async () => {
+    const fetchMock = vi.fn(async () =>
+      new Response(
+        [
+          'data: ' + JSON.stringify({ choices: [{ delta: { content: 'real answer' } }] }),
+          'data: ' + JSON.stringify({ usage: { prompt_tokens: 3, completion_tokens: 4 } }),
+          'data: [DONE]',
+          '',
+        ].join('\n\n'),
+        { status: 200, headers: { 'content-type': 'text/event-stream' } },
+      ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const adapter = createManagedProviderAdapter({ ...baseConfig, OPENROUTER_API_KEY: 'sk-or-test' });
+
+    const events = await collect(adapter.stream!(input('openai/gpt-4o-mini')));
+
+    expect(events).toEqual([
+      { text: 'real answer', provider: 'openrouter', model: 'openai/gpt-4o-mini' },
+      { provider: 'openrouter', model: 'openai/gpt-4o-mini', usage: { input_tokens: 3, output_tokens: 4 } },
+    ]);
+  });
+
+  it('rejects tool requests unless an OpenRouter upstream is configured', async () => {
+    const adapter = createManagedProviderAdapter(baseConfig);
 
     await expect(
       adapter.complete({
@@ -100,21 +124,26 @@ describe('managed gateway provider adapter', () => {
     );
   });
 
-  it('forwards Anthropic-style system, block messages, and tools to Anthropic', async () => {
+  it('converts Anthropic-style tool definitions to OpenAI function calls and rebuilds tool_use blocks', async () => {
     const fetchMock = vi.fn(async () =>
       new Response(
         JSON.stringify({
-          type: 'message',
-          content: [{ type: 'tool_use', id: 'call_1', name: 'read_file', input: { path: 'a.txt' } }],
-          stop_reason: 'tool_use',
-          usage: { input_tokens: 7, output_tokens: 3 },
+          choices: [
+            {
+              message: {
+                content: null,
+                tool_calls: [{ id: 'call_1', function: { name: 'read_file', arguments: '{"path":"a.txt"}' } }],
+              },
+            },
+          ],
+          usage: { prompt_tokens: 7, completion_tokens: 3 },
         }),
         { status: 200, headers: { 'content-type': 'application/json' } },
       ),
     );
     vi.stubGlobal('fetch', fetchMock);
 
-    const adapter = createManagedProviderAdapter({ ...baseConfig, ANTHROPIC_API_KEY: 'sk-ant-test' });
+    const adapter = createManagedProviderAdapter({ ...baseConfig, OPENROUTER_API_KEY: 'sk-or-test' });
     const completion = await adapter.complete({
       model: 'managed-plan',
       system: 'system prompt',
@@ -122,20 +151,16 @@ describe('managed gateway provider adapter', () => {
       tools: [{ name: 'read_file', input_schema: { type: 'object', properties: {} } }],
     });
 
-    expect(completion).toMatchObject({
-      provider: 'anthropic',
-      model: 'claude-3-5-sonnet-latest',
-      text: '',
-      usage: { input_tokens: 7, output_tokens: 3 },
+    expect(completion).toMatchObject({ provider: 'openrouter', text: '', usage: { input_tokens: 7, output_tokens: 3 } });
+    expect(completion.raw).toMatchObject({
+      stop_reason: 'tool_use',
+      content: [{ type: 'tool_use', id: 'call_1', name: 'read_file', input: { path: 'a.txt' } }],
     });
-    expect(completion.raw).toMatchObject({ stop_reason: 'tool_use' });
-    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe('https://api.anthropic.com/v1/messages');
-    expect(JSON.parse(init.body as string)).toMatchObject({
-      model: 'claude-3-5-sonnet-latest',
-      system: 'system prompt',
-      messages: [{ role: 'user', content: [{ type: 'text', text: 'read file' }] }],
-      tools: [{ name: 'read_file', input_schema: { type: 'object', properties: {} } }],
-    });
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const body = JSON.parse(init.body as string);
+    expect(body.messages[0]).toEqual({ role: 'system', content: 'system prompt' });
+    expect(body.tools).toEqual([
+      { type: 'function', function: { name: 'read_file', description: undefined, parameters: { type: 'object', properties: {} } } },
+    ]);
   });
 });

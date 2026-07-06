@@ -119,7 +119,7 @@ export function createCreditsRepository(prisma: Database) {
     },
 
     findModelPrice(modelId: string) {
-      return prisma.modelPrice.findUnique({ where: { modelId } });
+      return prisma.modelPrice.findFirst({ where: { modelId, active: true } });
     },
 
     // ── credits-grant job ──

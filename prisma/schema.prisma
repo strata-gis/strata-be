@@ -63,11 +63,11 @@ model Account {
   displayName String?
   tier        Tier    @default(FREE)
 
-  creditLedger  CreditLedger[]
-  creditBalance CreditBalance?
-  creditHolds   CreditHold[]
-  monthlyGrants MonthlyGrant[]
-  subscription  Subscription?
+  creditLedger     CreditLedger[]
+  creditBalance    CreditBalance?
+  creditHolds      CreditHold[]
+  monthlyGrants    MonthlyGrant[]
+  subscription     Subscription?
   modelPreferences AccountModelPreference[]
 
   createdAt DateTime @default(now())
@@ -116,11 +116,11 @@ model ApiToken {
 
 /// Forward-compatible stub for social login (Google/Apple) — wired in B0.2.
 model OAuthIdentity {
-  id        String        @id @default(cuid())
-  userId    String
-  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  provider  OAuthProvider
-  subject   String
+  id       String        @id @default(cuid())
+  userId   String
+  user     User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  provider OAuthProvider
+  subject  String
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -195,7 +195,10 @@ model Plan {
   @@map("plans")
 }
 
-/// Token→credit pricing per managed model (seeded). Weighted input/output, credits per 1000 tokens.
+/// Token→credit pricing per managed model. Weighted input/output, credits per 1000 tokens.
+/// Upstream USD fields + syncedAt are populated by the pricing-sync background job
+/// (src/modules/pricing/); creditsPerInput/Output stay the runtime-authoritative values that
+/// `quoteCredits` reads until the next sync run overwrites them.
 model ModelPrice {
   id               String   @id @default(cuid())
   modelId          String   @unique
@@ -206,11 +209,61 @@ model ModelPrice {
   contextWindow    Int      @default(0)
   capabilities     String[] @default([])
   active           Boolean  @default(true)
+  category         String? // fast | balanced | premium — curated grouping for the model picker
+  tierMin          Tier? // minimum tier that can select this model (mirrors Plan.allowedModels)
+
+  upstreamUsdPer1mInput  Float? // last OpenRouter pricing.prompt, converted to USD/1M tokens
+  upstreamUsdPer1mOutput Float? // last OpenRouter pricing.completion, converted to USD/1M tokens
+  syncedAt               DateTime? // last time pricing-sync successfully matched this model
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@map("model_prices")
+}
+
+/// Economic constants for the pricing converter (markup, credit reference value, margin target).
+/// Key/value so the sync job and any future admin tool can tune the formula without a migration.
+model PricingConfig {
+  id          String  @id @default(cuid())
+  key         String  @unique
+  value       String
+  description String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("pricing_config")
+}
+
+/// Audit trail for each pricing-sync run — one row per background job execution.
+model PricingSyncRun {
+  id            String    @id @default(cuid())
+  startedAt     DateTime  @default(now())
+  finishedAt    DateTime?
+  modelsUpdated Int       @default(0)
+  modelsSkipped Int       @default(0)
+  errors        Json?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([startedAt])
+  @@map("pricing_sync_runs")
+}
+
+/// Flat per-call credit price for non-token tools (web_search, web_fetch, catalog_search).
+/// Replaces the hardcoded constants previously in each tool's service module.
+model ToolPrice {
+  id       String  @id @default(cuid())
+  toolName String  @unique
+  credits  Int
+  active   Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("tool_prices")
 }
 
 /// Per-account model enable/disable overrides for the managed chat picker.
@@ -250,12 +303,12 @@ model CreditLedger {
 
 /// Materialized fast-read balance, one row per account. Updated inside every ledger transaction.
 model CreditBalance {
-  id        String   @id @default(cuid())
-  accountId String   @unique
-  account   Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  available Int      @default(0)
-  held      Int      @default(0)
-  version   Int      @default(0)
+  id        String  @id @default(cuid())
+  accountId String  @unique
+  account   Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  available Int     @default(0)
+  held      Int     @default(0)
+  version   Int     @default(0)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -353,9 +406,9 @@ model Event {
 }
 
 model Workspace {
-  id          String  @id @default(cuid())
+  id          String @id @default(cuid())
   ownerId     String
-  owner       User    @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  owner       User   @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   fingerprint String
   name        String
   settings    Json?
@@ -390,14 +443,14 @@ model WorkspaceMember {
 }
 
 model ChatSession {
-  id          String    @id @default(cuid())
-  workspaceId String
-  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  externalId  String
-  title       String?
-  agent       String?
-  messageCount Int      @default(0)
-  contentOptIn Boolean  @default(false)
+  id           String    @id @default(cuid())
+  workspaceId  String
+  workspace    Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  externalId   String
+  title        String?
+  agent        String?
+  messageCount Int       @default(0)
+  contentOptIn Boolean   @default(false)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -408,22 +461,22 @@ model ChatSession {
 }
 
 model IndexChunk {
-  id          String    @id @default(cuid())
-  workspaceId String
-  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  sourceType  String
-  path        String?
-  layerId     String?
-  chunkIndex  Int
-  text        String?
-  contentHash String
-  providerId  String
-  modelId     String
-  embeddingDimension Int @default(384)
-  embedding   Float[]
+  id                 String                      @id @default(cuid())
+  workspaceId        String
+  workspace          Workspace                   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  sourceType         String
+  path               String?
+  layerId            String?
+  chunkIndex         Int
+  text               String?
+  contentHash        String
+  providerId         String
+  modelId            String
+  embeddingDimension Int                         @default(384)
+  embedding          Float[]
   /// pgvector column for cosine search — written via raw SQL in index.repository
   embeddingVector    Unsupported("vector(384)")?
-  metadata    Json?
+  metadata           Json?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -492,14 +545,14 @@ model AgentPreset {
 }
 
 model AgentRun {
-  id             String   @id @default(cuid())
+  id             String    @id @default(cuid())
   userId         String
-  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   workspaceId    String?
   mode           String
   status         String
   model          String?
-  requestedTools String[] @default([])
+  requestedTools String[]  @default([])
   approvedAt     DateTime?
   metadata       Json?
 
@@ -528,9 +581,9 @@ model AuditEvent {
 }
 
 model Organization {
-  id      String @id @default(cuid())
-  name    String
-  policy  Json?
+  id     String @id @default(cuid())
+  name   String
+  policy Json?
 
   memberships Membership[]
 
@@ -574,13 +627,13 @@ model PublicApiKey {
 }
 
 model GisWorkerRun {
-  id       String @id @default(cuid())
-  userId   String
-  user     User   @relation(fields: [userId], references: [id], onDelete: Cascade)
-  kind     String
-  status   String @default("queued")
-  payload  Json?
-  result   Json?
+  id      String @id @default(cuid())
+  userId  String
+  user    User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind    String
+  status  String @default("queued")
+  payload Json?
+  result  Json?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

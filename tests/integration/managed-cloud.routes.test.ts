@@ -294,7 +294,7 @@ describe('B5-B7 agents, enterprise, public API', () => {
     });
     expect(result.statusCode).toBe(200);
     expect(result.json().tool).toBe('web_search');
-    expect(result.json().creditsCharged).toBe(1);
+    expect(result.json().creditsCharged).toBe(2);
     expect(result.json().items[0]).toMatchObject({
       title: 'Local web result for QGIS zoning constraints',
       url: 'https://example.invalid/search-result',

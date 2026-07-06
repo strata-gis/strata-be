@@ -56,4 +56,22 @@ describe('credits-grant job', () => {
     const afterSecond = await prisma.creditBalance.findUnique({ where: { accountId } });
     expect(afterSecond?.available).toBe(expected);
   });
+
+  it('does not grant PRO accounts — their monthly credits come only from the Stripe invoice.paid webhook', async () => {
+    const user = await prisma.user.create({
+      data: { email: 'grant-pro@example.com', account: { create: { tier: 'PRO' } } },
+      include: { account: true },
+    });
+    const accountId = user.account!.id;
+
+    await taskQueue.enqueue({ kind: 'credits-grant', payload: {} });
+    await taskQueue.drain(app);
+
+    const balance = await prisma.creditBalance.findUnique({ where: { accountId } });
+    expect(balance).toBeNull();
+    const grantRow = await prisma.monthlyGrant.findUnique({
+      where: { accountId_period: { accountId, period: currentPeriod() } },
+    });
+    expect(grantRow).toBeNull();
+  });
 });

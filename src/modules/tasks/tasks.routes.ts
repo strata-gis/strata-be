@@ -6,6 +6,7 @@ import type { AppConfig } from '../../core/config.js';
 import type { BillingEventProcessor } from '../billing/billing.webhook.js';
 import type { BillingWebhookTask, GisRunTask, IndexEmbeddingTask } from '../../core/tasks.js';
 import type { CreditsGrantRunner } from '../credits/credits-grant.js';
+import type { PricingSyncService } from '../pricing/pricing-sync.service.js';
 
 const TaskOkResponse = Type.Object({ ok: Type.Boolean() });
 const BillingWebhookTaskBody = Type.Object({
@@ -33,6 +34,7 @@ export function createTaskRoutes(deps: {
   runCreditsGrant: CreditsGrantRunner;
   processIndexEmbedding: (task: IndexEmbeddingTask) => Promise<void>;
   processGisRun: (task: GisRunTask) => Promise<void>;
+  runPricingSync: PricingSyncService['run'];
 }): FastifyPluginAsync {
   return async (fastify) => {
     const app = fastify.withTypeProvider<TypeBoxTypeProvider>();
@@ -88,6 +90,24 @@ export function createTaskRoutes(deps: {
       },
       async (request) => {
         await deps.processIndexEmbedding(request.body as unknown as IndexEmbeddingTask);
+        return { ok: true };
+      },
+    );
+
+    app.post(
+      '/pricing-sync',
+      {
+        preHandler: taskAuth,
+        config: { rateLimit: false },
+        schema: {
+          tags: ['internal'],
+          summary: 'Run the background OpenRouter pricing-sync Cloud Task',
+          body: EmptyTaskBody,
+          response: { 200: TaskOkResponse },
+        },
+      },
+      async () => {
+        await deps.runPricingSync();
         return { ok: true };
       },
     );

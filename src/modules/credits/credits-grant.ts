@@ -1,8 +1,14 @@
 import type { CreditsRepository } from './credits.repository.js';
 import type { CreditsService } from './credits.service.js';
 
-/** Tiers that receive an automatic monthly credit grant. ENTERPRISE is custom-billed; ULTRA via Stripe. */
-export const GRANT_TIERS = ['FREE', 'PRO'] as const;
+/**
+ * Tiers that receive their monthly credit grant from this job rather than from Stripe.
+ * PRO and ULTRA are paying tiers billed through Stripe subscriptions — their grant comes from the
+ * `invoice.paid` webhook (billing.webhook.ts) exactly once per invoice. Including them here too
+ * would double-grant every paying account once per period; only FREE (which has no invoice) uses
+ * this job.
+ */
+export const GRANT_TIERS = ['FREE'] as const;
 
 /** UTC year-month, e.g. "2026-06" — the idempotency key for a period's grant. */
 export function currentPeriod(now: Date = new Date()): string {
@@ -10,9 +16,10 @@ export function currentPeriod(now: Date = new Date()): string {
 }
 
 /**
- * Builds the credits-grant processor. For each FREE/PRO account it credits the tier's monthly grant
- * exactly once per period: the ledger grant is idempotent on (refType='monthly_grant', refId=period),
- * and a MonthlyGrant row is recorded for audit. Re-running the job (daily schedule) is harmless.
+ * Builds the credits-grant processor. For each account in `GRANT_TIERS` it credits the tier's
+ * monthly grant exactly once per period: the ledger grant is idempotent on
+ * (refType='monthly_grant', refId=period), and a MonthlyGrant row is recorded for audit. Re-running
+ * the job (daily schedule) is harmless.
  */
 export function createCreditsGrantRunner(deps: { repo: CreditsRepository; creditsService: CreditsService }) {
   const { repo, creditsService } = deps;

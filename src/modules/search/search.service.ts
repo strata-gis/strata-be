@@ -4,19 +4,27 @@ import type { UserContext } from '../auth/auth.types.js';
 import type { CreditsService } from '../credits/credits.service.js';
 import type { EventsService } from '../events/events.service.js';
 import type { FeatureFlagsService } from '../feature-flags/feature-flags.service.js';
+import type { PricingRepository } from '../pricing/pricing.repository.js';
 import type { WebSearchProvider } from './search.provider.js';
 
-// Provisional flat per-call prices; final tool pricing is tracked in issue #18.
-const WEB_SEARCH_CREDITS = 1;
-const CATALOG_SEARCH_CREDITS = 1;
+// Fallbacks if the seeded ToolPrice row is missing; the seed keeps these in sync with
+// docs/pricing/strata-pricing-catalog.csv.
+const DEFAULT_WEB_SEARCH_CREDITS = 2;
+const DEFAULT_CATALOG_SEARCH_CREDITS = 1;
 
 export function createSearchService(deps: {
   provider: WebSearchProvider;
   featureFlagsService: FeatureFlagsService;
   creditsService: CreditsService;
   eventsService: EventsService;
+  pricingRepo: Pick<PricingRepository, 'findToolPrice'>;
 }) {
-  const { provider, featureFlagsService, creditsService, eventsService } = deps;
+  const { provider, featureFlagsService, creditsService, eventsService, pricingRepo } = deps;
+
+  async function toolCredits(toolName: string, fallback: number): Promise<number> {
+    const price = await pricingRepo.findToolPrice(toolName);
+    return price?.credits ?? fallback;
+  }
 
   const trustedHosts = [
     'data.europa.eu',
@@ -91,7 +99,8 @@ export function createSearchService(deps: {
       if (!features.allowedTools.includes('web_search')) {
         throw forbidden(`Tool web_search is not available for tier ${user.tier}`, 'tool_not_allowed');
       }
-      const result = await meteredSearch(user, 'web_search', WEB_SEARCH_CREDITS, { query: input.query, limit: input.limit });
+      const credits = await toolCredits('web_search', DEFAULT_WEB_SEARCH_CREDITS);
+      const result = await meteredSearch(user, 'web_search', credits, { query: input.query, limit: input.limit });
       return {
         tool: 'web_search' as const,
         items: result.items.map((item) => ({
@@ -100,7 +109,7 @@ export function createSearchService(deps: {
           snippet: item.snippet,
           publishedAt: item.publishedAt,
         })),
-        creditsCharged: WEB_SEARCH_CREDITS,
+        creditsCharged: credits,
       };
     },
 
@@ -110,7 +119,8 @@ export function createSearchService(deps: {
         throw forbidden(`Tool catalog_search is not available for tier ${user.tier}`, 'tool_not_allowed');
       }
       const trustedOnly = input.trustedOnly ?? true;
-      const result = await meteredSearch(user, 'catalog_search', CATALOG_SEARCH_CREDITS, {
+      const credits = await toolCredits('catalog_search', DEFAULT_CATALOG_SEARCH_CREDITS);
+      const result = await meteredSearch(user, 'catalog_search', credits, {
         query: `${input.query} GIS data catalog layer download`,
         limit: input.limit,
       });
@@ -129,7 +139,7 @@ export function createSearchService(deps: {
           };
         })
         .filter((item) => !trustedOnly || item.trustLevel !== 'unknown');
-      return { tool: 'catalog_search' as const, items, creditsCharged: CATALOG_SEARCH_CREDITS };
+      return { tool: 'catalog_search' as const, items, creditsCharged: credits };
     },
   };
 }
