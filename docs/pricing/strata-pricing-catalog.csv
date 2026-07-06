@@ -1,0 +1,30 @@
+record_type,key,label,tier_or_model,price_usd_cents,monthly_credits,rate_limit_per_min,upstream_provider,upstream_model_id,upstream_usd_per_1m_input,upstream_usd_per_1m_output,credits_per_1k_input,credits_per_1k_output,markup_input_pct,markup_output_pct,flat_credits_per_call,allowed_models,notes
+meta,currency,Currency,,,,,,,,,,,,,,,USD — Stripe and catalog reference currency
+meta,target_gross_margin_pct,Target gross margin on AI COGS,,,,,,,,,,,,,,,58% — target before infra and support overhead
+meta,markup_multiplier,Markup multiplier,,,,,,,,,,,,,,,2.38 — equals 1 / (1 - 0.58); applied to upstream token cost
+meta,credit_reference_usd,Credit reference USD value,,,,,,,,,,,,,,,0.000004 — internal anchor: 250000 credits ≈ 1 USD upstream budget
+meta,typical_turn_input_tokens,Typical agent turn input tokens,,,,,,,,,,,,,,,8000 — GIS agent average session (scenarios)
+meta,typical_turn_output_tokens,Typical agent turn output tokens,,,,,,,,,,,,,,,1500 — GIS agent average session (scenarios)
+meta,avg_utilization_pct,Average credit utilization,,,,,,,,,,,,,,,20% — documented assumption for sustainable economics; not enforced in code
+meta,pricing_review_date,Pricing review date,,,,,,,,,,,,,,,2026-07-06 — next quarterly upstream price review due 2026-10
+plan,free,Free,FREE,0,75000,20,,,,,,,,,,"managed-plan,gpt-4o-mini",Acquisition tier; read-only tools; ~150 typical turns on gpt-4o-mini
+plan,pro,Pro,PRO,3900,1200000,120,,,,,,,,,,"managed-plan,gpt-4o-mini,gpt-4o,claude-3-5-sonnet,openrouter/auto,deepseek/deepseek-v4-flash",Premium GIS professionals; 39 USD/mo; all mutating tools
+plan,ultra,Ultra,ULTRA,9900,5000000,240,,,,,,,,,,"managed-plan,gpt-4o-mini,gpt-4o,claude-3-5-sonnet,openrouter/auto,anthropic/claude-sonnet-4.6,deepseek/deepseek-v4-flash,strata-embedding-384",Power users; all models including embeddings
+plan,enterprise,Enterprise,ENTERPRISE,0,0,600,,,,,,,,,,"managed-plan,gpt-4o-mini,gpt-4o,claude-3-5-sonnet,openrouter/auto,anthropic/claude-sonnet-4.6,deepseek/deepseek-v4-flash,strata-embedding-384",Sales-led; monthlyCredits=0 shows unlimited in UI; custom pooled credits via Organization.policy
+model,managed-plan,Strata Managed,managed-plan,,,,anthropic,claude-3-5-sonnet-latest,3.00,15.00,4,18,58.0,58.0,,,Default managed gateway model; upstream via MANAGED_PLAN_UPSTREAM_MODEL env
+model,gpt-4o-mini,GPT-4o mini,gpt-4o-mini,,,,openai,gpt-4o-mini,0.15,0.60,1,2,58.0,58.0,,,Budget chat model; primary driver of Free/Pro margin
+model,gpt-4o,GPT-4o,gpt-4o,,,,openai,gpt-4o,2.50,10.00,5,18,58.0,58.0,,,Mid-tier OpenAI; PRO and above
+model,claude-3-5-sonnet,Claude 3.5 Sonnet,claude-3-5-sonnet,,,,anthropic,claude-3-5-sonnet-latest,3.00,15.00,4,18,58.0,58.0,,,Direct Anthropic route; supports tool calling
+model,openrouter-auto,OpenRouter Auto,openrouter/auto,,,,openrouter,openrouter/auto,1.50,6.00,2,9,58.0,58.0,,,Blended upstream cost estimate; actual varies by routed model
+model,claude-sonnet-4.6-or,Claude Sonnet via OpenRouter,anthropic/claude-sonnet-4.6,,,,openrouter,anthropic/claude-sonnet-4.6,3.00,15.00,4,20,58.0,62.5,,,OpenRouter passthrough; output credits rounded up for OR fee buffer
+model,deepseek-v4-flash,DeepSeek V4 Flash,deepseek/deepseek-v4-flash,,,,openrouter,deepseek/deepseek-v4-flash,0.14,0.28,1,2,58.0,58.0,,,Low-cost fast model via OpenRouter
+model,strata-embedding-384,Strata Embeddings 384,strata-embedding-384,,,,strata,text-embedding-3-small,0.02,0.00,1,0,95.0,0.0,,,Cloud RAG index; output tokens always 0; min 1 credit per request
+tool,web-search,Web search,web_search,,,,,,,,,,2,,,Flat per call; upstream ~0.005 USD; was 1 credit in seed (issue #18)
+tool,catalog-search,Catalog search,catalog_search,,,,,,,,,,1,,,Flat per call; upstream ~0.002 USD
+tool,web-fetch,Web fetch,web_fetch,,,,,,,,,,3,,,Flat per call; upstream ~0.008 USD; was 2 credits in seed (issue #18)
+scenario,pro-light,Pro light usage (10%),PRO,3900,120000,,,,,,,,,,,,"credits_consumed=120000 (10% of grant); mix=90% gpt-4o-mini 10% managed-plan; turn=8k in 1.5k out; est_cogs_usd=3; gross_margin_pct=92"
+scenario,pro-typical,Pro typical usage (20%),PRO,3900,240000,,,,,,,,,,,,"credits_consumed=240000 (20% of grant); mix=70% gpt-4o-mini 30% managed-plan; turn=8k in 1.5k out; est_cogs_usd=12; gross_margin_pct=69"
+scenario,pro-heavy,Pro heavy usage (50%),PRO,3900,600000,,,,,,,,,,,,"credits_consumed=600000 (50% of grant); mix=50% gpt-4o-mini 50% managed-plan; turn=8k in 1.5k out; est_cogs_usd=38; gross_margin_pct=2"
+scenario,pro-max,Pro max usage (100%),PRO,3900,1200000,,,,,,,,,,,,"credits_consumed=1200000 (100% of grant); mix=100% managed-plan; turn=8k in 1.5k out; est_cogs_usd=119; gross_margin_pct=-205; acceptable cap-loss for rare power users — upsell Ultra"
+scenario,ultra-typical,Ultra typical usage (20%),ULTRA,9900,1000000,,,,,,,,,,,,"credits_consumed=1000000 (20% of grant); mix=60% gpt-4o-mini 40% managed-plan; turn=8k in 1.5k out; est_cogs_usd=48; gross_margin_pct=52"
+scenario,ultra-heavy,Ultra heavy usage (50%),ULTRA,9900,2500000,,,,,,,,,,,,"credits_consumed=2500000 (50% of grant); mix=40% gpt-4o-mini 60% managed-plan; turn=8k in 1.5k out; est_cogs_usd=165; gross_margin_pct=-67; monitor and rate-limit; most users stay below 25%"
