@@ -56,8 +56,12 @@ const EnvSchema = Type.Object({
   EMBEDDINGS_PROVIDER: Type.Union([Type.Literal('local-test'), Type.Literal('openai')], { default: 'local-test' }),
   EMBEDDINGS_MODEL: Type.String({ default: 'text-embedding-3-small' }),
   EMBEDDINGS_DIMENSION: Type.Integer({ default: 384, minimum: 1, maximum: 4096 }),
-  WEB_SEARCH_PROVIDER: Type.Union([Type.Literal('local-test'), Type.Literal('brave')], { default: 'local-test' }),
+  WEB_SEARCH_PROVIDER: Type.Union([Type.Literal('local-test'), Type.Literal('brave'), Type.Literal('serper')], { default: 'local-test' }),
   BRAVE_SEARCH_API_KEY: Type.Optional(Type.String()),
+  SERPER_API_KEY: Type.Optional(Type.String()),
+  // Jina Reader works keyless at a lower rate limit, so the key stays optional even with provider=jina.
+  WEB_FETCH_PROVIDER: Type.Union([Type.Literal('local-test'), Type.Literal('jina')], { default: 'local-test' }),
+  JINA_API_KEY: Type.Optional(Type.String()),
 });
 
 export type AppConfig = Static<typeof EnvSchema> & {
@@ -101,6 +105,9 @@ export function createConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     EMBEDDINGS_DIMENSION: env.EMBEDDINGS_DIMENSION,
     WEB_SEARCH_PROVIDER: env.WEB_SEARCH_PROVIDER,
     BRAVE_SEARCH_API_KEY: env.BRAVE_SEARCH_API_KEY,
+    SERPER_API_KEY: env.SERPER_API_KEY,
+    WEB_FETCH_PROVIDER: env.WEB_FETCH_PROVIDER,
+    JINA_API_KEY: env.JINA_API_KEY,
   };
 
   const withDefaults = Value.Default(EnvSchema, raw);
@@ -122,6 +129,9 @@ export function createConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   }
   if (parsed.WEB_SEARCH_PROVIDER === 'brave' && !parsed.BRAVE_SEARCH_API_KEY) {
     throw new Error('Invalid environment configuration:\n  /BRAVE_SEARCH_API_KEY: required when WEB_SEARCH_PROVIDER=brave');
+  }
+  if (parsed.WEB_SEARCH_PROVIDER === 'serper' && !parsed.SERPER_API_KEY) {
+    throw new Error('Invalid environment configuration:\n  /SERPER_API_KEY: required when WEB_SEARCH_PROVIDER=serper');
   }
   return {
     ...parsed,

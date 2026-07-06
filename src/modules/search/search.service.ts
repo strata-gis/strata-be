@@ -1,10 +1,22 @@
-import { forbidden } from '../../core/errors.js';
+import { randomUUID } from 'node:crypto';
+import { badGateway, forbidden } from '../../core/errors.js';
 import type { UserContext } from '../auth/auth.types.js';
+import type { CreditsService } from '../credits/credits.service.js';
+import type { EventsService } from '../events/events.service.js';
 import type { FeatureFlagsService } from '../feature-flags/feature-flags.service.js';
 import type { WebSearchProvider } from './search.provider.js';
 
-export function createSearchService(deps: { provider: WebSearchProvider; featureFlagsService: FeatureFlagsService }) {
-  const { provider, featureFlagsService } = deps;
+// Provisional flat per-call prices; final tool pricing is tracked in issue #18.
+const WEB_SEARCH_CREDITS = 1;
+const CATALOG_SEARCH_CREDITS = 1;
+
+export function createSearchService(deps: {
+  provider: WebSearchProvider;
+  featureFlagsService: FeatureFlagsService;
+  creditsService: CreditsService;
+  eventsService: EventsService;
+}) {
+  const { provider, featureFlagsService, creditsService, eventsService } = deps;
 
   const trustedHosts = [
     'data.europa.eu',
@@ -50,13 +62,36 @@ export function createSearchService(deps: { provider: WebSearchProvider; feature
     return undefined;
   }
 
+  /** Charges flat credits around a provider search: hold → search → settle, release on failure. */
+  async function meteredSearch(user: UserContext, toolName: string, credits: number, query: { query: string; limit?: number }) {
+    const accountId = await creditsService.resolveAccountId(user.id);
+    const holdId = await creditsService.hold(accountId, credits, {
+      refType: 'tool_request',
+      refId: randomUUID(),
+    });
+
+    let result;
+    try {
+      result = await provider.search(query);
+    } catch (error) {
+      await creditsService.release(holdId);
+      throw badGateway(`Web search failed: ${(error as Error).message}`, 'search_failed');
+    }
+    await creditsService.settle(holdId, credits);
+
+    await eventsService.ingest(user, [
+      { type: 'tool_request', toolName, metadata: { creditsCharged: credits } },
+    ]);
+    return result;
+  }
+
   return {
     async webSearch(user: UserContext, input: { query: string; limit?: number }) {
       const features = await featureFlagsService.getFeatures(user.tier);
       if (!features.allowedTools.includes('web_search')) {
         throw forbidden(`Tool web_search is not available for tier ${user.tier}`, 'tool_not_allowed');
       }
-      const result = await provider.search({ query: input.query, limit: input.limit });
+      const result = await meteredSearch(user, 'web_search', WEB_SEARCH_CREDITS, { query: input.query, limit: input.limit });
       return {
         tool: 'web_search' as const,
         items: result.items.map((item) => ({
@@ -65,6 +100,7 @@ export function createSearchService(deps: { provider: WebSearchProvider; feature
           snippet: item.snippet,
           publishedAt: item.publishedAt,
         })),
+        creditsCharged: WEB_SEARCH_CREDITS,
       };
     },
 
@@ -74,7 +110,10 @@ export function createSearchService(deps: { provider: WebSearchProvider; feature
         throw forbidden(`Tool catalog_search is not available for tier ${user.tier}`, 'tool_not_allowed');
       }
       const trustedOnly = input.trustedOnly ?? true;
-      const result = await provider.search({ query: `${input.query} GIS data catalog layer download`, limit: input.limit });
+      const result = await meteredSearch(user, 'catalog_search', CATALOG_SEARCH_CREDITS, {
+        query: `${input.query} GIS data catalog layer download`,
+        limit: input.limit,
+      });
       const items = result.items
         .map((item) => {
           const source = classify(item.url);
@@ -90,7 +129,7 @@ export function createSearchService(deps: { provider: WebSearchProvider; feature
           };
         })
         .filter((item) => !trustedOnly || item.trustLevel !== 'unknown');
-      return { tool: 'catalog_search' as const, items };
+      return { tool: 'catalog_search' as const, items, creditsCharged: CATALOG_SEARCH_CREDITS };
     },
   };
 }

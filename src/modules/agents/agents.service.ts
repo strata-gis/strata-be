@@ -10,6 +10,7 @@ const TOOL_CATALOG_VERSION = 2;
 const FORBIDDEN_KEYS = new Set(['prompt', 'response', 'messages', 'content']);
 const READ_ONLY_TOOL_IDS = [
   'web_search',
+  'web_fetch',
   'catalog_search',
   'search_workspace',
   'read_file',
@@ -62,7 +63,7 @@ function normalizeAllowedTools(tools: string[]): string[] {
 
   for (const tool of tools) {
     if (tool === 'search') {
-      addMany(['search_workspace', 'web_search', 'catalog_search']);
+      addMany(['search_workspace', 'web_search', 'web_fetch', 'catalog_search']);
     } else if (tool === 'code') {
       addMany(MUTATING_TOOL_IDS);
     } else if (tool === 'vision') {
@@ -71,7 +72,11 @@ function normalizeAllowedTools(tools: string[]): string[] {
       add(tool);
     }
   }
-  if (normalized.includes('web_search')) add('catalog_search');
+  // Search results are only actionable if the agent can also read the pages.
+  if (normalized.includes('web_search')) {
+    add('web_fetch');
+    add('catalog_search');
+  }
   return normalized;
 }
 

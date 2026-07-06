@@ -29,6 +29,7 @@ const READ_TOOLS = [
   'index_status',
   'search_workspace',
   'web_search',
+  'web_fetch',
   'catalog_search',
 ];
 const MUTATING_TOOLS = [
