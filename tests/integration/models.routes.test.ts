@@ -48,18 +48,19 @@ describe('model preferences', () => {
 
   it('persists a disabled preference and reflects it on the next fetch', async () => {
     const token = await registerUser('model-prefs-b@example.com');
+    const modelId = 'openai/gpt-4o-mini';
     const put = await app.inject({
       method: 'PUT',
-      url: '/v1/models/preferences/gpt-4o-mini',
+      url: `/v1/models/preferences/${encodeURIComponent(modelId)}`,
       headers: auth(token),
       payload: { enabled: false },
     });
     expect(put.statusCode).toBe(200);
-    expect(put.json()).toEqual({ modelId: 'gpt-4o-mini', enabled: false });
+    expect(put.json()).toEqual({ modelId, enabled: false });
 
     const list = await app.inject({ method: 'GET', url: '/v1/models/preferences', headers: auth(token) });
     expect(list.statusCode).toBe(200);
-    expect(list.json().items).toContainEqual({ modelId: 'gpt-4o-mini', enabled: false });
+    expect(list.json().items).toContainEqual({ modelId, enabled: false });
   });
 
   it('accepts encoded model ids that contain provider slashes', async () => {

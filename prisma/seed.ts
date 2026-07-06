@@ -129,8 +129,15 @@ async function main(): Promise<void> {
     }
     for (const price of MODEL_PRICES) {
       const { modelId, ...rest } = price;
-      await prisma.modelPrice.upsert({ where: { modelId }, create: { modelId, ...rest }, update: rest });
+      await prisma.modelPrice.upsert({ where: { modelId }, create: { modelId, ...rest, active: true }, update: { ...rest, active: true } });
     }
+    // Deprecate any previously-seeded model no longer in the curated allowlist (e.g. legacy direct
+    // OpenAI/Anthropic ids) instead of deleting, so historical Event/CreditLedger rows stay valid.
+    const curatedModelIds = CURATED_MODELS.map((model) => model.modelId);
+    await prisma.modelPrice.updateMany({
+      where: { modelId: { notIn: curatedModelIds } },
+      data: { active: false },
+    });
     for (const tool of TOOL_PRICES) {
       const { toolName, ...rest } = tool;
       await prisma.toolPrice.upsert({ where: { toolName }, create: { toolName, ...rest }, update: rest });
