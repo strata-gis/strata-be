@@ -163,4 +163,37 @@ describe('managed gateway provider adapter', () => {
       { type: 'function', function: { name: 'read_file', description: undefined, parameters: { type: 'object', properties: {} } } },
     ]);
   });
+
+  it('preserves tool_use/tool_result history on the second agent turn', async () => {
+    const fetchMock = vi.fn(async () =>
+      new Response(
+        JSON.stringify({ choices: [{ message: { content: 'the file says hi' } }], usage: { prompt_tokens: 20, completion_tokens: 5 } }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const adapter = createManagedProviderAdapter({ ...baseConfig, OPENROUTER_API_KEY: 'sk-or-test' });
+    await adapter.complete({
+      model: 'managed-plan',
+      messages: [
+        { role: 'user', content: [{ type: 'text', text: 'read file' }] },
+        { role: 'assistant', content: [{ type: 'tool_use', id: 'call_1', name: 'read_file', input: { path: 'a.txt' } }] },
+        { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'call_1', content: 'hi' }] },
+      ],
+      tools: [{ name: 'read_file', input_schema: { type: 'object', properties: {} } }],
+    });
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const body = JSON.parse(init.body as string);
+    expect(body.messages).toEqual([
+      { role: 'user', content: 'read file' },
+      {
+        role: 'assistant',
+        content: null,
+        tool_calls: [{ id: 'call_1', type: 'function', function: { name: 'read_file', arguments: '{"path":"a.txt"}' } }],
+      },
+      { role: 'tool', tool_call_id: 'call_1', content: 'hi' },
+    ]);
+  });
 });
