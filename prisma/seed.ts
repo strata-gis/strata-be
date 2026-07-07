@@ -129,7 +129,20 @@ async function main(): Promise<void> {
     }
     for (const price of MODEL_PRICES) {
       const { modelId, ...rest } = price;
-      await prisma.modelPrice.upsert({ where: { modelId }, create: { modelId, ...rest, active: true }, update: { ...rest, active: true } });
+      await prisma.modelPrice.upsert({
+        where: { modelId },
+        create: { modelId, ...rest, active: true },
+        // Preserve creditsPerInput/creditsPerOutput on existing rows (pricing-sync owns live values).
+        update: {
+          label: rest.label,
+          provider: rest.provider,
+          contextWindow: rest.contextWindow,
+          capabilities: rest.capabilities,
+          category: rest.category,
+          tierMin: rest.tierMin,
+          active: true,
+        },
+      });
     }
     // Deprecate any previously-seeded model no longer in the curated allowlist (e.g. legacy direct
     // OpenAI/Anthropic ids) instead of deleting, so historical Event/CreditLedger rows stay valid.
