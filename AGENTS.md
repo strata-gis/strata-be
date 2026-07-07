@@ -132,9 +132,11 @@ npm run test:unit              # Fast; no Docker
 npm run test:integration       # Requires Docker + migrated test DB
 npm test                       # Both layers
 # CI (GitHub Actions): `.github/workflows/ci.yml` runs typecheck, unit, integration (Postgres pgvector service), and build on every PR/push to main.
-# DB deploy: after CI succeeds on `main`, `.github/workflows/db-deploy.yml` runs `prisma migrate deploy` and the
-# idempotent catalog seed on Supabase prod via `DIRECT_URL` (GitHub environment `production`). Seed touches only
-# catalog tables (Plan, ModelPrice, ToolPrice, PricingConfig, AgentPreset) — upsert by unique key, no user data.
+# DB deploy: after CI succeeds on `main`, `.github/workflows/db-deploy.yml` opens a GitHub issue and waits
+# for manual approval from `francemazzi` (native environment reviewers require GitHub Team on private repos).
+# After approval, it runs `prisma migrate deploy` and the idempotent catalog seed on Supabase prod via
+# `DIRECT_URL` (GitHub environment `production`, branch `main` only). Seed touches only catalog tables
+# (Plan, ModelPrice, ToolPrice, PricingConfig, AgentPreset) — upsert by unique key, no user data.
 ```
 
 ## Do Not
