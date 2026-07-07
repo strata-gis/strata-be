@@ -76,6 +76,7 @@ export function createPricingRepository(prisma: Database) {
       return prisma.toolPrice.findMany({ orderBy: { toolName: 'asc' } });
     },
 
+    /** Returns only active rows; callers fall back to hardcoded defaults when null — `active: false` does not disable the tool. */
     findToolPrice(toolName: string) {
       return prisma.toolPrice.findFirst({ where: { toolName, active: true } });
     },

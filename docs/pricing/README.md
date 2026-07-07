@@ -95,6 +95,18 @@ Dopo ogni revisione approvata del CSV (piani, tool, costanti — i prezzi dei mo
 - Rivedere comunque le costanti economiche e il set di modelli curati **trimestralmente**.
 - Il margine sostenibile assume **utilizzo medio 15–25%** del grant mensile e prevalentemente su modelli fast; un uso pesante di `managed-plan`/modelli premium eroda rapidamente il margine — mitigare con rate limit, upsell a tier superiore o overage.
 
+## Known limitations / operational notes
+
+Note emerse dalla review della PR #3 (pricing sync):
+
+1. **Crediti PRO/ULTRA manuali** — Il job `credits-grant` concede crediti solo ai tier in `GRANT_TIERS` (attualmente `FREE`). PRO e ULTRA paganti ricevono il grant dal webhook Stripe `invoice.paid`. Account con tier PRO/ULTRA impostato a mano (test, omaggio, trial interni) **non** ricevono crediti automatici da nessuna delle due fonti: serve un grant manuale via admin o una subscription Stripe attiva.
+
+2. **`ToolPrice.active`** — `active: false` non disabilita il tool. `findToolPrice` filtra le righe attive; se nessuna riga attiva esiste, i servizi (`web_fetch`, `web_search`, …) fanno fallback sulla costante hardcoded in codice. Per disabilitare un tool usare feature flags / tier policy (`allowedTools`), non il flag `active`.
+
+3. **Modelli legacy** — Preferenze salvate su id deprecati (`gpt-4o`, `claude-3-5-sonnet`, …) restituiscono `unknown_model` dal gateway. Il client desktop dovrebbe tornare a `managed-plan` quando il modello sparisce dal picker (follow-up lato client `strata/`).
+
+4. **`managed-plan` su FREE** — Il default managed (`anthropic/claude-sonnet-4.6`, categoria balanced) è disponibile anche su FREE. Il CSV menziona "FREE: fast models only" come linea guida economica, ma la configurazione attuale accetta il rischio COGS finché non si definisce un alias per-tier (es. FREE → fast, PRO → balanced).
+
 ## Owner
 
 Team prodotto / finance — proposta revisione via MR su `strata-be`.
