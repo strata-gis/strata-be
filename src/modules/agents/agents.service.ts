@@ -1,5 +1,7 @@
 import { badRequest, forbidden, notFound } from '../../core/errors.js';
 import { toJsonValue } from '../../core/json.js';
+import { hasForbiddenContent } from '../../core/privacy.js';
+import { isMutatingTool, normalizeAllowedTools } from '../../core/tools.js';
 import type { UserContext } from '../auth/auth.types.js';
 import type { FeatureFlagsService } from '../feature-flags/feature-flags.service.js';
 import type { AgentsRepository } from './agents.repository.js';
@@ -7,94 +9,12 @@ import type { AgentsRepository } from './agents.repository.js';
 const MODES = ['reviewer', 'planner', 'editor'];
 const RUNTIME_MODES = ['ask', 'plan', 'ask_before_edits', 'auto_edit'];
 const TOOL_CATALOG_VERSION = 2;
-const FORBIDDEN_KEYS = new Set(['prompt', 'response', 'messages', 'content']);
-const READ_ONLY_TOOL_IDS = [
-  'web_search',
-  'web_fetch',
-  'catalog_search',
-  'search_workspace',
-  'read_file',
-  'list_files',
-  'search_files',
-  'list_project_layers',
-  'get_active_canvas_extent',
-  'capture_map_canvas',
-  'read_message_log',
-  'describe_layer',
-  'query_features',
-  'identify_features_at',
-  'index_status',
-];
-const MUTATING_TOOL_IDS = [
-  'set_canvas_extent',
-  'add_layer_from_file',
-  'add_layer_from_service',
-  'run_processing_algorithm',
-  'edit_feature_geometry',
-  'update_feature_attributes',
-  'calculate_field',
-  'batch_update_attributes',
-  'select_features',
-  'manage_project',
-  'configure_snapping',
-  'style_layer',
-  'style_layer_advanced',
-  'create_print_layout',
-  'edit_print_layout',
-  'export_map',
-  'propose_edit',
-  'propose_create_file',
-  'propose_delete_file',
-  'propose_multi_edit',
-  'run_python',
-  'install_python_package',
-  'download_file',
-  'reindex_workspace',
-  'reindex_layers',
-];
-const READ_ONLY_TOOLS = new Set(READ_ONLY_TOOL_IDS);
-
-function normalizeAllowedTools(tools: string[]): string[] {
-  const normalized: string[] = [];
-  const add = (tool: string) => {
-    if (!normalized.includes(tool)) normalized.push(tool);
-  };
-  const addMany = (items: string[]) => items.forEach(add);
-
-  for (const tool of tools) {
-    if (tool === 'search') {
-      addMany(['search_workspace', 'web_search', 'web_fetch', 'catalog_search']);
-    } else if (tool === 'code') {
-      addMany(MUTATING_TOOL_IDS);
-    } else if (tool === 'vision') {
-      add('capture_map_canvas');
-    } else {
-      add(tool);
-    }
-  }
-  // Search results are only actionable if the agent can also read the pages.
-  if (normalized.includes('web_search')) {
-    add('web_fetch');
-    add('catalog_search');
-  }
-  return normalized;
-}
-
-function hasForbiddenContent(value: unknown): boolean {
-  if (!value || typeof value !== 'object') return false;
-  if (Array.isArray(value)) return value.some(hasForbiddenContent);
-  return Object.entries(value).some(([key, child]) => FORBIDDEN_KEYS.has(key) || hasForbiddenContent(child));
-}
 
 function normalizeMode(mode?: string): string {
   if (mode === 'reviewer') return 'ask';
   if (mode === 'planner') return 'plan';
   if (mode === 'editor') return 'auto_edit';
   return mode ?? 'auto_edit';
-}
-
-function isMutatingTool(tool: string): boolean {
-  return !READ_ONLY_TOOLS.has(tool);
 }
 
 function runStatus(mode: string, tools: string[]): string {

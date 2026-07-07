@@ -181,6 +181,45 @@ describe('B3/B4 workspaces and cloud index', () => {
     expect(sessions.json().items[0]).toMatchObject({ id: 's1', title: 'Review' });
   });
 
+  it('persists managed gateway turns into chat messages with enriched events', async () => {
+    await prisma.account.update({ where: { userId }, data: { tier: 'PRO' } });
+
+    const gatewayChat = await app.inject({
+      method: 'POST',
+      url: '/ai/messages',
+      headers: auth(),
+      payload: {
+        model: 'managed-plan',
+        stream: false,
+        workspaceId,
+        sessionId: 's1',
+        messages: [{ role: 'user', content: 'Persist this turn' }],
+      },
+    });
+    expect(gatewayChat.statusCode).toBe(200);
+
+    const session = await prisma.chatSession.findFirst({
+      where: { workspaceId, externalId: 's1' },
+      include: { messages: { orderBy: { sequence: 'asc' } } },
+    });
+    expect(session?.messages).toHaveLength(2);
+    expect(session?.messages.map((message) => message.role)).toEqual(['user', 'assistant']);
+    expect(session?.messages.every((message) => message.content === null)).toBe(true);
+    expect(session?.messageCount).toBe(2);
+
+    const event = await prisma.event.findFirst({
+      where: { userId, type: 'chat_request' },
+      orderBy: { createdAt: 'desc' },
+    });
+    const metadata = event?.metadata as Record<string, unknown>;
+    expect(metadata).toMatchObject({
+      workspaceId,
+      sessionExternalId: 's1',
+      outcome: 'ok',
+    });
+    expect(JSON.stringify(metadata)).not.toContain('Persist this turn');
+  });
+
   it('embeds, indexes, searches, and rejects geometry payloads', async () => {
     const embeddings = await app.inject({
       method: 'POST',

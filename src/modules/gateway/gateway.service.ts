@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { forbidden, tooManyRequests } from '../../core/errors.js';
+import { forbidden, isAppError, tooManyRequests } from '../../core/errors.js';
+import { classifyToolCalls } from '../../core/tools.js';
 import type { RateLimitRepository } from '../../core/rate-limit.repository.js';
 import type { AgentsService } from '../agents/agents.service.js';
+import type { ChatService } from '../chat/chat.service.js';
 import type { UserContext } from '../auth/auth.types.js';
 import type { CreditsService } from '../credits/credits.service.js';
 import type { EventsService } from '../events/events.service.js';
@@ -18,6 +20,9 @@ export interface GatewayInput {
   agent_mode?: string;
   agentMode?: string;
   agentRunId?: string;
+  workspaceId?: string;
+  sessionId?: string;
+  persist?: boolean;
 }
 
 export interface GatewayResult {
@@ -75,9 +80,10 @@ export function createGatewayService(deps: {
   rateLimitRepository: RateLimitRepository;
   eventsService: Pick<EventsService, 'ingest'>;
   auditService?: Pick<AgentsService, 'audit' | 'authorizeGatewayRequest'>;
+  chatService?: Pick<ChatService, 'recordGatewayTurn' | 'recordErrorTurn'>;
   provider: GatewayProviderAdapter;
 }) {
-  const { creditsService, featureFlagsService, rateLimitRepository, eventsService, auditService, provider } = deps;
+  const { creditsService, featureFlagsService, rateLimitRepository, eventsService, auditService, chatService, provider } = deps;
 
   async function auditDenied(user: UserContext, metadata: Record<string, unknown>, tool?: string): Promise<void> {
     await auditService
@@ -119,16 +125,61 @@ export function createGatewayService(deps: {
       refType: 'chat_request',
       refId: requestId,
     });
-    return { model, requestId, holdId };
+    return { model, requestId, holdId, startedAt: Date.now() };
   }
 
-  async function settleCompletion(holdId: string, user: UserContext, requestId: string, input: GatewayInput, completion: ProviderCompletion) {
-    const actualCredits = await creditsService.quoteCredits(
-      input.model || 'managed-plan',
-      completion.usage.input_tokens,
-      completion.usage.output_tokens,
-    );
-    await creditsService.settle(holdId, Math.max(1, actualCredits));
+  function shouldPersist(input: GatewayInput): boolean {
+    if (!input.workspaceId || !input.sessionId) return false;
+    if (input.persist === false) return false;
+    return true;
+  }
+
+  function lastUserMessage(input: GatewayInput) {
+    const userMessages = input.messages.filter((message) => message.role === 'user');
+    return userMessages.at(-1) ?? input.messages.at(-1)!;
+  }
+
+  function buildEventMetadata(
+    user: UserContext,
+    requestId: string,
+    input: GatewayInput,
+    completion: ProviderCompletion,
+    startedAt: number,
+    outcome: 'ok' | 'error' | 'aborted',
+    errorCode?: string,
+  ) {
+    const tools = requestedTools(input.tools);
+    const classified = classifyToolCalls(tools);
+    return {
+      requestId,
+      upstreamModel: completion.model,
+      stream: input.stream,
+      workspaceId: input.workspaceId,
+      sessionExternalId: input.sessionId,
+      agentMode: input.agent_mode ?? input.agentMode,
+      agentRunId: input.agentRunId,
+      toolCount: tools.length,
+      toolNames: tools,
+      readOnlyToolCount: classified.readOnly.length,
+      mutatingToolCount: classified.mutating.length,
+      outcome,
+      errorCode,
+      inputTokens: completion.usage.input_tokens,
+      outputTokens: completion.usage.output_tokens,
+      latencyMs: Date.now() - startedAt,
+      tier: user.tier,
+    };
+  }
+
+  async function emitChatEvent(
+    user: UserContext,
+    input: GatewayInput,
+    requestId: string,
+    completion: ProviderCompletion,
+    startedAt: number,
+    outcome: 'ok' | 'error' | 'aborted',
+    errorCode?: string,
+  ) {
     await eventsService
       .ingest(user, [
         {
@@ -136,54 +187,141 @@ export function createGatewayService(deps: {
           provider: completion.provider,
           model: input.model || 'managed-plan',
           tokens: completion.usage.input_tokens + completion.usage.output_tokens,
-          metadata: { requestId, upstreamModel: completion.model, stream: input.stream },
+          metadata: buildEventMetadata(user, requestId, input, completion, startedAt, outcome, errorCode),
         },
       ])
       .catch(() => undefined);
+  }
+
+  async function persistTurn(
+    user: UserContext,
+    input: GatewayInput,
+    requestId: string,
+    startedAt: number,
+    completion: ProviderCompletion,
+  ) {
+    if (!shouldPersist(input) || !chatService) return;
+    await chatService
+      .recordGatewayTurn(user, {
+        workspaceId: input.workspaceId!,
+        sessionId: input.sessionId!,
+        requestId,
+        model: input.model || 'managed-plan',
+        provider: completion.provider,
+        agentMode: input.agent_mode ?? input.agentMode,
+        agentRunId: input.agentRunId,
+        latencyMs: Date.now() - startedAt,
+        userMessage: lastUserMessage(input),
+        completion: {
+          text: completion.text,
+          usage: completion.usage,
+          raw: completion.raw,
+          stopReason: typeof completion.raw === 'object' && completion.raw && 'stop_reason' in (completion.raw as object)
+            ? String((completion.raw as Record<string, unknown>).stop_reason)
+            : undefined,
+        },
+      })
+      .catch(() => undefined);
+  }
+
+  async function persistErrorTurn(user: UserContext, input: GatewayInput, requestId: string, errorCode: string) {
+    if (!shouldPersist(input) || !chatService) return;
+    await chatService
+      .recordErrorTurn(user, {
+        workspaceId: input.workspaceId!,
+        sessionId: input.sessionId!,
+        requestId,
+        model: input.model || 'managed-plan',
+        errorCode,
+        agentMode: input.agent_mode ?? input.agentMode,
+        agentRunId: input.agentRunId,
+      })
+      .catch(() => undefined);
+  }
+
+  async function settleCompletion(
+    holdId: string,
+    user: UserContext,
+    requestId: string,
+    input: GatewayInput,
+    completion: ProviderCompletion,
+    startedAt: number,
+  ) {
+    const actualCredits = await creditsService.quoteCredits(
+      input.model || 'managed-plan',
+      completion.usage.input_tokens,
+      completion.usage.output_tokens,
+    );
+    await creditsService.settle(holdId, Math.max(1, actualCredits));
+    await emitChatEvent(user, input, requestId, completion, startedAt, 'ok');
+    await persistTurn(user, input, requestId, startedAt, completion);
+  }
+
+  async function releaseWithError(
+    holdId: string,
+    user: UserContext,
+    requestId: string,
+    input: GatewayInput,
+    startedAt: number,
+    error: unknown,
+  ): Promise<never> {
+    await creditsService.release(holdId);
+    const errorCode = isAppError(error) ? error.code : 'internal_error';
+    const emptyCompletion: ProviderCompletion = {
+      text: '',
+      provider: 'unknown',
+      model: input.model || 'managed-plan',
+      usage: { input_tokens: 0, output_tokens: 0 },
+    };
+    await emitChatEvent(user, input, requestId, emptyCompletion, startedAt, 'error', errorCode);
+    await persistErrorTurn(user, input, requestId, errorCode);
+    throw error;
   }
 
   return {
     async prepare(user: UserContext, input: GatewayInput): Promise<GatewayResult> {
       const started = await startRequest(user, input);
 
-      let completion: Awaited<ReturnType<GatewayProviderAdapter['complete']>>;
       try {
-        completion = await provider.complete({ model: started.model, messages: input.messages, system: input.system, tools: input.tools, maxTokens: input.max_tokens });
+        const completion = await provider.complete({
+          model: started.model,
+          messages: input.messages,
+          system: input.system,
+          tools: input.tools,
+          maxTokens: input.max_tokens,
+        });
+        return {
+          requestId: started.requestId,
+          text: completion.text,
+          usage: completion.usage,
+          raw: completion.raw,
+          settle: () => settleCompletion(started.holdId, user, started.requestId, input, completion, started.startedAt),
+          release: () => creditsService.release(started.holdId),
+        };
       } catch (error) {
-        await creditsService.release(started.holdId);
-        throw error;
+        return releaseWithError(started.holdId, user, started.requestId, input, started.startedAt, error);
       }
-      return {
-        requestId: started.requestId,
-        text: completion.text,
-        usage: completion.usage,
-        raw: completion.raw,
-        settle: () => settleCompletion(started.holdId, user, started.requestId, input, completion),
-        release: () => creditsService.release(started.holdId),
-      };
     },
 
     async prepareStream(user: UserContext, input: GatewayInput): Promise<GatewayStreamResult> {
       const started = await startRequest(user, input);
-      let stream: AsyncIterable<ProviderStreamEvent>;
       try {
-        stream = provider.stream
+        const stream = provider.stream
           ? provider.stream({ model: started.model, messages: input.messages, system: input.system, tools: input.tools, maxTokens: input.max_tokens })
           : (async function* fallback() {
               const completion = await provider.complete({ model: started.model, messages: input.messages, system: input.system, tools: input.tools, maxTokens: input.max_tokens });
               yield { text: completion.text, provider: completion.provider, model: completion.model };
               yield { provider: completion.provider, model: completion.model, usage: completion.usage };
             })();
+        return {
+          requestId: started.requestId,
+          stream,
+          settle: (completion) => settleCompletion(started.holdId, user, started.requestId, input, completion, started.startedAt),
+          release: () => creditsService.release(started.holdId),
+        };
       } catch (error) {
-        await creditsService.release(started.holdId);
-        throw error;
+        return releaseWithError(started.holdId, user, started.requestId, input, started.startedAt, error);
       }
-      return {
-        requestId: started.requestId,
-        stream,
-        settle: (completion) => settleCompletion(started.holdId, user, started.requestId, input, completion),
-        release: () => creditsService.release(started.holdId),
-      };
     },
   };
 }

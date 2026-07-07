@@ -32,6 +32,9 @@ import { createBillingRepository } from './modules/billing/billing.repository.js
 import { createBillingRoutes } from './modules/billing/billing.routes.js';
 import { createBillingService } from './modules/billing/billing.service.js';
 import { createBillingEventProcessor } from './modules/billing/billing.webhook.js';
+import { createChatRepository } from './modules/chat/chat.repository.js';
+import { createChatRoutes } from './modules/chat/chat.routes.js';
+import { createChatService } from './modules/chat/chat.service.js';
 import { createCreditsGrantRunner } from './modules/credits/credits-grant.js';
 import { createTaskRoutes } from './modules/tasks/tasks.routes.js';
 import { createPricingRepository } from './modules/pricing/pricing.repository.js';
@@ -154,16 +157,18 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
     repo: createAgentsRepository(prisma),
     featureFlagsService,
   });
+  const workspacesRepository = createWorkspacesRepository(prisma);
+  const workspacesService = createWorkspacesService({ repo: workspacesRepository });
+  const chatService = createChatService({ repo: createChatRepository(prisma), workspaces: workspacesRepository });
   const gatewayService = createGatewayService({
     creditsService,
     featureFlagsService,
     rateLimitRepository,
     eventsService,
     auditService: agentsService,
+    chatService,
     provider: deps.gatewayProviderAdapter ?? createManagedProviderAdapter(config),
   });
-  const workspacesRepository = createWorkspacesRepository(prisma);
-  const workspacesService = createWorkspacesService({ repo: workspacesRepository });
   const instructionsService = createInstructionsService({
     repo: createInstructionsRepository(prisma),
     workspaces: workspacesRepository,
@@ -223,6 +228,7 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(createGatewayRoutes({ gatewayService }));
   await app.register(createEventsRoutes({ eventsService }), { prefix: '/v1' });
   await app.register(createWorkspacesRoutes({ workspacesService }), { prefix: '/v1' });
+  await app.register(createChatRoutes({ chatService }), { prefix: '/v1' });
   await app.register(createInstructionsRoutes({ instructionsService }), { prefix: '/v1' });
   await app.register(createIndexRoutes({ indexService }), { prefix: '/v1' });
   await app.register(createAgentsRoutes({ agentsService }), { prefix: '/v1' });

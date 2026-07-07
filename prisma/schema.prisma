@@ -443,14 +443,15 @@ model WorkspaceMember {
 }
 
 model ChatSession {
-  id           String    @id @default(cuid())
+  id           String        @id @default(cuid())
   workspaceId  String
-  workspace    Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  workspace    Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   externalId   String
   title        String?
   agent        String?
-  messageCount Int       @default(0)
-  contentOptIn Boolean   @default(false)
+  messageCount Int           @default(0)
+  contentOptIn Boolean       @default(false)
+  messages     ChatMessage[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -458,6 +459,39 @@ model ChatSession {
   @@unique([workspaceId, externalId])
   @@index([workspaceId])
   @@map("chat_sessions")
+}
+
+model ChatMessage {
+  id            String      @id @default(cuid())
+  sessionId     String
+  session       ChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  externalId    String
+  sequence      Int
+  role          String
+  source        String
+
+  model         String?
+  provider      String?
+  agentMode     String?
+  agentRunId    String?
+  requestId     String?
+  tokensIn      Int?
+  tokensOut     Int?
+  stopReason    String?
+  outcome       String?
+  errorCode     String?
+  latencyMs     Int?
+  toolCalls     Json?
+  content       String?     @db.Text
+  contentBlocks Json?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([sessionId, externalId])
+  @@index([sessionId, sequence])
+  @@index([requestId])
+  @@map("chat_messages")
 }
 
 model IndexChunk {
