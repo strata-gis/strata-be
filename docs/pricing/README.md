@@ -1,7 +1,14 @@
 # Strata pricing catalog (internal)
 
 Documentazione interna per abbonamenti, conversione token→crediti e margini sui modelli upstream.
-**Non è usata a runtime** — la source of truth operativa resta [`prisma/seed.ts`](../../prisma/seed.ts) finché non viene aggiornata manualmente dopo ogni revisione qui.
+
+**Il CSV in questa cartella resta puramente documentale** — non è letto a runtime. La source of
+truth operativa è il database (`Plan`, `ModelPrice`, `ToolPrice`, `PricingConfig`), popolato da
+[`prisma/seed.ts`](../../prisma/seed.ts) e mantenuto aggiornato dal convertitore prezzi in background
+(`src/modules/pricing/`, task Cloud `pricing-sync`) che sincronizza i costi upstream OpenRouter nei
+prezzi crediti dei modelli `kind: 'openrouter'` dell'allowlist curata
+([`curated-models.ts`](../../src/modules/pricing/curated-models.ts)). Il CSV va aggiornato dopo ogni
+revisione di piani/tool/costanti per restare uno snapshot leggibile della stessa configurazione.
 
 ## File
 
@@ -39,14 +46,26 @@ credits_charged = ceil((input_tokens / 1000) * credits_per_1k_input
                   + (output_tokens / 1000) * credits_per_1k_output)
 ```
 
-### Derivazione crediti/1k (documentazione)
+### Derivazione crediti/1k (background pricing-sync)
+
+Implementato in [`src/modules/pricing/pricing-converter.ts`](../../src/modules/pricing/pricing-converter.ts)
+e orchestrato da [`pricing-sync.service.ts`](../../src/modules/pricing/pricing-sync.service.ts) (task
+Cloud `pricing-sync`, eseguito su schedule esterno via Cloud Scheduler):
 
 ```
 raw_credits_per_1k = (upstream_usd_per_1m / 1000) * markup_multiplier / credit_reference_usd
-credits_per_1k     = arrotondamento umano (1, 2, 4, 5, 18, …)
+credits_per_1k     = round(raw_credits_per_1k), minimo 1
 ```
 
-Dove `markup_multiplier = 1 / (1 - target_gross_margin_pct)` (es. 2.38 per margine ~58%).
+Dove `markup_multiplier = 1 / (1 - target_gross_margin_pct)` (2.38 per margine ~58%) e
+`credit_reference_usd` è calibrato sul modello di riferimento `anthropic/claude-sonnet-4.6`
+($3/$15 per 1M token → 4/20 crediti per 1k). Le costanti vivono in `PricingConfig` (fallback ai
+default in codice se la tabella è vuota).
+
+Solo i modelli con `kind: 'openrouter'` nella allowlist curata vengono sincronizzati automaticamente;
+gli entry `kind: 'manual'` (`managed-plan`, `openrouter/auto`, `strata-embedding-384`) non hanno un
+prezzo upstream fisso e mantengono il valore impostato nel seed/catalogo finché non viene aggiornato
+manualmente.
 
 ### Margine lordo su COGS AI (per scenario)
 
@@ -54,24 +73,27 @@ Dove `markup_multiplier = 1 / (1 - target_gross_margin_pct)` (es. 2.38 per margi
 gross_margin_pct = (subscription_usd - estimated_cogs_usd) / subscription_usd * 100
 ```
 
-Gli scenari assumono un turno agente GIS tipico (8k input + 1.5k output token) salvo diversa indicazione in `notes`.
+Gli scenari assumono un turno agente GIS tipico (8k input + 1.5k output token) salvo diversa indicazione in `notes`; sono illustrativi, non derivati da telemetria reale.
 
 ## Checklist sync → seed → Stripe
 
-Dopo ogni revisione approvata del CSV:
+Dopo ogni revisione approvata del CSV (piani, tool, costanti — i prezzi dei modelli OpenRouter sono automatici):
 
-1. [ ] Aggiornare `PLANS` in [`prisma/seed.ts`](../../prisma/seed.ts) (`priceCents`, `monthlyCredits`, `rateLimitPerMin`, `allowedModels`)
-2. [ ] Aggiornare `MODEL_PRICES` in [`prisma/seed.ts`](../../prisma/seed.ts)
-3. [ ] Aggiornare flat-rate tool in `search.service.ts` / `fetch.service.ts` se cambiati
-4. [ ] Eseguire `npm run db:seed` su ambiente target
-5. [ ] Creare o aggiornare Stripe Price objects per PRO / ULTRA e impostare `stripePriceId` sui piani in DB
-6. [ ] Verificare test integrazione billing/credits
-7. [ ] Aggiornare `pricing_review_date` nel CSV
+1. [ ] Aggiornare `PLANS` in [`prisma/seed.ts`](../../prisma/seed.ts) (`priceCents`, `monthlyCredits`, `rateLimitPerMin`)
+2. [ ] Aggiornare l'allowlist curata in [`curated-models.ts`](../../src/modules/pricing/curated-models.ts) se cambia il set di modelli o i tier minimi
+3. [ ] Aggiornare `TOOL_PRICES` in [`prisma/seed.ts`](../../prisma/seed.ts) se cambiano le tariffe flat dei tool
+4. [ ] Aggiornare `PRICING_CONFIG` in [`prisma/seed.ts`](../../prisma/seed.ts) se cambiano `markup_multiplier` / `credit_reference_usd`
+5. [ ] Eseguire `npm run db:seed` sull'ambiente target
+6. [ ] Eseguire manualmente il task `pricing-sync` (o attendere il prossimo run schedulato) per popolare/aggiornare i prezzi reali dei modelli OpenRouter
+7. [ ] Creare o aggiornare Stripe Price objects per PRO (€20) / ULTRA (€50) e impostare `stripePriceId` sui piani in DB
+8. [ ] Verificare i test di integrazione billing/credits/pricing-sync
+9. [ ] Aggiornare `pricing_review_date` nel CSV
 
 ## Manutenzione
 
-- Rivedere i costi upstream **trimestralmente** (listini OpenAI, Anthropic, OpenRouter cambiano).
-- Il margine sostenibile assume **utilizzo medio 15–25%** del grant mensile; al 100% su modelli top-tier il COGS può superare il ricavo — mitigare con rate limit, upgrade tier o overage.
+- Il task `pricing-sync` gira su uno schedule esterno (Cloud Scheduler, fuori da questo repo) e aggiorna automaticamente `ModelPrice` per i modelli OpenRouter — la revisione manuale del CSV serve solo per piani, tool e costanti economiche.
+- Rivedere comunque le costanti economiche e il set di modelli curati **trimestralmente**.
+- Il margine sostenibile assume **utilizzo medio 15–25%** del grant mensile e prevalentemente su modelli fast; un uso pesante di `managed-plan`/modelli premium eroda rapidamente il margine — mitigare con rate limit, upsell a tier superiore o overage.
 
 ## Owner
 

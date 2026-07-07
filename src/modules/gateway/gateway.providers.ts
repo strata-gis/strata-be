@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { AppConfig } from '../../core/config.js';
 import { createAppError } from '../../core/errors.js';
 import { readSseData } from './gateway.sse.js';
@@ -38,10 +39,12 @@ export interface GatewayProviderAdapter {
   stream?: (input: ProviderCompletionInput) => AsyncIterable<ProviderStreamEvent>;
 }
 
-type ProviderConfig = Pick<
-  AppConfig,
-  'OPENAI_API_KEY' | 'ANTHROPIC_API_KEY' | 'OPENROUTER_API_KEY' | 'MANAGED_PLAN_UPSTREAM_MODEL' | 'isProduction'
->;
+// The managed gateway routes every upstream request through OpenRouter — a single provider gives
+// one catalog, one pricing source (pricing-sync), and one tool-calling contract to maintain.
+type ProviderConfig = Pick<AppConfig, 'OPENROUTER_API_KEY' | 'MANAGED_PLAN_UPSTREAM_MODEL' | 'isProduction'>;
+
+const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
+const DEFAULT_MANAGED_MODEL = 'anthropic/claude-sonnet-4.6';
 
 function estimateTokens(text: string): number {
   return Math.max(1, Math.ceil(text.length / 4));
@@ -65,8 +68,103 @@ function lastUserMessage(messages: ProviderMessage[]): string {
   return message ? contentText(message.content) : '';
 }
 
-function upstreamModel(config: ProviderConfig, inputModel: string, fallback: string): string {
-  return inputModel === 'managed-plan' ? config.MANAGED_PLAN_UPSTREAM_MODEL || fallback : inputModel;
+function estimateInputTokens(input: ProviderCompletionInput): number {
+  const messagesTokens = input.messages.reduce((sum, message) => sum + estimateTokens(contentText(message.content)), 0);
+  return messagesTokens + (input.system ? estimateTokens(input.system) : 0);
+}
+
+function upstreamModel(config: ProviderConfig, inputModel: string): string {
+  return inputModel === 'managed-plan' ? config.MANAGED_PLAN_UPSTREAM_MODEL || DEFAULT_MANAGED_MODEL : inputModel;
+}
+
+/** OpenRouter's chat/completions is OpenAI-compatible: a `system` message plus role/content strings. */
+function toOpenAiMessages(input: ProviderCompletionInput): Array<{ role: string; content: string }> {
+  const messages = input.messages.map((message) => ({ role: message.role, content: contentText(message.content) }));
+  if (input.system && !messages.some((message) => message.role === 'system')) {
+    return [{ role: 'system', content: input.system }, ...messages];
+  }
+  return messages;
+}
+
+/**
+ * The gateway's callers describe tools Anthropic-style (`{ name, description, input_schema }`);
+ * OpenRouter's chat/completions endpoint expects OpenAI function-calling shape. Entries already in
+ * that shape (`{ type: 'function', function: {...} }`) pass through unchanged.
+ */
+function toOpenAiTools(tools: unknown[]): unknown[] {
+  return tools.map((tool) => {
+    if (!tool || typeof tool !== 'object') return tool;
+    const record = tool as Record<string, unknown>;
+    if (record.type === 'function' && record.function) return record;
+    if (typeof record.name !== 'string') return record;
+    return {
+      type: 'function',
+      function: {
+        name: record.name,
+        description: typeof record.description === 'string' ? record.description : undefined,
+        parameters: record.input_schema ?? { type: 'object', properties: {} },
+      },
+    };
+  });
+}
+
+function safeParseJsonObject(text: string | undefined): Record<string, unknown> {
+  if (!text) return {};
+  try {
+    const parsed = JSON.parse(text);
+    return typeof parsed === 'object' && parsed !== null ? (parsed as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Rebuilds an Anthropic-style tool_use message so the SimpleFormat contract stays provider-agnostic. */
+function toolCallsToRawMessage(
+  toolCalls: Array<{ id?: string; function?: { name?: string; arguments?: string } }>,
+  usage: { input_tokens: number; output_tokens: number },
+) {
+  return {
+    type: 'message',
+    content: toolCalls.map((call) => ({
+      type: 'tool_use',
+      id: call.id ?? randomUUID(),
+      name: call.function?.name ?? '',
+      input: safeParseJsonObject(call.function?.arguments),
+    })),
+    stop_reason: 'tool_use',
+    usage,
+  };
+}
+
+function hasTools(input: ProviderCompletionInput): boolean {
+  return (input.tools?.length ?? 0) > 0;
+}
+
+function toolsRequireOpenRouter(): never {
+  throw createAppError({
+    code: 'tool_provider_unsupported',
+    statusCode: 502,
+    message: 'Managed tool calling requires an OpenRouter upstream. Configure OPENROUTER_API_KEY or send a text-only request.',
+  });
+}
+
+function managedUpstreamNotConfigured(): never {
+  throw createAppError({
+    code: 'managed_upstream_not_configured',
+    statusCode: 502,
+    message: 'Managed AI upstream is not configured for production. Set OPENROUTER_API_KEY.',
+  });
+}
+
+function localCompletion(input: ProviderCompletionInput): ProviderCompletion {
+  const prompt = lastUserMessage(input.messages);
+  const text = `Strata managed response: ${prompt}`;
+  return {
+    text,
+    provider: 'local',
+    model: input.model,
+    usage: { input_tokens: estimateInputTokens(input), output_tokens: estimateTokens(text) },
+  };
 }
 
 async function parseJsonResponse<T>(response: Response, provider: string): Promise<T> {
@@ -77,149 +175,50 @@ async function parseJsonResponse<T>(response: Response, provider: string): Promi
   return (await response.json()) as T;
 }
 
-function localCompletion(input: ProviderCompletionInput): ProviderCompletion {
-  const prompt = lastUserMessage(input.messages);
-  const text = `Strata managed response: ${prompt}`;
-  const inputTokens = input.messages.reduce((sum, message) => sum + estimateTokens(contentText(message.content)), 0);
-  return {
-    text,
-    provider: 'local',
-    model: input.model,
-    usage: { input_tokens: inputTokens, output_tokens: estimateTokens(text) },
-  };
-}
-
-function hasTools(input: ProviderCompletionInput): boolean {
-  return (input.tools?.length ?? 0) > 0;
-}
-
-function toolProviderUnsupported(): never {
-  throw createAppError({
-    code: 'tool_provider_unsupported',
-    statusCode: 502,
-    message: 'Managed tool calling requires an Anthropic upstream. Configure ANTHROPIC_API_KEY or send a text-only request.',
-  });
-}
-
-function managedUpstreamNotConfigured(): never {
-  throw createAppError({
-    code: 'managed_upstream_not_configured',
-    statusCode: 502,
-    message:
-      'Managed AI upstream is not configured for production. Set OPENROUTER_API_KEY or configure a compatible upstream provider key.',
-  });
-}
-
-function localCompletionOrThrow(config: ProviderConfig, input: ProviderCompletionInput): ProviderCompletion {
-  if (hasTools(input)) toolProviderUnsupported();
-  if (config.isProduction) {
-    managedUpstreamNotConfigured();
-  }
-  return localCompletion(input);
-}
-
-async function compatibleCompletion(config: ProviderConfig, input: ProviderCompletionInput): Promise<ProviderCompletion | null> {
-  if (hasTools(input)) {
-    if (config.ANTHROPIC_API_KEY) return anthropicCompletion(config, input);
-    toolProviderUnsupported();
-  }
-  if ((input.model === 'managed-plan' || input.model.startsWith('claude-')) && config.ANTHROPIC_API_KEY) {
-    return anthropicCompletion(config, input);
-  }
-  if (input.model.startsWith('gpt-') && config.OPENAI_API_KEY) {
-    return openAiCompletion(config, input);
-  }
-  if (config.OPENROUTER_API_KEY) {
-    return openRouterCompletion(config, input);
-  }
-  return null;
-}
-
-function compatibleCompletionStream(config: ProviderConfig, input: ProviderCompletionInput): AsyncIterable<ProviderStreamEvent> | null {
-  if (hasTools(input)) {
-    if (config.ANTHROPIC_API_KEY) return anthropicStream(config, input);
-    toolProviderUnsupported();
-  }
-  if (config.OPENROUTER_API_KEY) {
-    return openRouterStream(config, input);
-  }
-  if ((input.model === 'managed-plan' || input.model.startsWith('claude-')) && config.ANTHROPIC_API_KEY) {
-    return completionAsStream(anthropicCompletion(config, input));
-  }
-  if (input.model.startsWith('gpt-') && config.OPENAI_API_KEY) {
-    return completionAsStream(openAiCompletion(config, input));
-  }
-  return null;
-}
-
-async function* completionAsStream(completionPromise: Promise<ProviderCompletion>): AsyncIterable<ProviderStreamEvent> {
-  const completion = await completionPromise;
-  yield { text: completion.text, provider: completion.provider, model: completion.model };
-  yield { provider: completion.provider, model: completion.model, usage: completion.usage };
-}
-
-async function openAiCompletion(config: ProviderConfig, input: ProviderCompletionInput): Promise<ProviderCompletion> {
-  const model = upstreamModel(config, input.model, 'gpt-4o-mini');
-  const response = await fetch('https://api.openai.com/v1/chat/completions', {
-    method: 'POST',
-    headers: { authorization: `Bearer ${config.OPENAI_API_KEY}`, 'content-type': 'application/json' },
-    body: JSON.stringify({
-      model,
-      messages: input.messages.map((message) => ({ role: message.role, content: contentText(message.content) })),
-      ...(input.maxTokens ? { max_tokens: input.maxTokens } : {}),
-    }),
-  });
-  const data = await parseJsonResponse<{
-    choices?: Array<{ message?: { content?: string } }>;
-    usage?: { prompt_tokens?: number; completion_tokens?: number };
-  }>(response, 'openai');
-  return {
-    text: data.choices?.[0]?.message?.content ?? '',
-    provider: 'openai',
-    model,
-    usage: {
-      input_tokens: data.usage?.prompt_tokens ?? input.messages.reduce((sum, m) => sum + estimateTokens(contentText(m.content)), 0),
-      output_tokens: data.usage?.completion_tokens ?? estimateTokens(data.choices?.[0]?.message?.content ?? ''),
-    },
-  };
+interface OpenRouterCompletionResponse {
+  choices?: Array<{
+    message?: { content?: string | null; tool_calls?: Array<{ id?: string; function?: { name?: string; arguments?: string } }> };
+  }>;
+  usage?: { prompt_tokens?: number; completion_tokens?: number };
 }
 
 async function openRouterCompletion(config: ProviderConfig, input: ProviderCompletionInput): Promise<ProviderCompletion> {
-  const model = upstreamModel(config, input.model, 'openai/gpt-4o-mini');
-  const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+  const model = upstreamModel(config, input.model);
+  const tools = hasTools(input) ? toOpenAiTools(input.tools!) : undefined;
+  const response = await fetch(OPENROUTER_URL, {
     method: 'POST',
     headers: { authorization: `Bearer ${config.OPENROUTER_API_KEY}`, 'content-type': 'application/json' },
     body: JSON.stringify({
       model,
-      messages: input.messages.map((message) => ({ role: message.role, content: contentText(message.content) })),
+      messages: toOpenAiMessages(input),
+      ...(tools ? { tools } : {}),
       ...(input.maxTokens ? { max_tokens: input.maxTokens } : {}),
     }),
   });
-  const data = await parseJsonResponse<{
-    choices?: Array<{ message?: { content?: string } }>;
-    usage?: { prompt_tokens?: number; completion_tokens?: number };
-  }>(response, 'openrouter');
-  return {
-    text: data.choices?.[0]?.message?.content ?? '',
-    provider: 'openrouter',
-    model,
-    usage: {
-      input_tokens: data.usage?.prompt_tokens ?? input.messages.reduce((sum, m) => sum + estimateTokens(contentText(m.content)), 0),
-      output_tokens: data.usage?.completion_tokens ?? estimateTokens(data.choices?.[0]?.message?.content ?? ''),
-    },
+  const data = await parseJsonResponse<OpenRouterCompletionResponse>(response, 'openrouter');
+  const message = data.choices?.[0]?.message;
+  const usage = {
+    input_tokens: data.usage?.prompt_tokens ?? estimateInputTokens(input),
+    output_tokens: data.usage?.completion_tokens ?? estimateTokens(message?.content ?? ''),
   };
+  if (message?.tool_calls && message.tool_calls.length > 0) {
+    return { text: message.content ?? '', provider: 'openrouter', model, usage, raw: toolCallsToRawMessage(message.tool_calls, usage) };
+  }
+  return { text: message?.content ?? '', provider: 'openrouter', model, usage };
 }
 
 async function* openRouterStream(config: ProviderConfig, input: ProviderCompletionInput): AsyncIterable<ProviderStreamEvent> {
-  const model = upstreamModel(config, input.model, 'openai/gpt-4o-mini');
-  const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+  const model = upstreamModel(config, input.model);
+  const tools = hasTools(input) ? toOpenAiTools(input.tools!) : undefined;
+  const response = await fetch(OPENROUTER_URL, {
     method: 'POST',
     headers: { authorization: `Bearer ${config.OPENROUTER_API_KEY}`, 'content-type': 'application/json' },
     body: JSON.stringify({
       model,
       stream: true,
       stream_options: { include_usage: true },
-      messages: input.messages.map((message) => ({ role: message.role, content: contentText(message.content) })),
+      messages: toOpenAiMessages(input),
+      ...(tools ? { tools } : {}),
       ...(input.maxTokens ? { max_tokens: input.maxTokens } : {}),
     }),
   });
@@ -227,135 +226,74 @@ async function* openRouterStream(config: ProviderConfig, input: ProviderCompleti
     const body = await response.text().catch(() => '');
     throw new Error(`openrouter upstream failed with ${response.status}: ${body.slice(0, 500)}`);
   }
+
+  // OpenAI-style streaming sends tool_calls incrementally (by index); accumulate until usage arrives.
+  const toolCallsByIndex = new Map<number, { id?: string; function?: { name?: string; arguments?: string } }>();
+  let sawToolCalls = false;
+
   for await (const data of readSseData(response.body)) {
     if (data === '[DONE]') break;
     const event = JSON.parse(data) as {
-      choices?: Array<{ delta?: { content?: string } }>;
+      choices?: Array<{
+        delta?: { content?: string; tool_calls?: Array<{ index?: number; id?: string; function?: { name?: string; arguments?: string } }> };
+      }>;
       usage?: { prompt_tokens?: number; completion_tokens?: number };
     };
-    const text = event.choices?.map((choice) => choice.delta?.content ?? '').join('') ?? '';
-    if (text) yield { text, provider: 'openrouter', model };
+    const delta = event.choices?.[0]?.delta;
+    if (delta?.content) yield { text: delta.content, provider: 'openrouter', model };
+    for (const callDelta of delta?.tool_calls ?? []) {
+      sawToolCalls = true;
+      const index = callDelta.index ?? 0;
+      const acc = toolCallsByIndex.get(index) ?? {};
+      if (callDelta.id) acc.id = callDelta.id;
+      if (callDelta.function?.name) acc.function = { ...acc.function, name: callDelta.function.name };
+      if (callDelta.function?.arguments) {
+        acc.function = { ...acc.function, arguments: (acc.function?.arguments ?? '') + callDelta.function.arguments };
+      }
+      toolCallsByIndex.set(index, acc);
+    }
     if (event.usage) {
-      yield {
-        provider: 'openrouter',
-        model,
-        usage: {
-          input_tokens: event.usage.prompt_tokens ?? input.messages.reduce((sum, m) => sum + estimateTokens(contentText(m.content)), 0),
-          output_tokens: event.usage.completion_tokens ?? 0,
-        },
+      const usage = {
+        input_tokens: event.usage.prompt_tokens ?? estimateInputTokens(input),
+        output_tokens: event.usage.completion_tokens ?? 0,
       };
+      if (sawToolCalls) {
+        yield { raw: toolCallsToRawMessage([...toolCallsByIndex.values()], usage), provider: 'openrouter', model, usage };
+      } else {
+        yield { provider: 'openrouter', model, usage };
+      }
     }
   }
 }
 
-async function anthropicCompletion(config: ProviderConfig, input: ProviderCompletionInput): Promise<ProviderCompletion> {
-  const model = upstreamModel(config, input.model, 'claude-3-5-sonnet-latest');
-  const system = input.system ?? contentText(input.messages.find((message) => message.role === 'system')?.content ?? '');
-  const messages = input.messages
-    .filter((message) => message.role !== 'system')
-    .map((message) => ({
-      role: message.role === 'assistant' ? 'assistant' : 'user',
-      content: message.content,
-    }));
-  const response = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: {
-      'x-api-key': config.ANTHROPIC_API_KEY ?? '',
-      'anthropic-version': '2023-06-01',
-      'content-type': 'application/json',
-    },
-    body: JSON.stringify({
-      model,
-      messages,
-      max_tokens: input.maxTokens ?? 1024,
-      ...(input.tools && input.tools.length > 0 ? { tools: input.tools } : {}),
-      ...(system ? { system } : {}),
-    }),
-  });
-  const data = await parseJsonResponse<{
-    content?: Array<{ type?: string; text?: string }>;
-    usage?: { input_tokens?: number; output_tokens?: number };
-  }>(response, 'anthropic');
-  const text = data.content?.filter((item) => item.type === 'text').map((item) => item.text ?? '').join('') ?? '';
-  return {
-    text,
-    provider: 'anthropic',
-    model,
-    usage: {
-      input_tokens: data.usage?.input_tokens ?? input.messages.reduce((sum, m) => sum + estimateTokens(contentText(m.content)), 0),
-      output_tokens: data.usage?.output_tokens ?? estimateTokens(text),
-    },
-    raw: data,
-  };
+async function compatibleCompletion(config: ProviderConfig, input: ProviderCompletionInput): Promise<ProviderCompletion | null> {
+  if (!config.OPENROUTER_API_KEY) {
+    if (hasTools(input)) toolsRequireOpenRouter();
+    return null;
+  }
+  return openRouterCompletion(config, input);
 }
 
-async function* anthropicStream(config: ProviderConfig, input: ProviderCompletionInput): AsyncIterable<ProviderStreamEvent> {
-  const model = upstreamModel(config, input.model, 'claude-3-5-sonnet-latest');
-  const system = input.system ?? contentText(input.messages.find((message) => message.role === 'system')?.content ?? '');
-  const messages = input.messages
-    .filter((message) => message.role !== 'system')
-    .map((message) => ({
-      role: message.role === 'assistant' ? 'assistant' : 'user',
-      content: message.content,
-    }));
-  const response = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: {
-      'x-api-key': config.ANTHROPIC_API_KEY ?? '',
-      'anthropic-version': '2023-06-01',
-      'content-type': 'application/json',
-    },
-    body: JSON.stringify({
-      model,
-      stream: true,
-      messages,
-      max_tokens: input.maxTokens ?? 1024,
-      ...(input.tools && input.tools.length > 0 ? { tools: input.tools } : {}),
-      ...(system ? { system } : {}),
-    }),
-  });
-  if (!response.ok || !response.body) {
-    const body = await response.text().catch(() => '');
-    throw new Error(`anthropic upstream failed with ${response.status}: ${body.slice(0, 500)}`);
+function compatibleCompletionStream(config: ProviderConfig, input: ProviderCompletionInput): AsyncIterable<ProviderStreamEvent> | null {
+  if (!config.OPENROUTER_API_KEY) {
+    if (hasTools(input)) toolsRequireOpenRouter();
+    return null;
   }
-
-  for await (const data of readSseData(response.body)) {
-    if (data === '[DONE]') break;
-    const event = JSON.parse(data) as Record<string, unknown>;
-    const eventType = typeof event.type === 'string' ? event.type : '';
-    const message = event.message && typeof event.message === 'object' ? (event.message as Record<string, unknown>) : undefined;
-    const delta = event.delta && typeof event.delta === 'object' ? (event.delta as Record<string, unknown>) : undefined;
-    const usage = event.usage && typeof event.usage === 'object' ? (event.usage as Record<string, unknown>) : undefined;
-
-    let text: string | undefined;
-    if (eventType === 'content_block_delta' && delta?.type === 'text_delta' && typeof delta.text === 'string') {
-      text = delta.text;
-    }
-
-    let parsedUsage: ProviderCompletion['usage'] | undefined;
-    const usageObject = usage ?? (message?.usage && typeof message.usage === 'object' ? (message.usage as Record<string, unknown>) : undefined);
-    if (usageObject) {
-      const inputTokens = typeof usageObject.input_tokens === 'number' ? usageObject.input_tokens : 0;
-      const outputTokens = typeof usageObject.output_tokens === 'number' ? usageObject.output_tokens : 0;
-      if (inputTokens > 0 || outputTokens > 0) parsedUsage = { input_tokens: inputTokens, output_tokens: outputTokens };
-    }
-
-    const servedModel = typeof message?.model === 'string' ? message.model : model;
-    yield { raw: event, text, provider: 'anthropic', model: servedModel, usage: parsedUsage };
-  }
+  return openRouterStream(config, input);
 }
 
 export function createManagedProviderAdapter(config: ProviderConfig): GatewayProviderAdapter {
   return {
     async complete(input) {
-      return (await compatibleCompletion(config, input)) ?? localCompletionOrThrow(config, input);
+      const completion = await compatibleCompletion(config, input);
+      if (completion) return completion;
+      if (config.isProduction) managedUpstreamNotConfigured();
+      return localCompletion(input);
     },
     stream(input) {
       const upstreamStream = compatibleCompletionStream(config, input);
       if (upstreamStream) return upstreamStream;
-      if (config.isProduction) {
-        managedUpstreamNotConfigured();
-      }
+      if (config.isProduction) managedUpstreamNotConfigured();
       return (async function* fallback() {
         const completion = localCompletion(input);
         yield { text: completion.text, provider: completion.provider, model: completion.model };

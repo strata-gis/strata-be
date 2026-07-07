@@ -1,20 +1,18 @@
 import { createPrisma } from '../src/core/prisma.js';
+import { allowedModelsForTier, CURATED_MODELS } from '../src/modules/pricing/curated-models.js';
+import { DEFAULT_PRICING_CONSTANTS } from '../src/modules/pricing/pricing-converter.js';
 
 /**
- * Seeds the tier catalog (`Plan`) and the token→credit pricing (`ModelPrice`). DB-driven config is
- * the source of truth for feature-flags and the gateway's per-request cost lookup. Idempotent
- * (upsert by unique key) so it is safe to re-run after any catalog tweak. Runs over DIRECT_URL.
+ * Seeds the tier catalog (`Plan`), the curated model catalog (`ModelPrice`), tool flat rates
+ * (`ToolPrice`), and the pricing formula constants (`PricingConfig`). DB-driven config is the
+ * source of truth for feature-flags and the gateway's per-request cost lookup. Idempotent (upsert
+ * by unique key) so it is safe to re-run after any catalog tweak. Runs over DIRECT_URL.
+ *
+ * `creditsPerInput`/`creditsPerOutput` below are initial estimates for OpenRouter-priced models —
+ * the pricing-sync background job (src/modules/pricing/pricing-sync.service.ts) overwrites them with
+ * live upstream pricing converted via the documented markup formula. Manual models (`managed-plan`,
+ * `openrouter/auto`, `strata-embedding-384`) keep these seeded values indefinitely.
  */
-const ALL_MODELS = [
-  'managed-plan',
-  'gpt-4o-mini',
-  'gpt-4o',
-  'claude-3-5-sonnet',
-  'openrouter/auto',
-  'anthropic/claude-sonnet-4.6',
-  'deepseek/deepseek-v4-flash',
-  'strata-embedding-384',
-];
 const READ_TOOLS = [
   'read_file',
   'search_files',
@@ -62,27 +60,59 @@ const MUTATING_TOOLS = [
 const ALL_TOOLS = [...READ_TOOLS, ...MUTATING_TOOLS];
 
 const PLANS = [
-  { tier: 'FREE' as const, name: 'Free', priceCents: 0, monthlyCredits: 100_000, rateLimitPerMin: 20, allowedModels: ['managed-plan', 'gpt-4o-mini'], allowedTools: READ_TOOLS },
-  { tier: 'PRO' as const, name: 'Pro', priceCents: 2000, monthlyCredits: 5_000_000, rateLimitPerMin: 120, allowedModels: ['managed-plan', 'gpt-4o-mini', 'gpt-4o', 'claude-3-5-sonnet', 'openrouter/auto', 'deepseek/deepseek-v4-flash'], allowedTools: ALL_TOOLS },
-  { tier: 'ULTRA' as const, name: 'Ultra', priceCents: 5000, monthlyCredits: 20_000_000, rateLimitPerMin: 240, allowedModels: ALL_MODELS, allowedTools: ALL_TOOLS },
-  { tier: 'ENTERPRISE' as const, name: 'Enterprise', priceCents: 0, monthlyCredits: 0, rateLimitPerMin: 600, allowedModels: ALL_MODELS, allowedTools: ALL_TOOLS },
+  { tier: 'FREE' as const, name: 'Free', priceCents: 0, monthlyCredits: 75_000, rateLimitPerMin: 20, allowedModels: allowedModelsForTier('FREE'), allowedTools: READ_TOOLS },
+  { tier: 'PRO' as const, name: 'Pro', priceCents: 2000, monthlyCredits: 750_000, rateLimitPerMin: 120, allowedModels: allowedModelsForTier('PRO'), allowedTools: ALL_TOOLS },
+  { tier: 'ULTRA' as const, name: 'Ultra', priceCents: 5000, monthlyCredits: 2_500_000, rateLimitPerMin: 240, allowedModels: allowedModelsForTier('ULTRA'), allowedTools: ALL_TOOLS },
+  { tier: 'ENTERPRISE' as const, name: 'Enterprise', priceCents: 0, monthlyCredits: 0, rateLimitPerMin: 600, allowedModels: allowedModelsForTier('ENTERPRISE'), allowedTools: ALL_TOOLS },
 ];
 
-// Credits per 1000 tokens, weighted input/output.
-const MODEL_PRICES = [
-  { modelId: 'managed-plan', label: 'Strata Managed', provider: 'anthropic', creditsPerInput: 3, creditsPerOutput: 15, contextWindow: 200_000, capabilities: ['chat', 'streaming', 'tools', 'vision'] },
-  { modelId: 'gpt-4o-mini', label: 'GPT-4o mini', provider: 'openai', creditsPerInput: 1, creditsPerOutput: 2, contextWindow: 128_000, capabilities: ['chat', 'streaming', 'tools', 'vision'] },
-  { modelId: 'gpt-4o', label: 'GPT-4o', provider: 'openai', creditsPerInput: 5, creditsPerOutput: 15, contextWindow: 128_000, capabilities: ['chat', 'streaming', 'tools', 'vision'] },
-  { modelId: 'claude-3-5-sonnet', label: 'Claude 3.5 Sonnet', provider: 'anthropic', creditsPerInput: 3, creditsPerOutput: 15, contextWindow: 200_000, capabilities: ['chat', 'streaming', 'tools', 'vision'] },
-  { modelId: 'openrouter/auto', label: 'OpenRouter Auto', provider: 'openrouter', creditsPerInput: 2, creditsPerOutput: 8, contextWindow: 128_000, capabilities: ['chat', 'streaming', 'tools'] },
-  { modelId: 'anthropic/claude-sonnet-4.6', label: 'Claude Sonnet via OpenRouter', provider: 'openrouter', creditsPerInput: 4, creditsPerOutput: 18, contextWindow: 200_000, capabilities: ['chat', 'streaming', 'tools', 'vision'] },
-  { modelId: 'deepseek/deepseek-v4-flash', label: 'DeepSeek V4 Flash via OpenRouter', provider: 'openrouter', creditsPerInput: 1, creditsPerOutput: 2, contextWindow: 64_000, capabilities: ['chat', 'streaming', 'tools'] },
-  { modelId: 'strata-embedding-384', label: 'Strata Embeddings 384', provider: 'strata', creditsPerInput: 1, creditsPerOutput: 0, contextWindow: 8_192, capabilities: ['embeddings'] },
+// modelId -> [creditsPerInput, creditsPerOutput] per 1000 tokens (initial estimate; see file header).
+const SEED_CREDITS: Record<string, [number, number]> = {
+  'managed-plan': [4, 20],
+  'openai/gpt-4o-mini': [1, 2],
+  'google/gemini-3.5-flash': [1, 3],
+  'deepseek/deepseek-v4-flash': [1, 2],
+  'openrouter/auto': [2, 8],
+  'anthropic/claude-sonnet-4.6': [4, 20],
+  'anthropic/claude-opus-4.7': [15, 75],
+  'deepseek/deepseek-r1': [2, 6],
+  'qwen/qwen3-235b-a22b': [3, 10],
+  'moonshotai/kimi-k2': [3, 10],
+  'strata-embedding-384': [1, 0],
+};
+
+const MODEL_PRICES = CURATED_MODELS.map((model) => {
+  const [creditsPerInput, creditsPerOutput] = SEED_CREDITS[model.modelId] ?? [1, 2];
+  return {
+    modelId: model.modelId,
+    label: model.label,
+    provider: model.modelId === 'strata-embedding-384' ? 'strata' : 'openrouter',
+    creditsPerInput,
+    creditsPerOutput,
+    contextWindow: 0,
+    capabilities: model.capabilities,
+    category: model.category,
+    tierMin: model.tierMin,
+  };
+});
+
+// Flat per-call credits for non-token tools (docs/pricing/strata-pricing-catalog.csv `tool` rows).
+const TOOL_PRICES = [
+  { toolName: 'web_search', credits: 2 },
+  { toolName: 'catalog_search', credits: 1 },
+  { toolName: 'web_fetch', credits: 3 },
 ];
+
+const PRICING_CONFIG = [
+  { key: 'markup_multiplier', value: String(DEFAULT_PRICING_CONSTANTS.markupMultiplier), description: 'Applied to upstream USD cost; 1 / (1 - target_gross_margin_pct).' },
+  { key: 'credit_reference_usd', value: String(DEFAULT_PRICING_CONSTANTS.creditReferenceUsd), description: 'Internal anchor USD value of one credit, before markup.' },
+];
+
+const ALL_MODELS = allowedModelsForTier('ENTERPRISE');
 
 const AGENT_PRESETS = [
-  { mode: 'reviewer', label: 'Reviewer', allowedTools: READ_TOOLS, allowedModels: ['managed-plan', 'gpt-4o-mini'], scope: 'global' },
-  { mode: 'planner', label: 'Planner', allowedTools: [], allowedModels: ['managed-plan', 'gpt-4o-mini', 'gpt-4o'], scope: 'global' },
+  { mode: 'reviewer', label: 'Reviewer', allowedTools: READ_TOOLS, allowedModels: allowedModelsForTier('FREE'), scope: 'global' },
+  { mode: 'planner', label: 'Planner', allowedTools: [], allowedModels: allowedModelsForTier('PRO'), scope: 'global' },
   { mode: 'editor', label: 'Editor', allowedTools: ALL_TOOLS, allowedModels: ALL_MODELS, scope: 'global' },
 ];
 
@@ -99,7 +129,22 @@ async function main(): Promise<void> {
     }
     for (const price of MODEL_PRICES) {
       const { modelId, ...rest } = price;
-      await prisma.modelPrice.upsert({ where: { modelId }, create: { modelId, ...rest }, update: rest });
+      await prisma.modelPrice.upsert({ where: { modelId }, create: { modelId, ...rest, active: true }, update: { ...rest, active: true } });
+    }
+    // Deprecate any previously-seeded model no longer in the curated allowlist (e.g. legacy direct
+    // OpenAI/Anthropic ids) instead of deleting, so historical Event/CreditLedger rows stay valid.
+    const curatedModelIds = CURATED_MODELS.map((model) => model.modelId);
+    await prisma.modelPrice.updateMany({
+      where: { modelId: { notIn: curatedModelIds } },
+      data: { active: false },
+    });
+    for (const tool of TOOL_PRICES) {
+      const { toolName, ...rest } = tool;
+      await prisma.toolPrice.upsert({ where: { toolName }, create: { toolName, ...rest }, update: rest });
+    }
+    for (const config of PRICING_CONFIG) {
+      const { key, ...rest } = config;
+      await prisma.pricingConfig.upsert({ where: { key }, create: { key, ...rest }, update: rest });
     }
     for (const preset of AGENT_PRESETS) {
       const { mode, scope, ...rest } = preset;
@@ -109,7 +154,7 @@ async function main(): Promise<void> {
       }
     }
     process.stdout.write(
-      `[seed] upserted ${PLANS.length} plans, ${MODEL_PRICES.length} model prices, ${AGENT_PRESETS.length} agent presets\n`,
+      `[seed] upserted ${PLANS.length} plans, ${MODEL_PRICES.length} model prices, ${TOOL_PRICES.length} tool prices, ${AGENT_PRESETS.length} agent presets\n`,
     );
   } finally {
     await prisma.$disconnect();

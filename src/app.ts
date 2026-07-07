@@ -34,6 +34,9 @@ import { createBillingService } from './modules/billing/billing.service.js';
 import { createBillingEventProcessor } from './modules/billing/billing.webhook.js';
 import { createCreditsGrantRunner } from './modules/credits/credits-grant.js';
 import { createTaskRoutes } from './modules/tasks/tasks.routes.js';
+import { createPricingRepository } from './modules/pricing/pricing.repository.js';
+import { createPricingSyncService } from './modules/pricing/pricing-sync.service.js';
+import { fetchOpenRouterModels } from './modules/pricing/openrouter-catalog.client.js';
 import { createModelsRepository } from './modules/models/models.repository.js';
 import { createModelsRoutes } from './modules/models/models.routes.js';
 import { createModelsService } from './modules/models/models.service.js';
@@ -83,6 +86,8 @@ export interface AppDeps {
   stripe?: Stripe | null;
   /** Test seam: override how verified webhook events are dispatched (e.g. process inline). */
   onWebhookEnqueue?: (job: BillingWebhookTask) => Promise<void>;
+  /** Test seam: override the OpenRouter catalog fetch so pricing-sync tests never hit the network. */
+  fetchOpenRouterModels?: typeof fetchOpenRouterModels;
 }
 
 function buildLoggerOptions(config: AppConfig) {
@@ -137,6 +142,11 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
     repo: createCreditsRepository(prisma),
     creditsService,
   });
+  const pricingRepo = createPricingRepository(prisma);
+  const pricingSyncService = createPricingSyncService({
+    repo: pricingRepo,
+    fetchCatalog: deps.fetchOpenRouterModels ?? fetchOpenRouterModels,
+  });
   const featureFlagsService = createFeatureFlagsService({ repo: createFeatureFlagsRepository(prisma) });
   const modelsService = createModelsService({ repo: createModelsRepository(prisma) });
   const eventsService = createEventsService({ repo: createEventsRepository(prisma) });
@@ -170,12 +180,14 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
     featureFlagsService,
     creditsService,
     eventsService,
+    pricingRepo,
   });
   const fetchService = createFetchService({
     provider: createWebFetchProvider(config),
     featureFlagsService,
     creditsService,
     eventsService,
+    pricingRepo,
   });
   const enterpriseService = createEnterpriseService({ repo: createEnterpriseRepository(prisma) });
   const publicApiService = createPublicApiService({ repo: createPublicApiRepository(prisma), taskQueue });
@@ -225,6 +237,7 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
       runCreditsGrant,
       processIndexEmbedding: indexService.processEmbeddingTask,
       processGisRun: publicApiService.processGisRun,
+      runPricingSync: pricingSyncService.run,
     }),
     { prefix: '/internal/tasks' },
   );

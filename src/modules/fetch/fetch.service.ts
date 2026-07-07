@@ -4,10 +4,12 @@ import type { UserContext } from '../auth/auth.types.js';
 import type { CreditsService } from '../credits/credits.service.js';
 import type { EventsService } from '../events/events.service.js';
 import type { FeatureFlagsService } from '../feature-flags/feature-flags.service.js';
+import type { PricingRepository } from '../pricing/pricing.repository.js';
 import type { WebFetchProvider } from './fetch.provider.js';
 
-// Provisional flat per-call price; final tool pricing is tracked in issue #18.
-const WEB_FETCH_CREDITS = 2;
+// Fallback if the seeded ToolPrice row is missing; the seed keeps this in sync with
+// docs/pricing/strata-pricing-catalog.csv.
+const DEFAULT_WEB_FETCH_CREDITS = 3;
 const DEFAULT_MAX_TOKENS = 4000;
 // Rough chars-per-token heuristic; exact tokenization is model-specific and not worth the cost here.
 const CHARS_PER_TOKEN = 4;
@@ -17,8 +19,9 @@ export function createFetchService(deps: {
   featureFlagsService: FeatureFlagsService;
   creditsService: CreditsService;
   eventsService: EventsService;
+  pricingRepo: Pick<PricingRepository, 'findToolPrice'>;
 }) {
-  const { provider, featureFlagsService, creditsService, eventsService } = deps;
+  const { provider, featureFlagsService, creditsService, eventsService, pricingRepo } = deps;
 
   function parseHttpUrl(urlText: string): URL {
     let url: URL;
@@ -40,9 +43,11 @@ export function createFetchService(deps: {
         throw forbidden(`Tool web_fetch is not available for tier ${user.tier}`, 'tool_not_allowed');
       }
       const url = parseHttpUrl(input.url);
+      const toolPrice = await pricingRepo.findToolPrice('web_fetch');
+      const credits = toolPrice?.credits ?? DEFAULT_WEB_FETCH_CREDITS;
 
       const accountId = await creditsService.resolveAccountId(user.id);
-      const holdId = await creditsService.hold(accountId, WEB_FETCH_CREDITS, {
+      const holdId = await creditsService.hold(accountId, credits, {
         refType: 'tool_request',
         refId: randomUUID(),
       });
@@ -54,7 +59,7 @@ export function createFetchService(deps: {
         await creditsService.release(holdId);
         throw badGateway(`Web fetch failed: ${(error as Error).message}`, 'fetch_failed');
       }
-      await creditsService.settle(holdId, WEB_FETCH_CREDITS);
+      await creditsService.settle(holdId, credits);
 
       const maxChars = (input.maxTokens ?? DEFAULT_MAX_TOKENS) * CHARS_PER_TOKEN;
       const truncated = page.content.length > maxChars;
@@ -63,7 +68,7 @@ export function createFetchService(deps: {
         {
           type: 'tool_request',
           toolName: 'web_fetch',
-          metadata: { creditsCharged: WEB_FETCH_CREDITS, truncated },
+          metadata: { creditsCharged: credits, truncated },
         },
       ]);
 
@@ -73,7 +78,7 @@ export function createFetchService(deps: {
         title: page.title,
         content: truncated ? page.content.slice(0, maxChars) : page.content,
         truncated,
-        creditsCharged: WEB_FETCH_CREDITS,
+        creditsCharged: credits,
       };
     },
   };

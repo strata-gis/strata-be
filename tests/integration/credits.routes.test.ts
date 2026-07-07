@@ -59,7 +59,7 @@ describe('credits balance + ledger', () => {
       headers: { authorization: `Bearer ${user.token}` },
     });
     expect(balance.statusCode).toBe(200);
-    expect(balance.json()).toMatchObject({ available: 1000, held: 0, tier: 'FREE', monthlyCredits: 100_000 });
+    expect(balance.json()).toMatchObject({ available: 1000, held: 0, tier: 'FREE', monthlyCredits: 75_000 });
 
     const ledger = await app.inject({
       method: 'GET',

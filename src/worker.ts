@@ -4,7 +4,9 @@ import { createTaskQueue } from './core/tasks.js';
 /**
  * Cloud Tasks bootstrap entry point. Runtime work is handled by HTTP endpoints under
  * `/internal/tasks/*`; this command schedules idempotent recurring seed tasks such as
- * the monthly credits grant. It is safe to run repeatedly during deploys.
+ * the monthly credits grant and the OpenRouter pricing sync. It is safe to run repeatedly
+ * during deploys. The actual daily/quarterly cadence for `pricing-sync` is driven by a Cloud
+ * Scheduler job configured at the infra level (outside this repo), which re-enqueues this task.
  */
 async function main(): Promise<void> {
   const config = createConfig();
@@ -13,6 +15,11 @@ async function main(): Promise<void> {
     kind: 'credits-grant',
     payload: {},
     taskId: 'credits-grant-bootstrap',
+  });
+  await taskQueue.enqueue({
+    kind: 'pricing-sync',
+    payload: {},
+    taskId: `pricing-sync-${new Date().toISOString().slice(0, 10)}`,
   });
   process.stdout.write(`[tasks] bootstrap ok (driver=${config.TASK_QUEUE_DRIVER})\n`);
 }

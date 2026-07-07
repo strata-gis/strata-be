@@ -20,13 +20,16 @@ export interface GisRunTask {
   runId: string;
 }
 
-export type TaskKind = 'billing-webhook' | 'credits-grant' | 'index-embedding' | 'gis-run';
+export type PricingSyncTask = Record<string, never>;
+
+export type TaskKind = 'billing-webhook' | 'credits-grant' | 'index-embedding' | 'gis-run' | 'pricing-sync';
 
 export type TaskPayloadByKind = {
   'billing-webhook': BillingWebhookTask;
   'credits-grant': CreditsGrantTask;
   'index-embedding': IndexEmbeddingTask;
   'gis-run': GisRunTask;
+  'pricing-sync': PricingSyncTask;
 };
 
 export interface EnqueueTaskInput<K extends TaskKind = TaskKind> {
@@ -50,6 +53,7 @@ const TASK_PATHS: Record<TaskKind, string> = {
   'credits-grant': '/internal/tasks/credits-grant',
   'index-embedding': '/internal/tasks/index-embedding',
   'gis-run': '/internal/tasks/gis-run',
+  'pricing-sync': '/internal/tasks/pricing-sync',
 };
 
 function taskPath(kind: TaskKind): string {

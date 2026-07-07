@@ -5,22 +5,22 @@ import type { ModelsRepository } from '../../src/modules/models/models.repositor
 
 const CATALOG = [
   {
-    modelId: 'managed-plan',
-    label: 'Plan backend',
-    provider: 'strata',
-    creditsPerInput: 3,
-    creditsPerOutput: 15,
-    contextWindow: 200_000,
+    modelId: 'openai/gpt-4o-mini',
+    label: 'GPT-4o mini',
+    provider: 'openrouter',
+    creditsPerInput: 1,
+    creditsPerOutput: 2,
+    contextWindow: 128_000,
     capabilities: ['chat', 'streaming'],
     active: true,
   },
   {
-    modelId: 'gpt-4o',
-    label: 'GPT-4o',
-    provider: 'openai',
-    creditsPerInput: 5,
+    modelId: 'managed-plan',
+    label: 'Strata Managed',
+    provider: 'openrouter',
+    creditsPerInput: 3,
     creditsPerOutput: 15,
-    contextWindow: 128_000,
+    contextWindow: 200_000,
     capabilities: ['chat', 'streaming'],
     active: true,
   },
@@ -35,7 +35,10 @@ function makeFakeRepo(opts: { userId?: string; overrides?: Array<{ modelId: stri
       return CATALOG as never;
     },
     async listPlans() {
-      return [] as never;
+      return [
+        { tier: 'FREE', priceCents: 0, allowedModels: ['managed-plan', 'openai/gpt-4o-mini'] },
+        { tier: 'PRO', priceCents: 2000, allowedModels: ['managed-plan', 'openai/gpt-4o-mini'] },
+      ] as never;
     },
     async findAccountIdByUserId(uid: string) {
       return uid === userId ? { id: 'acc_1' } : null;
@@ -52,21 +55,36 @@ function makeFakeRepo(opts: { userId?: string; overrides?: Array<{ modelId: stri
 }
 
 describe('models.service preferences', () => {
+  it('lists managed models in curated order with Strata as the public provider', async () => {
+    const { repo } = makeFakeRepo();
+    const service = createModelsService({ repo });
+    const result = await service.listModels();
+
+    expect(result.items.map((item) => item.id)).toEqual(['managed-plan', 'openai/gpt-4o-mini']);
+    expect(result.items[0]).toMatchObject({
+      id: 'managed-plan',
+      label: 'Strata Managed',
+      provider: 'strata',
+      tierAvailability: ['FREE', 'PRO'],
+    });
+    expect(result.items[1]?.provider).toBe('strata');
+  });
+
   it('defaults every catalog model to enabled when no override exists', async () => {
     const { repo } = makeFakeRepo();
     const service = createModelsService({ repo });
     const prefs = await service.getPreferences('user_1');
     expect(prefs.items).toEqual([
+      { modelId: 'openai/gpt-4o-mini', enabled: true },
       { modelId: 'managed-plan', enabled: true },
-      { modelId: 'gpt-4o', enabled: true },
     ]);
   });
 
   it('reflects a saved override', async () => {
-    const { repo } = makeFakeRepo({ overrides: [{ modelId: 'gpt-4o', enabled: false }] });
+    const { repo } = makeFakeRepo({ overrides: [{ modelId: 'openai/gpt-4o-mini', enabled: false }] });
     const service = createModelsService({ repo });
     const prefs = await service.getPreferences('user_1');
-    expect(prefs.items).toContainEqual({ modelId: 'gpt-4o', enabled: false });
+    expect(prefs.items).toContainEqual({ modelId: 'openai/gpt-4o-mini', enabled: false });
   });
 
   it('throws 404 for an unknown account', async () => {
@@ -80,9 +98,9 @@ describe('models.service preferences', () => {
   it('sets a preference and persists it', async () => {
     const { repo, stored } = makeFakeRepo();
     const service = createModelsService({ repo });
-    const result = await service.setPreference('user_1', 'gpt-4o', false);
-    expect(result).toEqual({ modelId: 'gpt-4o', enabled: false });
-    expect(stored.get('gpt-4o')).toBe(false);
+    const result = await service.setPreference('user_1', 'openai/gpt-4o-mini', false);
+    expect(result).toEqual({ modelId: 'openai/gpt-4o-mini', enabled: false });
+    expect(stored.get('openai/gpt-4o-mini')).toBe(false);
   });
 
   it('rejects a model that is not in the active catalog', async () => {

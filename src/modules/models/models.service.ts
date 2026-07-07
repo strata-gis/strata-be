@@ -1,8 +1,10 @@
 import { notFound } from '../../core/errors.js';
+import { CURATED_MODELS } from '../pricing/curated-models.js';
 import type { ModelsRepository } from './models.repository.js';
 
 export function createModelsService(deps: { repo: ModelsRepository }) {
   const { repo } = deps;
+  const curatedRank = new Map(CURATED_MODELS.map((model, index) => [model.modelId, index]));
 
   async function resolveAccountId(userId: string): Promise<string> {
     const account = await repo.findAccountIdByUserId(userId);
@@ -15,11 +17,16 @@ export function createModelsService(deps: { repo: ModelsRepository }) {
   return {
     async listModels() {
       const [models, plans] = await Promise.all([repo.listActiveModels(), repo.listPlans()]);
+      const orderedModels = [...models].sort((a, b) => {
+        const rankA = curatedRank.get(a.modelId) ?? Number.MAX_SAFE_INTEGER;
+        const rankB = curatedRank.get(b.modelId) ?? Number.MAX_SAFE_INTEGER;
+        return rankA - rankB || a.modelId.localeCompare(b.modelId);
+      });
       return {
-        items: models.map((model) => ({
+        items: orderedModels.map((model) => ({
           id: model.modelId,
           label: model.label,
-          provider: model.provider,
+          provider: 'strata',
           contextWindow: model.contextWindow,
           priceInCredits: { input: model.creditsPerInput, output: model.creditsPerOutput },
           capabilities: model.capabilities.length > 0
