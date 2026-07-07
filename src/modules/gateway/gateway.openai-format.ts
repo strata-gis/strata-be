@@ -172,6 +172,33 @@ function safeParseJsonObject(text: string | undefined): Record<string, unknown> 
   }
 }
 
+/**
+ * Streaming equivalent of toolCallsToRawMessage: the desktop client's stream parser only understands
+ * Anthropic SSE event types (content_block_start / input_json_delta / content_block_stop /
+ * message_delta) — a synthetic `type:'message'` blob is silently ignored and the agent loop stalls.
+ */
+export function toolCallsToSseEvents(
+  toolCalls: Array<{ id?: string; function?: { name?: string; arguments?: string } }>,
+  usage: { input_tokens: number; output_tokens: number },
+): unknown[] {
+  const events: unknown[] = [];
+  toolCalls.forEach((call, index) => {
+    events.push({
+      type: 'content_block_start',
+      index,
+      content_block: { type: 'tool_use', id: call.id ?? randomUUID(), name: call.function?.name ?? '' },
+    });
+    events.push({
+      type: 'content_block_delta',
+      index,
+      delta: { type: 'input_json_delta', partial_json: call.function?.arguments ?? '{}' },
+    });
+    events.push({ type: 'content_block_stop', index });
+  });
+  events.push({ type: 'message_delta', delta: { stop_reason: 'tool_use' }, usage });
+  return events;
+}
+
 /** Rebuilds an Anthropic-style tool_use message so the SimpleFormat contract stays provider-agnostic. */
 export function toolCallsToRawMessage(
   toolCalls: Array<{ id?: string; function?: { name?: string; arguments?: string } }>,

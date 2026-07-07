@@ -1,6 +1,6 @@
 import type { AppConfig } from '../../core/config.js';
 import { createAppError } from '../../core/errors.js';
-import { contentText, toOpenAiMessages, toOpenAiTools, toolCallsToRawMessage } from './gateway.openai-format.js';
+import { contentText, toOpenAiMessages, toOpenAiTools, toolCallsToRawMessage, toolCallsToSseEvents } from './gateway.openai-format.js';
 import type { ProviderContentBlock, ProviderMessage } from './gateway.openai-format.js';
 import { readSseData } from './gateway.sse.js';
 
@@ -182,7 +182,9 @@ async function* openRouterStream(config: ProviderConfig, input: ProviderCompleti
         output_tokens: event.usage.completion_tokens ?? 0,
       };
       if (sawToolCalls) {
-        yield { raw: toolCallsToRawMessage([...toolCallsByIndex.values()], usage), provider: 'openrouter', model, usage };
+        for (const sseEvent of toolCallsToSseEvents([...toolCallsByIndex.values()], usage)) {
+          yield { raw: sseEvent, provider: 'openrouter', model, usage };
+        }
       } else {
         yield { provider: 'openrouter', model, usage };
       }

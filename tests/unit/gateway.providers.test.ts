@@ -164,6 +164,32 @@ describe('managed gateway provider adapter', () => {
     ]);
   });
 
+  it('streams tool calls as Anthropic SSE events the desktop client can parse', async () => {
+    const fetchMock = vi.fn(async () =>
+      new Response(
+        [
+          'data: ' + JSON.stringify({ choices: [{ delta: { tool_calls: [{ index: 0, id: 'call_9', function: { name: 'web_search', arguments: '{"que' } }] } }] }),
+          'data: ' + JSON.stringify({ choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: 'ry":"caracas"}' } }] } }] }),
+          'data: ' + JSON.stringify({ usage: { prompt_tokens: 12, completion_tokens: 6 } }),
+          'data: [DONE]',
+          '',
+        ].join('\n\n'),
+        { status: 200, headers: { 'content-type': 'text/event-stream' } },
+      ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const adapter = createManagedProviderAdapter({ ...baseConfig, OPENROUTER_API_KEY: 'sk-or-test' });
+    const events = await collect(adapter.stream!(input('openai/gpt-4o-mini')));
+
+    expect(events.map((event) => event.raw)).toEqual([
+      { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'call_9', name: 'web_search' } },
+      { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: '{"query":"caracas"}' } },
+      { type: 'content_block_stop', index: 0 },
+      { type: 'message_delta', delta: { stop_reason: 'tool_use' }, usage: { input_tokens: 12, output_tokens: 6 } },
+    ]);
+  });
+
   it('preserves tool_use/tool_result history on the second agent turn', async () => {
     const fetchMock = vi.fn(async () =>
       new Response(
