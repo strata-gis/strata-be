@@ -2,7 +2,9 @@ import { Type } from 'typebox';
 
 export const GatewayMessage = Type.Object({
   role: Type.String(),
-  content: Type.Union([Type.String(), Type.Array(Type.Unknown())]),
+  // String or content-block array. Not a Type.Union: Fastify's AJV coerceTypes unwraps 1-element
+  // arrays while trying the string branch and then rejects both, 400-ing every single-block message.
+  content: Type.Unsafe<string | unknown[]>(Type.Unknown()),
 });
 
 export const GatewayBody = Type.Object({
