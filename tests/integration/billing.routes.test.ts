@@ -151,6 +151,75 @@ describe('billing', () => {
     expect(canceledSub.json()).toMatchObject({ status: 'CANCELED', tier: 'FREE' });
   });
 
+  it('GET /plans lists only purchasable plans (priceCents > 0), cheapest first', async () => {
+    const res = await app.inject({ method: 'GET', url: '/v1/billing/plans' });
+    expect(res.statusCode).toBe(200);
+    const { plans } = res.json();
+    expect(plans.map((p: { tier: string }) => p.tier)).toEqual(['PRO', 'ULTRA']);
+    expect(plans[0]).toMatchObject({ tier: 'PRO', priceCents: 2000, monthlyCredits: 750_000 });
+  });
+
+  it('buys a credit pack via bank transfer: checkout is a no-op until funds land, then tops up without touching tier', async () => {
+    const user = await registerUser('bank-transfer@example.com');
+
+    const checkout = await app.inject({
+      method: 'POST',
+      url: '/v1/billing/checkout/bank-transfer',
+      headers: { authorization: `Bearer ${user.token}` },
+      payload: { tier: 'PRO' },
+    });
+    expect(checkout.statusCode).toBe(200);
+    expect(checkout.json().url).toBe('https://stripe.test/checkout');
+
+    const sub = await prisma.subscription.findUnique({ where: { accountId: user.accountId } });
+    const customerId = sub!.stripeCustomerId;
+    const proPlan = await prisma.plan.findUnique({ where: { tier: 'PRO' } });
+
+    // checkout.session.completed fires immediately for bank transfers but funds have not landed yet.
+    const completedEvent = {
+      id: 'evt_bt_completed_1',
+      type: 'checkout.session.completed',
+      data: {
+        object: {
+          id: 'cs_bt_1',
+          customer: customerId,
+          metadata: { accountId: user.accountId, tier: 'PRO', kind: 'credit_topup_bank_transfer' },
+        },
+      },
+    };
+    expect((await webhook(completedEvent)).statusCode).toBe(200);
+    await taskQueue.drain(app);
+    const balanceBeforeFunds = await prisma.creditBalance.findUnique({ where: { accountId: user.accountId } });
+    expect(balanceBeforeFunds?.available ?? 0).toBe(0);
+    const accountBeforeFunds = await prisma.account.findUnique({ where: { id: user.accountId } });
+    expect(accountBeforeFunds?.tier).toBe('FREE'); // a credit top-up never upgrades the tier
+
+    // Funds arrive days later.
+    const asyncSucceeded = {
+      id: 'evt_bt_async_1',
+      type: 'checkout.session.async_payment_succeeded',
+      data: {
+        object: {
+          id: 'cs_bt_1',
+          customer: customerId,
+          metadata: { accountId: user.accountId, tier: 'PRO', kind: 'credit_topup_bank_transfer' },
+        },
+      },
+    };
+    expect((await webhook(asyncSucceeded)).statusCode).toBe(200);
+    await taskQueue.drain(app);
+    const balanceAfterFunds = await prisma.creditBalance.findUnique({ where: { accountId: user.accountId } });
+    expect(balanceAfterFunds?.available).toBe(proPlan!.monthlyCredits);
+    const accountAfterFunds = await prisma.account.findUnique({ where: { id: user.accountId } });
+    expect(accountAfterFunds?.tier).toBe('FREE');
+
+    // Replaying the same async event is idempotent (refType+refId dedupe on the checkout session id).
+    expect((await webhook(asyncSucceeded)).statusCode).toBe(200);
+    await taskQueue.drain(app);
+    const balanceAfterReplay = await prisma.creditBalance.findUnique({ where: { accountId: user.accountId } });
+    expect(balanceAfterReplay?.available).toBe(proPlan!.monthlyCredits);
+  });
+
   it('rejects a webhook with an invalid signature (400)', async () => {
     const res = await webhook({ id: 'evt_bad', type: 'invoice.paid', data: { object: {} } }, 'bad');
     expect(res.statusCode).toBe(400);

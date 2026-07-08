@@ -78,4 +78,65 @@ describe('billing event processor', () => {
     expect(calls.grants).toHaveLength(0);
     expect(calls.updateSubscription).toHaveLength(0);
   });
+
+  it('checkout.session.completed for a bank-transfer top-up does not raise the tier', async () => {
+    const { process, calls } = makeHarness();
+    await process({
+      eventId: 'evt_bt_1',
+      type: 'checkout.session.completed',
+      object: {
+        id: 'cs_bt_1',
+        customer: 'cus_1',
+        metadata: { accountId: 'acc1', tier: 'PRO', kind: 'credit_topup_bank_transfer' },
+      },
+    });
+    expect(calls.updateSubscription).toHaveLength(0);
+    expect(calls.setAccountTier).toHaveLength(0);
+    expect(calls.grants).toHaveLength(0);
+  });
+
+  it('checkout.session.async_payment_succeeded grants the plan credits for a bank-transfer top-up', async () => {
+    const { process, calls } = makeHarness();
+    await process({
+      eventId: 'evt_bt_2',
+      type: 'checkout.session.async_payment_succeeded',
+      object: {
+        id: 'cs_bt_1',
+        customer: 'cus_1',
+        metadata: { accountId: 'acc1', tier: 'PRO', kind: 'credit_topup_bank_transfer' },
+      },
+    });
+    expect(calls.grants).toEqual([
+      {
+        accountId: 'acc1',
+        amount: 5_000_000,
+        reason: 'stripe_bank_transfer',
+        refType: 'stripe_checkout_session',
+        refId: 'cs_bt_1',
+      },
+    ]);
+    // it must never touch tier/subscription — it is a pure credit top-up
+    expect(calls.updateSubscription).toHaveLength(0);
+    expect(calls.setAccountTier).toHaveLength(0);
+  });
+
+  it('checkout.session.async_payment_succeeded ignores sessions without the bank-transfer kind', async () => {
+    const { process, calls } = makeHarness();
+    await process({
+      eventId: 'evt_bt_3',
+      type: 'checkout.session.async_payment_succeeded',
+      object: { id: 'cs_sub_1', customer: 'cus_1', metadata: { accountId: 'acc1', tier: 'PRO' } },
+    });
+    expect(calls.grants).toHaveLength(0);
+  });
+
+  it('checkout.session.async_payment_failed is a no-op', async () => {
+    const { process, calls } = makeHarness();
+    await process({
+      eventId: 'evt_bt_4',
+      type: 'checkout.session.async_payment_failed',
+      object: { id: 'cs_bt_2', customer: 'cus_1', metadata: { accountId: 'acc1', tier: 'PRO', kind: 'credit_topup_bank_transfer' } },
+    });
+    expect(calls.grants).toHaveLength(0);
+  });
 });
