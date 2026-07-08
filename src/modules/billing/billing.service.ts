@@ -111,7 +111,12 @@ export function createBillingService(deps: BillingServiceDeps) {
         payment_method_options: {
           customer_balance: {
             funding_type: 'bank_transfer',
-            bank_transfer: { type: 'eu_bank_transfer', eu_bank_transfer: { country: 'IT' } },
+            // `eu_bank_transfer.country` only accepts DE, FR, IE, or NL — it picks which country's
+            // virtual IBAN Stripe issues for the customer to wire to, not the customer's own
+            // country. IT is not a valid value (confirmed against the live Stripe API). SEPA credit
+            // transfers are EU-wide and free/near-instant regardless of the receiving country, so an
+            // Italian payer wiring to a German virtual IBAN works exactly like a domestic transfer.
+            bank_transfer: { type: 'eu_bank_transfer', eu_bank_transfer: { country: 'DE' } },
           },
         },
         line_items: [
