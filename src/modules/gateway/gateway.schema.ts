@@ -17,6 +17,9 @@ export const GatewayBody = Type.Object({
   agent_mode: Type.Optional(Type.String()),
   agentMode: Type.Optional(Type.String()),
   agentRunId: Type.Optional(Type.String()),
+  workspaceId: Type.Optional(Type.String()),
+  sessionId: Type.Optional(Type.String()),
+  persist: Type.Optional(Type.Boolean()),
 });
 
 export const GatewayResponse = Type.Unknown();

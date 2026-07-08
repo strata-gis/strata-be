@@ -93,7 +93,7 @@ describe('workspaces sharing and metadata sync', () => {
       payload: { sessions: [{ id: 's1', title: 'Planning', agent: 'planner', messageCount: 3 }] },
     });
     expect(sync.statusCode).toBe(200);
-    expect(sync.json().items[0]).toMatchObject({ id: 's1', title: 'Planning', contentOptIn: false });
+    expect(sync.json().items[0]).toMatchObject({ id: 's1', title: 'Planning', contentOptIn: true });
 
     const contentBearing = await app.inject({
       method: 'PUT',

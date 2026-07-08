@@ -1,5 +1,6 @@
 import { badRequest, notFound } from '../../core/errors.js';
 import { toJsonValue } from '../../core/json.js';
+import { hasForbiddenContent } from '../../core/privacy.js';
 import type { UserContext } from '../auth/auth.types.js';
 import type { WorkspacesRepository } from './workspaces.repository.js';
 
@@ -41,12 +42,10 @@ function toMember(row: {
   };
 }
 
-const FORBIDDEN_SESSION_KEYS = new Set(['prompt', 'response', 'messages', 'content', 'geometry', 'coordinates']);
+const SESSION_FORBIDDEN_EXTRA_KEYS = ['geometry', 'coordinates'] as const;
 
 function hasForbiddenSessionContent(value: unknown): boolean {
-  if (!value || typeof value !== 'object') return false;
-  if (Array.isArray(value)) return value.some(hasForbiddenSessionContent);
-  return Object.entries(value).some(([key, child]) => FORBIDDEN_SESSION_KEYS.has(key) || hasForbiddenSessionContent(child));
+  return hasForbiddenContent(value, SESSION_FORBIDDEN_EXTRA_KEYS);
 }
 
 function normalizeEmail(email: string): string {
@@ -125,7 +124,8 @@ export function createWorkspacesService(deps: { repo: WorkspacesRepository }) {
           title: session.title ? String(session.title) : undefined,
           agent: session.agent ? String(session.agent) : undefined,
           messageCount: typeof session.messageCount === 'number' ? session.messageCount : 0,
-          contentOptIn: session.contentOptIn === true,
+          // Content persistence defaults to on; clients must explicitly send `false` to opt out.
+          contentOptIn: session.contentOptIn !== false,
         });
       }
       return listSessions(user, id);

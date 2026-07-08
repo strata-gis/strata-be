@@ -1,0 +1,95 @@
+export const READ_ONLY_TOOL_IDS = [
+  'web_search',
+  'web_fetch',
+  'catalog_search',
+  'search_workspace',
+  'read_file',
+  'list_files',
+  'search_files',
+  'list_project_layers',
+  'get_active_canvas_extent',
+  'capture_map_canvas',
+  'read_message_log',
+  'describe_layer',
+  'query_features',
+  'identify_features_at',
+  'index_status',
+] as const;
+
+export const MUTATING_TOOL_IDS = [
+  'set_canvas_extent',
+  'add_layer_from_file',
+  'add_layer_from_service',
+  'run_processing_algorithm',
+  'edit_feature_geometry',
+  'update_feature_attributes',
+  'calculate_field',
+  'batch_update_attributes',
+  'select_features',
+  'manage_project',
+  'configure_snapping',
+  'style_layer',
+  'style_layer_advanced',
+  'create_print_layout',
+  'edit_print_layout',
+  'export_map',
+  'propose_edit',
+  'propose_create_file',
+  'propose_delete_file',
+  'propose_multi_edit',
+  'run_python',
+  'install_python_package',
+  'download_file',
+  'reindex_workspace',
+  'reindex_layers',
+] as const;
+
+export const SERVER_MANAGED_TOOL_IDS = ['web_search', 'web_fetch', 'catalog_search'] as const;
+
+const READ_ONLY_TOOLS = new Set<string>(READ_ONLY_TOOL_IDS);
+const SERVER_MANAGED_TOOLS = new Set<string>(SERVER_MANAGED_TOOL_IDS);
+
+export function normalizeAllowedTools(tools: string[]): string[] {
+  const normalized: string[] = [];
+  const add = (tool: string) => {
+    if (!normalized.includes(tool)) normalized.push(tool);
+  };
+  const addMany = (items: string[]) => items.forEach(add);
+
+  for (const tool of tools) {
+    if (tool === 'search') {
+      addMany(['search_workspace', 'web_search', 'web_fetch', 'catalog_search']);
+    } else if (tool === 'code') {
+      addMany([...MUTATING_TOOL_IDS]);
+    } else if (tool === 'vision') {
+      add('capture_map_canvas');
+    } else {
+      add(tool);
+    }
+  }
+  if (normalized.includes('web_search')) {
+    add('web_fetch');
+    add('catalog_search');
+  }
+  return normalized;
+}
+
+export function isMutatingTool(tool: string): boolean {
+  return !READ_ONLY_TOOLS.has(tool);
+}
+
+export function classifyToolCalls(names: string[]): {
+  readOnly: string[];
+  mutating: string[];
+  serverManaged: string[];
+} {
+  const readOnly: string[] = [];
+  const mutating: string[] = [];
+  const serverManaged: string[] = [];
+  for (const name of names) {
+    if (SERVER_MANAGED_TOOLS.has(name)) serverManaged.push(name);
+    if (isMutatingTool(name)) mutating.push(name);
+    else readOnly.push(name);
+  }
+  return { readOnly, mutating, serverManaged };
+}

@@ -69,11 +69,20 @@ export function createGatewayRoutes(deps: { gatewayService: GatewayService }): F
           let upstreamModel = request.body.model;
           let usage: ProviderCompletion['usage'] | undefined;
           let rawStream = false;
+          // Collected so the settled completion carries tool calls and stop reason:
+          // chat persistence would otherwise see none of them on the SSE path.
+          const toolUseBlocks: unknown[] = [];
+          let stopReason: string | undefined;
           for await (const event of prepared.stream) {
             provider = event.provider;
             upstreamModel = event.model;
             if (event.raw) {
               rawStream = true;
+              const raw = event.raw as Record<string, unknown>;
+              const block = raw.content_block as Record<string, unknown> | undefined;
+              if (raw.type === 'content_block_start' && block?.type === 'tool_use') toolUseBlocks.push(block);
+              const delta = raw.delta as Record<string, unknown> | undefined;
+              if (raw.type === 'message_delta' && typeof delta?.stop_reason === 'string') stopReason = delta.stop_reason;
               reply.raw.write(sseData(event.raw));
             }
             if (event.text) {
@@ -91,7 +100,13 @@ export function createGatewayRoutes(deps: { gatewayService: GatewayService }): F
           }
           const finalUsage = usage ?? { input_tokens: estimateInput(request.body.messages, request.body.system), output_tokens: estimateTokens(text) };
           if (!rawStream) reply.raw.write(sseData({ type: 'message_delta', usage: finalUsage }));
-          await prepared.settle({ text, provider, model: upstreamModel, usage: finalUsage });
+          await prepared.settle({
+            text,
+            provider,
+            model: upstreamModel,
+            usage: finalUsage,
+            raw: toolUseBlocks.length > 0 || stopReason ? { content: toolUseBlocks, stop_reason: stopReason } : undefined,
+          });
           reply.raw.end();
         } catch (error) {
           await prepared.release();

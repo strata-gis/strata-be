@@ -1,4 +1,5 @@
 import type { Tier } from '../../generated/prisma/index.js';
+import { normalizeAllowedTools } from '../../core/tools.js';
 import type { FeatureFlagsRepository } from './feature-flags.repository.js';
 
 export interface TierFeatures {
@@ -7,56 +8,6 @@ export interface TierFeatures {
   rateLimitPerMin: number;
   allowedModels: string[];
   allowedTools: string[];
-}
-
-const MUTATING_TOOL_IDS = [
-  'set_canvas_extent',
-  'add_layer_from_file',
-  'add_layer_from_service',
-  'run_processing_algorithm',
-  'edit_feature_geometry',
-  'update_feature_attributes',
-  'calculate_field',
-  'batch_update_attributes',
-  'select_features',
-  'manage_project',
-  'configure_snapping',
-  'style_layer',
-  'style_layer_advanced',
-  'create_print_layout',
-  'edit_print_layout',
-  'export_map',
-  'propose_edit',
-  'propose_create_file',
-  'propose_delete_file',
-  'propose_multi_edit',
-  'run_python',
-  'install_python_package',
-  'download_file',
-  'reindex_workspace',
-  'reindex_layers',
-];
-
-function normalizeAllowedTools(tools: string[]): string[] {
-  const normalized: string[] = [];
-  const add = (tool: string) => {
-    if (!normalized.includes(tool)) normalized.push(tool);
-  };
-  const addMany = (items: string[]) => items.forEach(add);
-
-  for (const tool of tools) {
-    if (tool === 'search') {
-      addMany(['search_workspace', 'web_search', 'catalog_search']);
-    } else if (tool === 'code') {
-      addMany(MUTATING_TOOL_IDS);
-    } else if (tool === 'vision') {
-      add('capture_map_canvas');
-    } else {
-      add(tool);
-    }
-  }
-  if (normalized.includes('web_search')) add('catalog_search');
-  return normalized;
 }
 
 /**
