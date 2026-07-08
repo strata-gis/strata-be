@@ -2,7 +2,7 @@ import type Stripe from 'stripe';
 import type { AppConfig } from '../../core/config.js';
 import { badRequest, notFound } from '../../core/errors.js';
 import type { BillingWebhookTask } from '../../core/tasks.js';
-import type { Tier } from '../../generated/prisma/index.js';
+import type { Plan, Tier } from '../../generated/prisma/index.js';
 import type { BillingRepository } from './billing.repository.js';
 
 export interface BillingServiceDeps {
@@ -11,6 +11,25 @@ export interface BillingServiceDeps {
   config: Pick<AppConfig, 'BILLING_SUCCESS_URL' | 'BILLING_CANCEL_URL' | 'STRIPE_WEBHOOK_SECRET'>;
   enqueueWebhook: (job: BillingWebhookTask) => Promise<void>;
 }
+
+/**
+ * Fixed line-item description for bank-transfer credit top-ups (Italian "causale"). This is the
+ * closest thing Stripe Checkout lets us control for a manual bank transfer: it is shown to the
+ * customer on the Checkout page and on the receipt/invoice, but — unlike a real bonifico —
+ * the payer's own bank does not enforce it as the wire's free-text reason.
+ */
+export const BANK_TRANSFER_DESCRIPTION = 'Consulenza cartografica + rimborso token';
+
+/** Checkout Session metadata.kind — lets the webhook processor tell a credit top-up apart from a
+ * tier-upgrade subscription checkout (both fire checkout.session.completed / async events). */
+export const BANK_TRANSFER_TOPUP_KIND = 'credit_topup_bank_transfer';
+
+const toPlanSummary = (plan: Plan) => ({
+  tier: plan.tier,
+  name: plan.name,
+  priceCents: plan.priceCents,
+  monthlyCredits: plan.monthlyCredits,
+});
 
 /**
  * Billing business logic: Stripe Checkout/Portal session creation, subscription read, and webhook
@@ -69,6 +88,57 @@ export function createBillingService(deps: BillingServiceDeps) {
         throw badRequest('Stripe did not return a checkout URL', 'checkout_failed');
       }
       return { url: session.url };
+    },
+
+    /**
+     * One-off credit top-up paid by SEPA bank transfer (bonifico). Unlike `createCheckout`, this is
+     * always `mode: 'payment'` — Stripe does not support bank transfers on recurring subscriptions —
+     * and it never changes `Account.tier`: it only tops up the account's credit balance by the
+     * chosen plan's `monthlyCredits`, using the plan catalog purely as a price/credits list.
+     */
+    async createBankTransferCheckout(userId: string, tier: Tier): Promise<{ url: string }> {
+      const stripeClient = requireStripe();
+      const account = await resolveAccount(userId);
+      const plan = await repo.findPlanByTier(tier);
+      if (!plan || plan.priceCents <= 0) {
+        throw badRequest(`Tier ${tier} is not purchasable`, 'plan_not_purchasable');
+      }
+      const customer = await ensureCustomer(account.id);
+      const session = await stripeClient.checkout.sessions.create({
+        mode: 'payment',
+        customer,
+        payment_method_types: ['customer_balance'],
+        payment_method_options: {
+          customer_balance: {
+            funding_type: 'bank_transfer',
+            bank_transfer: { type: 'eu_bank_transfer', eu_bank_transfer: { country: 'IT' } },
+          },
+        },
+        line_items: [
+          {
+            quantity: 1,
+            price_data: {
+              currency: 'eur',
+              unit_amount: plan.priceCents,
+              product_data: { name: `${plan.name} — pacchetto crediti`, description: BANK_TRANSFER_DESCRIPTION },
+            },
+          },
+        ],
+        payment_intent_data: { description: BANK_TRANSFER_DESCRIPTION },
+        success_url: config.BILLING_SUCCESS_URL,
+        cancel_url: config.BILLING_CANCEL_URL,
+        metadata: { accountId: account.id, tier, kind: BANK_TRANSFER_TOPUP_KIND },
+      });
+      if (!session.url) {
+        throw badRequest('Stripe did not return a checkout URL', 'checkout_failed');
+      }
+      return { url: session.url };
+    },
+
+    /** Public catalog of purchasable plans (price + credits) — reused as the credit-pack list. */
+    async listPlans(): Promise<{ plans: ReturnType<typeof toPlanSummary>[] }> {
+      const plans = await repo.listPurchasablePlans();
+      return { plans: plans.map(toPlanSummary) };
     },
 
     async createPortal(userId: string): Promise<{ url: string }> {

@@ -2,6 +2,7 @@ import type { SubscriptionStatus, Tier } from '../../generated/prisma/index.js';
 import type { BillingWebhookTask } from '../../core/tasks.js';
 import type { CreditsService } from '../credits/credits.service.js';
 import type { BillingRepository } from './billing.repository.js';
+import { BANK_TRANSFER_TOPUP_KIND } from './billing.service.js';
 
 /** Map a Stripe subscription status string to our enum (default INCOMPLETE). */
 function mapStatus(status: string): SubscriptionStatus {
@@ -19,13 +20,20 @@ function mapStatus(status: string): SubscriptionStatus {
   }
 }
 
-type CheckoutSession = { customer?: string; subscription?: string; metadata?: { accountId?: string; tier?: string } };
+type CheckoutSession = {
+  id?: string;
+  customer?: string;
+  subscription?: string;
+  metadata?: { accountId?: string; tier?: string; kind?: string };
+};
 type StripeSubscription = { customer?: string; status?: string; current_period_end?: number };
 type Invoice = { id?: string; customer?: string };
 
 /**
  * Cloud Task Stripe event processor (tasks are at-least-once, so every effect is idempotent):
- * - checkout.session.completed → raise Account.tier + activate the Subscription
+ * - checkout.session.completed → raise Account.tier + activate the Subscription (subscription checkout only)
+ * - checkout.session.async_payment_succeeded → grant the credit pack for a bank-transfer top-up once funds land
+ * - checkout.session.async_payment_failed → no-op (log only); nothing was ever granted
  * - customer.subscription.updated/deleted → sync status + period end
  * - invoice.paid → grant the tier's monthly credits (idempotent on refType+refId=invoice.id)
  */
@@ -35,10 +43,34 @@ export function createBillingEventProcessor(deps: {
 }) {
   const { repo, creditsService } = deps;
 
+  async function grantBankTransferTopup(session: CheckoutSession): Promise<void> {
+    const accountId = session.metadata?.accountId;
+    const tier = session.metadata?.tier as Tier | undefined;
+    if (!accountId || !tier || !session.id) {
+      return;
+    }
+    const plan = await repo.findPlanByTier(tier);
+    if (!plan || plan.monthlyCredits <= 0) {
+      return;
+    }
+    await creditsService.grant({
+      accountId,
+      amount: plan.monthlyCredits,
+      reason: 'stripe_bank_transfer',
+      refType: 'stripe_checkout_session',
+      refId: session.id,
+    });
+  }
+
   return async function processBillingEvent(job: BillingWebhookTask): Promise<void> {
     switch (job.type) {
       case 'checkout.session.completed': {
         const session = job.object as CheckoutSession;
+        // Bank-transfer top-ups only complete the *checkout*, not the payment — the payer's bank
+        // still needs days to move the funds. Nothing to grant/upgrade yet; wait for the async event.
+        if (session.metadata?.kind === BANK_TRANSFER_TOPUP_KIND) {
+          return;
+        }
         const accountId = session.metadata?.accountId;
         const tier = session.metadata?.tier as Tier | undefined;
         if (!accountId || !tier) {
@@ -52,6 +84,17 @@ export function createBillingEventProcessor(deps: {
         await repo.setAccountTier(accountId, tier);
         return;
       }
+
+      case 'checkout.session.async_payment_succeeded': {
+        const session = job.object as CheckoutSession;
+        if (session.metadata?.kind === BANK_TRANSFER_TOPUP_KIND) {
+          await grantBankTransferTopup(session);
+        }
+        return;
+      }
+
+      case 'checkout.session.async_payment_failed':
+        return; // funds never arrived — nothing was granted, nothing to undo
 
       case 'customer.subscription.updated':
       case 'customer.subscription.deleted': {

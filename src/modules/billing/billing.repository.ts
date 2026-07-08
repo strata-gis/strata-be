@@ -44,6 +44,11 @@ export function createBillingRepository(prisma: Database) {
       return prisma.plan.findUnique({ where: { tier } });
     },
 
+    /** Plans with a positive price are the ones a customer can actually purchase. */
+    listPurchasablePlans() {
+      return prisma.plan.findMany({ where: { priceCents: { gt: 0 } }, orderBy: { priceCents: 'asc' } });
+    },
+
     /** Idempotency guard — throws P2002 when the event id was already accepted. */
     recordWebhookEvent(eventId: string, type: string) {
       return prisma.processedWebhookEvent.create({ data: { eventId, type } });

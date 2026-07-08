@@ -3,12 +3,16 @@ import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
 import { errorResponses } from '../../core/schemas.js';
 import type { BillingService } from './billing.service.js';
 import {
+  BankTransferCheckoutBody,
   CheckoutBody,
   CheckoutResponse,
+  PlanListResponse,
   PortalResponse,
   SubscriptionResponse,
   WebhookResponse,
 } from './billing.schema.js';
+
+const sensitiveRateLimit = { rateLimit: { max: 10, timeWindow: '1 minute' } };
 
 /**
  * Billing routes (B1 Stripe). Mounted under /v1/billing. The webhook lives in an encapsulated child
@@ -20,6 +24,18 @@ export function createBillingRoutes(deps: { billingService: BillingService }): F
 
   return async (fastify) => {
     const app = fastify.withTypeProvider<TypeBoxTypeProvider>();
+
+    app.get(
+      '/plans',
+      {
+        schema: {
+          tags: ['billing'],
+          summary: 'List purchasable plans (price + credits) — public, no auth required',
+          response: { 200: PlanListResponse, ...errorResponses },
+        },
+      },
+      async () => billingService.listPlans(),
+    );
 
     app.post(
       '/checkout',
@@ -34,6 +50,22 @@ export function createBillingRoutes(deps: { billingService: BillingService }): F
         },
       },
       async (request) => billingService.createCheckout(request.user.id, request.body.tier),
+    );
+
+    app.post(
+      '/checkout/bank-transfer',
+      {
+        preHandler: app.authenticate,
+        config: sensitiveRateLimit,
+        schema: {
+          tags: ['billing'],
+          summary: 'Create a one-off Stripe Checkout session to buy a credit pack via SEPA bank transfer',
+          security: [{ bearerAuth: [] }],
+          body: BankTransferCheckoutBody,
+          response: { 200: CheckoutResponse, ...errorResponses },
+        },
+      },
+      async (request) => billingService.createBankTransferCheckout(request.user.id, request.body.tier),
     );
 
     app.get(
