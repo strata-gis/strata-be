@@ -26,6 +26,20 @@ const fakeProvider: GatewayProviderAdapter = {
       usage: { input_tokens: 8, output_tokens: 13 },
     };
   },
+  async *stream(input) {
+    providerCalls.push({ model: input.model, maxTokens: input.maxTokens });
+    const base = { provider: 'fake-provider', model: `fake-${input.model}` };
+    // Anthropic-style tool_use SSE sequence, mirroring openRouterStream's shape.
+    if (String(input.messages.at(-1)?.content ?? '').includes('with tools')) {
+      yield { ...base, raw: { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'toolu_1', name: 'web_search' } } };
+      yield { ...base, raw: { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: '{"query":"parks"}' } } };
+      yield { ...base, raw: { type: 'content_block_stop', index: 0 } };
+      yield { ...base, raw: { type: 'message_delta', delta: { stop_reason: 'tool_use' }, usage: { input_tokens: 8, output_tokens: 13 } }, usage: { input_tokens: 8, output_tokens: 13 } };
+      return;
+    }
+    yield { ...base, text: `Adapter response for ${input.messages.at(-1)?.content ?? ''}` };
+    yield { ...base, usage: { input_tokens: 8, output_tokens: 13 } };
+  },
 };
 
 const auth = () => ({ authorization: `Bearer ${token}` });
@@ -218,6 +232,36 @@ describe('B3/B4 workspaces and cloud index', () => {
       outcome: 'ok',
     });
     expect(JSON.stringify(metadata)).not.toContain('Persist this turn');
+  });
+
+  it('captures tool calls and stop reason when persisting streamed turns', async () => {
+    const gatewayChat = await app.inject({
+      method: 'POST',
+      url: '/ai/messages',
+      headers: auth(),
+      payload: {
+        model: 'managed-plan',
+        stream: true,
+        workspaceId,
+        sessionId: 's1',
+        messages: [{ role: 'user', content: 'Search parks with tools' }],
+      },
+    });
+    expect(gatewayChat.statusCode).toBe(200);
+    expect(gatewayChat.body).toContain('tool_use');
+
+    const session = await prisma.chatSession.findFirst({
+      where: { workspaceId, externalId: 's1' },
+      include: { messages: { orderBy: { sequence: 'asc' } } },
+    });
+    const assistant = session?.messages.at(-1);
+    expect(assistant?.role).toBe('assistant');
+    expect(assistant?.stopReason).toBe('tool_use');
+    expect(assistant?.toolCalls).toEqual([
+      { name: 'web_search', toolUseId: 'toolu_1', outcome: 'ok', isMutating: false },
+    ]);
+    // The tool input JSON streamed to the client must not be persisted.
+    expect(JSON.stringify(assistant?.toolCalls)).not.toContain('parks');
   });
 
   it('embeds, indexes, searches, and rejects geometry payloads', async () => {
