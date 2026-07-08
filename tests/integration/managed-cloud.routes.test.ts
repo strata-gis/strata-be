@@ -218,7 +218,9 @@ describe('B3/B4 workspaces and cloud index', () => {
     });
     expect(session?.messages).toHaveLength(2);
     expect(session?.messages.map((message) => message.role)).toEqual(['user', 'assistant']);
-    expect(session?.messages.every((message) => message.content === null)).toBe(true);
+    // contentOptIn defaults to true, so gateway turns persist message text unless the session opts out.
+    expect(session?.messages[0]?.content).toBe('Persist this turn');
+    expect(session?.messages[1]?.content).toBe('Adapter response for Persist this turn');
     expect(session?.messageCount).toBe(2);
 
     const event = await prisma.event.findFirst({

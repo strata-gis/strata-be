@@ -124,7 +124,8 @@ export function createWorkspacesService(deps: { repo: WorkspacesRepository }) {
           title: session.title ? String(session.title) : undefined,
           agent: session.agent ? String(session.agent) : undefined,
           messageCount: typeof session.messageCount === 'number' ? session.messageCount : 0,
-          contentOptIn: session.contentOptIn === true,
+          // Content persistence defaults to on; clients must explicitly send `false` to opt out.
+          contentOptIn: session.contentOptIn !== false,
         });
       }
       return listSessions(user, id);

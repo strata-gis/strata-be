@@ -450,7 +450,7 @@ model ChatSession {
   title        String?
   agent        String?
   messageCount Int           @default(0)
-  contentOptIn Boolean       @default(false)
+  contentOptIn Boolean       @default(true)
   messages     ChatMessage[]
 
   createdAt DateTime @default(now())
