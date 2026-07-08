@@ -108,6 +108,16 @@ export function createCreditsRepository(prisma: Database) {
       });
     },
 
+    /** Most recent positive GRANT amount — the reference the low-balance ("80% used") warning is
+     * computed against (e.g. bought €20 = 20k credits → warn at 4k left). Null if never granted. */
+    findLastGrantAmount(accountId: string, client: PrismaLike = prisma) {
+      return client.creditLedger.findFirst({
+        where: { accountId, type: 'GRANT', amount: { gt: 0 } },
+        orderBy: { createdAt: 'desc' },
+        select: { amount: true },
+      });
+    },
+
     /** Cursor page over the ledger, newest first. Fetches limit+1 to compute the next cursor. */
     findLedgerPage(accountId: string, opts: { cursor?: string; limit: number }) {
       return prisma.creditLedger.findMany({

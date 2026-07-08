@@ -29,32 +29,27 @@ afterAll(async () => {
 });
 
 describe('credits-grant job', () => {
-  it('grants the FREE monthly credits exactly once per period', async () => {
+  it('no longer credits FREE accounts (prepaid model: new users get the one-off signup starter)', async () => {
+    // FREE.monthlyCredits is 0 under the credit-pack model, so the periodic grant is a no-op: no
+    // balance, no MonthlyGrant row. Free credits now come once at signup, not monthly.
     const user = await prisma.user.create({
       data: { email: 'grant-free@example.com', account: { create: {} } },
       include: { account: true },
     });
     const accountId = user.account!.id;
     const freePlan = await prisma.plan.findUnique({ where: { tier: 'FREE' } });
-    const expected = freePlan!.monthlyCredits;
+    expect(freePlan!.monthlyCredits).toBe(0);
 
     await taskQueue.enqueue({ kind: 'credits-grant', payload: {} });
     expect(taskQueue.pendingCount()).toBe(1);
     await taskQueue.drain(app);
-    const afterFirst = await prisma.creditBalance.findUnique({ where: { accountId } });
-    expect(afterFirst?.available).toBe(expected);
 
-    // A MonthlyGrant row records the period.
+    const balance = await prisma.creditBalance.findUnique({ where: { accountId } });
+    expect(balance).toBeNull();
     const grantRow = await prisma.monthlyGrant.findUnique({
       where: { accountId_period: { accountId, period: currentPeriod() } },
     });
-    expect(grantRow?.amount).toBe(expected);
-
-    // Re-running the same period must not double-credit.
-    await taskQueue.enqueue({ kind: 'credits-grant', payload: {} });
-    await taskQueue.drain(app);
-    const afterSecond = await prisma.creditBalance.findUnique({ where: { accountId } });
-    expect(afterSecond?.available).toBe(expected);
+    expect(grantRow).toBeNull();
   });
 
   it('does not grant PRO accounts — their monthly credits come only from the Stripe invoice.paid webhook', async () => {

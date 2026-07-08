@@ -63,6 +63,9 @@ async function registerUser(email: string) {
   const res = await app.inject({ method: 'POST', url: '/v1/auth/register', payload: { email, password: 'supersecret123' } });
   expect(res.statusCode).toBe(201);
   const user = await prisma.user.findUnique({ where: { email }, include: { account: true } });
+  // Drop signup starter credits so top-up/grant assertions start from a base of 0.
+  await prisma.creditLedger.deleteMany({ where: { accountId: user!.account!.id, refType: 'signup_starter' } });
+  await prisma.creditBalance.updateMany({ where: { accountId: user!.account!.id }, data: { available: 0 } });
   return { token: res.json().accessToken as string, accountId: user!.account!.id };
 }
 
@@ -156,10 +159,10 @@ describe('billing', () => {
     expect(res.statusCode).toBe(200);
     const { plans } = res.json();
     expect(plans.map((p: { tier: string }) => p.tier)).toEqual(['PRO', 'ULTRA']);
-    expect(plans[0]).toMatchObject({ tier: 'PRO', priceCents: 2000, monthlyCredits: 750_000 });
+    expect(plans[0]).toMatchObject({ tier: 'PRO', priceCents: 2000, monthlyCredits: 20_000 });
   });
 
-  it('buys a credit pack via bank transfer: checkout is a no-op until funds land, then tops up without touching tier', async () => {
+  it('buys a credit pack via bank transfer: checkout is a no-op until funds land, then tops up and unlocks tier', async () => {
     const user = await registerUser('bank-transfer@example.com');
 
     const checkout = await app.inject({
@@ -211,7 +214,7 @@ describe('billing', () => {
     const balanceAfterFunds = await prisma.creditBalance.findUnique({ where: { accountId: user.accountId } });
     expect(balanceAfterFunds?.available).toBe(proPlan!.monthlyCredits);
     const accountAfterFunds = await prisma.account.findUnique({ where: { id: user.accountId } });
-    expect(accountAfterFunds?.tier).toBe('FREE');
+    expect(accountAfterFunds?.tier).toBe('PRO'); // first purchase unlocks Standard/Pro (FREE → PRO)
 
     // Replaying the same async event is idempotent (refType+refId dedupe on the checkout session id).
     expect((await webhook(asyncSucceeded)).statusCode).toBe(200);

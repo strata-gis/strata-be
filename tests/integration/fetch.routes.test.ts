@@ -18,6 +18,9 @@ async function registerUser(email: string): Promise<{ token: string; userId: str
   const res = await app.inject({ method: 'POST', url: '/v1/auth/register', payload: { email, password: 'supersecret123' } });
   expect(res.statusCode).toBe(201);
   const user = await prisma.user.findUnique({ where: { email }, include: { account: true } });
+  // Drop signup starter credits so the test controls the balance explicitly (base 0), ledger reconciled.
+  await prisma.creditLedger.deleteMany({ where: { accountId: user!.account!.id, refType: 'signup_starter' } });
+  await prisma.creditBalance.updateMany({ where: { accountId: user!.account!.id }, data: { available: 0 } });
   return { token: res.json().accessToken, userId: user!.id, accountId: user!.account!.id };
 }
 

@@ -17,6 +17,16 @@ export const BankTransferCheckoutBody = Type.Object(
   { $id: 'BankTransferCheckoutBody', additionalProperties: false },
 );
 
+/**
+ * Card credit top-up. `amountCents` covers both the fixed packs (client sends 2000/5000) and the
+ * custom slider (any value in range). Floor €20, cap €1000. Credits are computed server-side at the
+ * peg, so the client never dictates how many credits it gets.
+ */
+export const TopupCheckoutBody = Type.Object(
+  { amountCents: Type.Integer({ minimum: 2000, maximum: 100000, description: 'Euro cents to charge (€20–€1000)' }) },
+  { $id: 'TopupCheckoutBody', additionalProperties: false },
+);
+
 const PlanSummary = Type.Object(
   {
     tier: TierSchema,

@@ -68,13 +68,29 @@ function makeFakeRepo() {
 const config = { ACCESS_TOKEN_TTL: 900, REFRESH_TOKEN_TTL: 3600 };
 const signAccessToken = (p: { sub: string }) => `jwt.${p.sub}`;
 
+/** Records the account ids the starter grant was fired for, so tests can assert it ran once. */
+function makeFakeCredits() {
+  const starterGrants: string[] = [];
+  return {
+    starterGrants,
+    service: {
+      async grantSignupStarter(accountId: string) {
+        starterGrants.push(accountId);
+        return true;
+      },
+    },
+  };
+}
+
 function makeService() {
-  return createAuthService({ repo: makeFakeRepo(), config, signAccessToken });
+  const credits = makeFakeCredits();
+  const service = createAuthService({ repo: makeFakeRepo(), config, signAccessToken, creditsService: credits.service });
+  return { service, credits };
 }
 
 describe('auth.service', () => {
-  it('registers a user and issues tokens', async () => {
-    const service = makeService();
+  it('registers a user, issues tokens, and grants the signup starter once', async () => {
+    const { service, credits } = makeService();
     const { tokens, user } = await service.register({ email: 'A@Example.com ', password: 'supersecret' });
     expect(user.email).toBe('a@example.com'); // normalized
     expect(user.tier).toBe('FREE');
@@ -82,10 +98,11 @@ describe('auth.service', () => {
     expect(tokens.expiresIn).toBe(900);
     expect(tokens.accessToken).toContain('jwt.');
     expect(tokens.refreshToken).toBeTruthy();
+    expect(credits.starterGrants).toHaveLength(1); // free credits granted at signup
   });
 
   it('rejects duplicate email with a 409 AppError', async () => {
-    const service = makeService();
+    const { service } = makeService();
     await service.register({ email: 'dup@example.com', password: 'supersecret' });
     await expect(service.register({ email: 'dup@example.com', password: 'supersecret' })).rejects.toSatisfy(
       (e: unknown) => isAppError(e) && e.statusCode === 409 && e.code === 'email_taken',
@@ -93,7 +110,7 @@ describe('auth.service', () => {
   });
 
   it('logs in with correct password and rejects wrong password', async () => {
-    const service = makeService();
+    const { service } = makeService();
     await service.register({ email: 'login@example.com', password: 'supersecret' });
     const ok = await service.login({ email: 'login@example.com', password: 'supersecret' });
     expect(ok.tokens.accessToken).toBeTruthy();
@@ -104,7 +121,7 @@ describe('auth.service', () => {
   });
 
   it('rotates the refresh token (old one becomes invalid)', async () => {
-    const service = makeService();
+    const { service } = makeService();
     const { tokens } = await service.register({ email: 'rot@example.com', password: 'supersecret' });
     const refreshed = await service.refresh(tokens.refreshToken);
     expect(refreshed.tokens.refreshToken).not.toBe(tokens.refreshToken);
@@ -114,7 +131,7 @@ describe('auth.service', () => {
   });
 
   it('mints and authenticates an opaque API token; rejects unknown tokens', async () => {
-    const service = makeService();
+    const { service } = makeService();
     const { user } = await service.register({ email: 'tok@example.com', password: 'supersecret' });
     const minted = await service.mintApiToken(user.id, 'desktop');
     expect(minted.token).toMatch(/^strata_/);

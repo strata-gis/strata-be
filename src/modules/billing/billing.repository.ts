@@ -15,6 +15,10 @@ export function createBillingRepository(prisma: Database) {
       return prisma.account.findUnique({ where: { userId }, select: { id: true, tier: true } });
     },
 
+    findAccountById(accountId: string) {
+      return prisma.account.findUnique({ where: { id: accountId }, select: { id: true, tier: true } });
+    },
+
     findSubscriptionByAccount(accountId: string) {
       return prisma.subscription.findUnique({ where: { accountId } });
     },

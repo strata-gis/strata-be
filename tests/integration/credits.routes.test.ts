@@ -20,7 +20,15 @@ async function registerUser(email: string): Promise<{ token: string; userId: str
   const res = await app.inject({ method: 'POST', url: '/v1/auth/register', payload: { email, password: 'supersecret123' } });
   expect(res.statusCode).toBe(201);
   const user = await prisma.user.findUnique({ where: { email }, include: { account: true } });
+  await clearStarter(user!.account!.id);
   return { token: res.json().accessToken, userId: user!.id, accountId: user!.account!.id };
+}
+
+/** Drops the signup starter credits so each test controls the balance explicitly (base 0). Keeps the
+ * ledger reconciled by removing both the GRANT row and the balance it produced. */
+async function clearStarter(accountId: string): Promise<void> {
+  await prisma.creditLedger.deleteMany({ where: { accountId, refType: 'signup_starter' } });
+  await prisma.creditBalance.updateMany({ where: { accountId }, data: { available: 0 } });
 }
 
 /** Direct account creation for cases that don't need a session token (keeps off the sensitive rate limit). */
@@ -49,6 +57,19 @@ afterAll(async () => {
 });
 
 describe('credits balance + ledger', () => {
+  it('grants the one-off signup starter to a freshly registered user', async () => {
+    // Register WITHOUT the clearStarter helper so we observe the real signup grant.
+    const email = 'starter@example.com';
+    const res = await app.inject({ method: 'POST', url: '/v1/auth/register', payload: { email, password: 'supersecret123' } });
+    expect(res.statusCode).toBe(201);
+    const balance = await app.inject({
+      method: 'GET',
+      url: '/v1/credits/balance',
+      headers: { authorization: `Bearer ${res.json().accessToken}` },
+    });
+    expect(balance.json()).toMatchObject({ available: 1000, tier: 'FREE', status: 'ok' });
+  });
+
   it('reflects a grant in balance and ledger', async () => {
     const user = await registerUser('credits-a@example.com');
     await credits.grant({ accountId: user.accountId, amount: 1000, reason: 'test' });
@@ -59,7 +80,7 @@ describe('credits balance + ledger', () => {
       headers: { authorization: `Bearer ${user.token}` },
     });
     expect(balance.statusCode).toBe(200);
-    expect(balance.json()).toMatchObject({ available: 1000, held: 0, tier: 'FREE', monthlyCredits: 75_000 });
+    expect(balance.json()).toMatchObject({ available: 1000, held: 0, tier: 'FREE', monthlyCredits: 0 });
 
     const ledger = await app.inject({
       method: 'GET',
@@ -149,7 +170,7 @@ describe('feature-flags', () => {
     const body = res.json();
     expect(body.tier).toBe('FREE');
     expect(body.allowedModels).toContain('managed-plan');
-    expect(body.monthlyCredits).toBeGreaterThan(0);
+    expect(body.monthlyCredits).toBe(0); // prepaid model: FREE has no monthly quota, only the one-off starter
   });
 });
 

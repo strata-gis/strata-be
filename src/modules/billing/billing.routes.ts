@@ -9,6 +9,7 @@ import {
   PlanListResponse,
   PortalResponse,
   SubscriptionResponse,
+  TopupCheckoutBody,
   WebhookResponse,
 } from './billing.schema.js';
 
@@ -50,6 +51,22 @@ export function createBillingRoutes(deps: { billingService: BillingService }): F
         },
       },
       async (request) => billingService.createCheckout(request.user.id, request.body.tier),
+    );
+
+    app.post(
+      '/checkout/topup',
+      {
+        preHandler: app.authenticate,
+        config: sensitiveRateLimit,
+        schema: {
+          tags: ['billing'],
+          summary: 'Create a one-off card Checkout session to buy credits (fixed pack or custom amount)',
+          security: [{ bearerAuth: [] }],
+          body: TopupCheckoutBody,
+          response: { 200: CheckoutResponse, ...errorResponses },
+        },
+      },
+      async (request) => billingService.createCardTopupCheckout(request.user.id, request.body.amountCents),
     );
 
     app.post(

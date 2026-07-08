@@ -3,6 +3,7 @@ import type { AppConfig } from '../../core/config.js';
 import { badRequest, notFound } from '../../core/errors.js';
 import type { BillingWebhookTask } from '../../core/tasks.js';
 import type { Plan, Tier } from '../../generated/prisma/index.js';
+import { creditsForCents, MIN_TOPUP_EUR_CENTS } from '../credits/credit-economics.js';
 import type { BillingRepository } from './billing.repository.js';
 
 export interface BillingServiceDeps {
@@ -23,6 +24,10 @@ export const BANK_TRANSFER_DESCRIPTION = 'Consulenza cartografica + rimborso tok
 /** Checkout Session metadata.kind — lets the webhook processor tell a credit top-up apart from a
  * tier-upgrade subscription checkout (both fire checkout.session.completed / async events). */
 export const BANK_TRANSFER_TOPUP_KIND = 'credit_topup_bank_transfer';
+
+/** Card top-up: pays synchronously, so credits are granted on checkout.session.completed. The exact
+ * credit amount rides in metadata.credits (server-computed at the €0.001/credit peg). */
+export const CARD_TOPUP_KIND = 'credit_topup_card';
 
 const toPlanSummary = (plan: Plan) => ({
   tier: plan.tier,
@@ -133,6 +138,45 @@ export function createBillingService(deps: BillingServiceDeps) {
         success_url: config.BILLING_SUCCESS_URL,
         cancel_url: config.BILLING_CANCEL_URL,
         metadata: { accountId: account.id, tier, kind: BANK_TRANSFER_TOPUP_KIND },
+      });
+      if (!session.url) {
+        throw badRequest('Stripe did not return a checkout URL', 'checkout_failed');
+      }
+      return { url: session.url };
+    },
+
+    /**
+     * One-off credit top-up paid by card — the default purchase path. Covers both the fixed packs
+     * (route passes the plan's priceCents) and the custom slider (arbitrary amount ≥ €20). Always
+     * `mode: 'payment'`; the credit amount is computed here at the €0.001/credit peg and carried in
+     * metadata so the webhook grants exactly what was charged. The first purchase unlocks Standard/Pro.
+     */
+    async createCardTopupCheckout(userId: string, amountCents: number): Promise<{ url: string }> {
+      const stripeClient = requireStripe();
+      if (!Number.isInteger(amountCents) || amountCents < MIN_TOPUP_EUR_CENTS) {
+        throw badRequest(`Minimum top-up is €${MIN_TOPUP_EUR_CENTS / 100}`, 'topup_below_minimum');
+      }
+      const account = await resolveAccount(userId);
+      const customer = await ensureCustomer(account.id);
+      const credits = creditsForCents(amountCents);
+      const session = await stripeClient.checkout.sessions.create({
+        mode: 'payment',
+        customer,
+        payment_method_types: ['card'],
+        line_items: [
+          {
+            quantity: 1,
+            price_data: {
+              currency: 'eur',
+              unit_amount: amountCents,
+              product_data: { name: `Strata — ${credits} crediti` },
+            },
+          },
+        ],
+        payment_intent_data: { description: `Ricarica ${credits} crediti Strata` },
+        success_url: config.BILLING_SUCCESS_URL,
+        cancel_url: config.BILLING_CANCEL_URL,
+        metadata: { accountId: account.id, kind: CARD_TOPUP_KIND, credits: String(credits) },
       });
       if (!session.url) {
         throw badRequest('Stripe did not return a checkout URL', 'checkout_failed');
