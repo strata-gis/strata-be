@@ -34,7 +34,8 @@ Integration tests must pass locally on Docker (`docker compose` + `migrate deplo
 
 ### Production data safety in tests
 
-- **Forbidden** in production: `migrate dev`, `migrate reset`, `db push`, seed scripts, truncate, or bulk delete
+- **Forbidden** in production: `migrate dev`, `migrate reset`, `db push`, manual seed scripts, truncate, or bulk delete
+- **Exception:** the idempotent catalog seed in `.github/workflows/db-deploy.yml` (post-CI on `main`) — upsert only on `Plan`, `ModelPrice`, `ToolPrice`, `PricingConfig`, `AgentPreset`; never touches user/business rows; `ModelPrice` updates preserve `creditsPerInput`/`creditsPerOutput` on existing rows
 - **Allowed** in production smoke: read-only queries via existing API endpoints
 - Ephemeral writes require explicit approval, identifiable test markers (e.g. prefix `__test_`), and post-run cleanup verification
 

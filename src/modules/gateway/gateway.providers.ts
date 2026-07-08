@@ -1,14 +1,10 @@
-import { randomUUID } from 'node:crypto';
 import type { AppConfig } from '../../core/config.js';
 import { createAppError } from '../../core/errors.js';
+import { contentText, toOpenAiMessages, toOpenAiTools, toolCallsToRawMessage, toolCallsToSseEvents } from './gateway.openai-format.js';
+import type { ProviderContentBlock, ProviderMessage } from './gateway.openai-format.js';
 import { readSseData } from './gateway.sse.js';
 
-export type ProviderContentBlock = unknown;
-
-export interface ProviderMessage {
-  role: string;
-  content: string | ProviderContentBlock[];
-}
+export type { ProviderContentBlock, ProviderMessage } from './gateway.openai-format.js';
 
 export interface ProviderCompletionInput {
   model: string;
@@ -50,19 +46,6 @@ function estimateTokens(text: string): number {
   return Math.max(1, Math.ceil(text.length / 4));
 }
 
-function contentText(content: string | ProviderContentBlock[]): string {
-  if (typeof content === 'string') return content;
-  return content
-    .map((block) => {
-      if (!block || typeof block !== 'object') return '';
-      const record = block as Record<string, unknown>;
-      if (typeof record.text === 'string') return record.text;
-      if (typeof record.content === 'string') return record.content;
-      return '';
-    })
-    .join('');
-}
-
 function lastUserMessage(messages: ProviderMessage[]): string {
   const message = [...messages].reverse().find((candidate) => candidate.role === 'user') ?? messages.at(-1);
   return message ? contentText(message.content) : '';
@@ -75,65 +58,6 @@ function estimateInputTokens(input: ProviderCompletionInput): number {
 
 function upstreamModel(config: ProviderConfig, inputModel: string): string {
   return inputModel === 'managed-plan' ? config.MANAGED_PLAN_UPSTREAM_MODEL || DEFAULT_MANAGED_MODEL : inputModel;
-}
-
-/** OpenRouter's chat/completions is OpenAI-compatible: a `system` message plus role/content strings. */
-function toOpenAiMessages(input: ProviderCompletionInput): Array<{ role: string; content: string }> {
-  const messages = input.messages.map((message) => ({ role: message.role, content: contentText(message.content) }));
-  if (input.system && !messages.some((message) => message.role === 'system')) {
-    return [{ role: 'system', content: input.system }, ...messages];
-  }
-  return messages;
-}
-
-/**
- * The gateway's callers describe tools Anthropic-style (`{ name, description, input_schema }`);
- * OpenRouter's chat/completions endpoint expects OpenAI function-calling shape. Entries already in
- * that shape (`{ type: 'function', function: {...} }`) pass through unchanged.
- */
-function toOpenAiTools(tools: unknown[]): unknown[] {
-  return tools.map((tool) => {
-    if (!tool || typeof tool !== 'object') return tool;
-    const record = tool as Record<string, unknown>;
-    if (record.type === 'function' && record.function) return record;
-    if (typeof record.name !== 'string') return record;
-    return {
-      type: 'function',
-      function: {
-        name: record.name,
-        description: typeof record.description === 'string' ? record.description : undefined,
-        parameters: record.input_schema ?? { type: 'object', properties: {} },
-      },
-    };
-  });
-}
-
-function safeParseJsonObject(text: string | undefined): Record<string, unknown> {
-  if (!text) return {};
-  try {
-    const parsed = JSON.parse(text);
-    return typeof parsed === 'object' && parsed !== null ? (parsed as Record<string, unknown>) : {};
-  } catch {
-    return {};
-  }
-}
-
-/** Rebuilds an Anthropic-style tool_use message so the SimpleFormat contract stays provider-agnostic. */
-function toolCallsToRawMessage(
-  toolCalls: Array<{ id?: string; function?: { name?: string; arguments?: string } }>,
-  usage: { input_tokens: number; output_tokens: number },
-) {
-  return {
-    type: 'message',
-    content: toolCalls.map((call) => ({
-      type: 'tool_use',
-      id: call.id ?? randomUUID(),
-      name: call.function?.name ?? '',
-      input: safeParseJsonObject(call.function?.arguments),
-    })),
-    stop_reason: 'tool_use',
-    usage,
-  };
 }
 
 function hasTools(input: ProviderCompletionInput): boolean {
@@ -258,7 +182,9 @@ async function* openRouterStream(config: ProviderConfig, input: ProviderCompleti
         output_tokens: event.usage.completion_tokens ?? 0,
       };
       if (sawToolCalls) {
-        yield { raw: toolCallsToRawMessage([...toolCallsByIndex.values()], usage), provider: 'openrouter', model, usage };
+        for (const sseEvent of toolCallsToSseEvents([...toolCallsByIndex.values()], usage)) {
+          yield { raw: sseEvent, provider: 'openrouter', model, usage };
+        }
       } else {
         yield { provider: 'openrouter', model, usage };
       }

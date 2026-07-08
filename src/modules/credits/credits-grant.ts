@@ -7,6 +7,9 @@ import type { CreditsService } from './credits.service.js';
  * `invoice.paid` webhook (billing.webhook.ts) exactly once per invoice. Including them here too
  * would double-grant every paying account once per period; only FREE (which has no invoice) uses
  * this job.
+ *
+ * Manual PRO/ULTRA accounts (test, comp, trial) without a Stripe subscription receive no automatic
+ * grant from either path — see docs/pricing/README.md § "Known limitations".
  */
 export const GRANT_TIERS = ['FREE'] as const;
 

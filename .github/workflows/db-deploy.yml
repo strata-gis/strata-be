@@ -1,0 +1,70 @@
+name: DB Deploy
+
+concurrency:
+  group: db-deploy-production
+  cancel-in-progress: false
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  approval:
+    name: Wait for approval
+    if: >
+      github.event_name == 'workflow_dispatch' ||
+      github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require manual approval
+        uses: trstringer/manual-approval@v1
+        timeout-minutes: 1440
+        with:
+          secret: ${{ github.token }}
+          approvers: francemazzi
+          minimum-approvals: 1
+          issue-title: DB Deploy to production — approval required
+          issue-body: |
+            CI passed on `main`. Approve to run `prisma migrate deploy` and the idempotent catalog seed on Supabase production.
+            Reply on this issue with **approve** or **deny**.
+          exclude-workflow-initiator-as-approver: false
+
+  deploy-db:
+    name: Deploy database
+    needs: approval
+    if: >
+      github.event_name == 'workflow_dispatch' ||
+      github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Generate Prisma client
+        run: npx prisma generate
+
+      - name: Apply migrations
+        run: npx prisma migrate deploy
+        env:
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+
+      - name: Seed catalog
+        run: npx tsx prisma/seed.ts
+        env:
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
