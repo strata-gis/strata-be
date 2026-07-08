@@ -71,6 +71,10 @@ import { createEnterpriseService } from './modules/enterprise/enterprise.service
 import { createPublicApiRepository } from './modules/public-api/public-api.repository.js';
 import { createPublicApiRoutes } from './modules/public-api/public-api.routes.js';
 import { createPublicApiService } from './modules/public-api/public-api.service.js';
+import { createProjectsRepository } from './modules/projects/projects.repository.js';
+import { createProjectsRoutes } from './modules/projects/projects.routes.js';
+import { createProjectsService } from './modules/projects/projects.service.js';
+import { createStorageProvider, type StorageProvider } from './modules/storage/storage.provider.js';
 import type { AccessTokenPayload } from './modules/auth/auth.types.js';
 
 export interface AppDeps {
@@ -88,6 +92,8 @@ export interface AppDeps {
   onWebhookEnqueue?: (job: BillingWebhookTask) => Promise<void>;
   /** Test seam: override the OpenRouter catalog fetch so pricing-sync tests never hit the network. */
   fetchOpenRouterModels?: typeof fetchOpenRouterModels;
+  /** Object storage for cloud project saves. Tests inject a local fake; production uses GCS. */
+  storageProvider?: StorageProvider;
 }
 
 function buildLoggerOptions(config: AppConfig) {
@@ -191,6 +197,11 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
   });
   const enterpriseService = createEnterpriseService({ repo: createEnterpriseRepository(prisma) });
   const publicApiService = createPublicApiService({ repo: createPublicApiRepository(prisma), taskQueue });
+  const projectsService = createProjectsService({
+    repo: createProjectsRepository(prisma),
+    storage: deps.storageProvider ?? createStorageProvider(config),
+    config,
+  });
 
   const stripe =
     deps.stripe !== undefined ? deps.stripe : config.STRIPE_SECRET_KEY ? new Stripe(config.STRIPE_SECRET_KEY) : null;
@@ -230,6 +241,7 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(createFetchRoutes({ fetchService }), { prefix: '/v1' });
   await app.register(createEnterpriseRoutes({ enterpriseService }), { prefix: '/v1' });
   await app.register(createPublicApiRoutes({ publicApiService }), { prefix: '/v1' });
+  await app.register(createProjectsRoutes({ projectsService }), { prefix: '/v1' });
   await app.register(
     createTaskRoutes({
       config,

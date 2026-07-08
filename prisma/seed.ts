@@ -59,11 +59,14 @@ const MUTATING_TOOLS = [
 ];
 const ALL_TOOLS = [...READ_TOOLS, ...MUTATING_TOOLS];
 
+// storageQuotaMiB: cloud-project-save quota per tier (0 = feature off, FREE). maxVersionsRetained:
+// snapshots kept per project (0 = unlimited). ENTERPRISE is contract-defined; seeded high so the
+// per-tier gate never blocks while the real limit lives in the contract.
 const PLANS = [
-  { tier: 'FREE' as const, name: 'Free', priceCents: 0, monthlyCredits: 75_000, rateLimitPerMin: 20, allowedModels: allowedModelsForTier('FREE'), allowedTools: READ_TOOLS },
-  { tier: 'PRO' as const, name: 'Pro', priceCents: 2000, monthlyCredits: 750_000, rateLimitPerMin: 120, allowedModels: allowedModelsForTier('PRO'), allowedTools: ALL_TOOLS },
-  { tier: 'ULTRA' as const, name: 'Ultra', priceCents: 5000, monthlyCredits: 2_500_000, rateLimitPerMin: 240, allowedModels: allowedModelsForTier('ULTRA'), allowedTools: ALL_TOOLS },
-  { tier: 'ENTERPRISE' as const, name: 'Enterprise', priceCents: 0, monthlyCredits: 0, rateLimitPerMin: 600, allowedModels: allowedModelsForTier('ENTERPRISE'), allowedTools: ALL_TOOLS },
+  { tier: 'FREE' as const, name: 'Free', priceCents: 0, monthlyCredits: 75_000, rateLimitPerMin: 20, allowedModels: allowedModelsForTier('FREE'), allowedTools: READ_TOOLS, storageQuotaMiB: 0, maxVersionsRetained: 0 },
+  { tier: 'PRO' as const, name: 'Pro', priceCents: 2000, monthlyCredits: 750_000, rateLimitPerMin: 120, allowedModels: allowedModelsForTier('PRO'), allowedTools: ALL_TOOLS, storageQuotaMiB: 5_120, maxVersionsRetained: 5 },
+  { tier: 'ULTRA' as const, name: 'Ultra', priceCents: 5000, monthlyCredits: 2_500_000, rateLimitPerMin: 240, allowedModels: allowedModelsForTier('ULTRA'), allowedTools: ALL_TOOLS, storageQuotaMiB: 51_200, maxVersionsRetained: 20 },
+  { tier: 'ENTERPRISE' as const, name: 'Enterprise', priceCents: 0, monthlyCredits: 0, rateLimitPerMin: 600, allowedModels: allowedModelsForTier('ENTERPRISE'), allowedTools: ALL_TOOLS, storageQuotaMiB: 5_242_880, maxVersionsRetained: 0 },
 ];
 
 // modelId -> [creditsPerInput, creditsPerOutput] per 1000 tokens (initial estimate; see file header).

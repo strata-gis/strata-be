@@ -41,6 +41,7 @@
     "@fastify/swagger": "^9.7.0",
     "@fastify/swagger-ui": "^6.0.0",
     "@fastify/type-provider-typebox": "^6.1.0",
+    "@google-cloud/storage": "^7.21.0",
     "@google-cloud/tasks": "^6.2.3",
     "@node-rs/argon2": "^2.0.2",
     "@prisma/adapter-pg": "^7.8.0",

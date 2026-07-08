@@ -62,6 +62,15 @@ const EnvSchema = Type.Object({
   // Jina Reader works keyless at a lower rate limit, so the key stays optional even with provider=jina.
   WEB_FETCH_PROVIDER: Type.Union([Type.Literal('local-test'), Type.Literal('jina')], { default: 'local-test' }),
   JINA_API_KEY: Type.Optional(Type.String()),
+
+  // Cloud project storage ("save project to cloud"). local-test signs URLs against an in-process
+  // fake bucket (no network); gcs signs V4 presigned URLs against a Google Cloud Storage bucket
+  // (EU region for data residency), reusing the same GCP credentials as Cloud Tasks. The backend
+  // never proxies bytes — it only issues short-lived presigned PUT/GET URLs.
+  STORAGE_PROVIDER: Type.Union([Type.Literal('local-test'), Type.Literal('gcs')], { default: 'local-test' }),
+  STORAGE_BUCKET: Type.String({ default: '' }),
+  STORAGE_UPLOAD_URL_TTL: Type.Integer({ default: 900, minimum: 60, maximum: 3600 }), // presigned PUT expiry (s)
+  STORAGE_DOWNLOAD_URL_TTL: Type.Integer({ default: 3600, minimum: 60, maximum: 86400 }), // presigned GET expiry (s)
 });
 
 export type AppConfig = Static<typeof EnvSchema> & {
@@ -107,6 +116,10 @@ export function createConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     SERPER_API_KEY: env.SERPER_API_KEY,
     WEB_FETCH_PROVIDER: env.WEB_FETCH_PROVIDER,
     JINA_API_KEY: env.JINA_API_KEY,
+    STORAGE_PROVIDER: env.STORAGE_PROVIDER,
+    STORAGE_BUCKET: env.STORAGE_BUCKET,
+    STORAGE_UPLOAD_URL_TTL: env.STORAGE_UPLOAD_URL_TTL,
+    STORAGE_DOWNLOAD_URL_TTL: env.STORAGE_DOWNLOAD_URL_TTL,
   };
 
   const withDefaults = Value.Default(EnvSchema, raw);
@@ -131,6 +144,9 @@ export function createConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   }
   if (parsed.WEB_SEARCH_PROVIDER === 'serper' && !parsed.SERPER_API_KEY) {
     throw new Error('Invalid environment configuration:\n  /SERPER_API_KEY: required when WEB_SEARCH_PROVIDER=serper');
+  }
+  if (parsed.STORAGE_PROVIDER === 'gcs' && parsed.STORAGE_BUCKET.trim().length === 0) {
+    throw new Error('Invalid environment configuration:\n  /STORAGE_BUCKET: required when STORAGE_PROVIDER=gcs');
   }
   return {
     ...parsed,
