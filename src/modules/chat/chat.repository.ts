@@ -1,6 +1,37 @@
 import type { Prisma } from '../../generated/prisma/index.js';
 import type { Database } from '../../core/prisma.js';
 
+export interface ChatMessageRow {
+  sessionId: string;
+  externalId: string;
+  sequence: number;
+  role: string;
+  source: string;
+  model?: string;
+  provider?: string;
+  agentMode?: string;
+  agentRunId?: string;
+  requestId?: string;
+  tokensIn?: number;
+  tokensOut?: number;
+  stopReason?: string;
+  outcome?: string;
+  errorCode?: string;
+  latencyMs?: number;
+  toolCalls?: Prisma.InputJsonValue;
+  content?: string;
+  contentBlocks?: Prisma.InputJsonValue;
+}
+
+function upsertMessageArgs(input: ChatMessageRow) {
+  const { sessionId, externalId, ...data } = input;
+  return {
+    where: { sessionId_externalId: { sessionId, externalId } },
+    create: { sessionId, externalId, ...data },
+    update: data,
+  };
+}
+
 export function createChatRepository(prisma: Database) {
   return {
     findSessionByExternalId(workspaceId: string, externalId: string) {
@@ -24,38 +55,32 @@ export function createChatRepository(prisma: Database) {
       });
     },
 
-    upsertMessage(input: {
-      sessionId: string;
-      externalId: string;
-      sequence: number;
-      role: string;
-      source: string;
-      model?: string;
-      provider?: string;
-      agentMode?: string;
-      agentRunId?: string;
-      requestId?: string;
-      tokensIn?: number;
-      tokensOut?: number;
-      stopReason?: string;
-      outcome?: string;
-      errorCode?: string;
-      latencyMs?: number;
-      toolCalls?: Prisma.InputJsonValue;
-      content?: string;
-      contentBlocks?: Prisma.InputJsonValue;
-    }) {
-      const { sessionId, externalId, ...data } = input;
-      return prisma.chatMessage.upsert({
-        where: { sessionId_externalId: { sessionId, externalId } },
-        create: { sessionId, externalId, ...data },
-        update: data,
+    upsertMessage(input: ChatMessageRow) {
+      return prisma.chatMessage.upsert(upsertMessageArgs(input));
+    },
+
+    // All-or-nothing batch: upserts every row and refreshes the session's
+    // messageCount in a single transaction, so a failing row never leaves a
+    // partially synced batch or a stale counter behind.
+    async upsertMessagesAtomic(sessionId: string, rows: ChatMessageRow[]) {
+      await prisma.$transaction(async (tx) => {
+        for (const row of rows) {
+          await tx.chatMessage.upsert(upsertMessageArgs(row));
+        }
+        const count = await tx.chatMessage.count({ where: { sessionId } });
+        await tx.chatSession.update({ where: { id: sessionId }, data: { messageCount: count } });
       });
     },
 
     findMessageByExternalId(sessionId: string, externalId: string) {
       return prisma.chatMessage.findUnique({
         where: { sessionId_externalId: { sessionId, externalId } },
+      });
+    },
+
+    findMessagesByExternalIds(sessionId: string, externalIds: string[]) {
+      return prisma.chatMessage.findMany({
+        where: { sessionId, externalId: { in: externalIds } },
       });
     },
 

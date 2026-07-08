@@ -36,7 +36,9 @@ function createRepo(overrides: Partial<ChatRepository> = {}): ChatRepository {
       createdAt: new Date('2026-01-02T00:00:00.000Z'),
       updatedAt: new Date('2026-01-02T00:00:00.000Z'),
     })),
+    upsertMessagesAtomic: vi.fn().mockResolvedValue(undefined),
     findMessageByExternalId: vi.fn().mockResolvedValue(null),
+    findMessagesByExternalIds: vi.fn().mockResolvedValue([]),
     listMessages: vi.fn().mockResolvedValue([]),
     countMessages: vi.fn().mockResolvedValue(0),
     maxSequence: vi.fn().mockResolvedValue({ _max: { sequence: null } }),
@@ -110,7 +112,50 @@ describe('chat.service', () => {
     ]);
     expect(result.items).toHaveLength(1);
     expect(result.items[0]).toMatchObject({ id: 'm1', role: 'user' });
-    expect(repo.upsertMessage).toHaveBeenCalled();
-    expect(repo.syncMessageCount).toHaveBeenCalled();
+    expect(repo.upsertMessagesAtomic).toHaveBeenCalledTimes(1);
+  });
+
+  it('whitelists toolCalls fields before persisting', async () => {
+    const repo = createRepo();
+    const service = createChatService({ repo, workspaces: createWorkspaces() });
+    await service.putMessages(proUser, 'ws-internal', 'chat-1', [
+      {
+        id: 'm1',
+        sequence: 0,
+        role: 'assistant',
+        source: 'client',
+        toolCalls: [{ name: 'web_search', isMutating: false, smuggled: 'dump' } as never],
+      },
+    ]);
+    const rows = (repo.upsertMessagesAtomic as ReturnType<typeof vi.fn>).mock.calls[0][1];
+    expect(rows[0].toolCalls).toEqual([{ name: 'web_search', isMutating: false }]);
+  });
+
+  it('writes nothing when any message in the batch is invalid', async () => {
+    const repo = createRepo();
+    const service = createChatService({ repo, workspaces: createWorkspaces() });
+    await expect(
+      service.putMessages(proUser, 'ws-internal', 'chat-1', [
+        { id: 'm1', sequence: 0, role: 'user', source: 'client' },
+        { id: 'm2', sequence: 1, role: 'user', source: 'client', content: 'hidden prompt' },
+      ]),
+    ).rejects.toMatchObject({ code: 'chat_content_forbidden' });
+    expect(repo.upsertMessagesAtomic).not.toHaveBeenCalled();
+    expect(repo.upsertMessage).not.toHaveBeenCalled();
+  });
+
+  it('rejects conflicting sequences for an already stored message id', async () => {
+    const repo = createRepo({
+      findMessagesByExternalIds: vi.fn().mockResolvedValue([
+        { externalId: 'm1', sequence: 7 },
+      ]),
+    });
+    const service = createChatService({ repo, workspaces: createWorkspaces() });
+    await expect(
+      service.putMessages(proUser, 'ws-internal', 'chat-1', [
+        { id: 'm1', sequence: 0, role: 'user', source: 'client' },
+      ]),
+    ).rejects.toMatchObject({ code: 'chat_message_conflict', statusCode: 409 });
+    expect(repo.upsertMessagesAtomic).not.toHaveBeenCalled();
   });
 });

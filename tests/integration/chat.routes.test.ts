@@ -118,6 +118,60 @@ describe('chat message sync', () => {
     expect(res.json()).toMatchObject({ error: 'chat_content_forbidden' });
   });
 
+  it('strips unknown toolCalls keys so content cannot bypass the opt-in gate', async () => {
+    const res = await app.inject({
+      method: 'PUT',
+      url: `/v1/workspaces/${workspaceId}/sessions/session-1/messages`,
+      headers: auth(proToken),
+      payload: {
+        messages: [{
+          id: 'm4',
+          sequence: 3,
+          role: 'assistant',
+          source: 'client',
+          toolCalls: [{ name: 'web_search', isMutating: false, smuggled: 'full conversation dump' }],
+        }],
+      },
+    });
+    expect(res.statusCode).toBe(200);
+
+    const stored = await prisma.chatMessage.findFirst({
+      where: { externalId: 'm4', session: { workspaceId, externalId: 'session-1' } },
+    });
+    expect(stored?.toolCalls).toEqual([{ name: 'web_search', isMutating: false }]);
+    expect(JSON.stringify(stored?.toolCalls)).not.toContain('full conversation dump');
+  });
+
+  it('rejects the whole batch atomically when one message is invalid', async () => {
+    const before = await prisma.chatSession.findFirst({
+      where: { workspaceId, externalId: 'session-1' },
+      include: { messages: true },
+    });
+
+    const res = await app.inject({
+      method: 'PUT',
+      url: `/v1/workspaces/${workspaceId}/sessions/session-1/messages`,
+      headers: auth(proToken),
+      payload: {
+        messages: [
+          { id: 'm5', sequence: 4, role: 'user', source: 'client' },
+          { id: 'm6', sequence: 5, role: 'user', source: 'client', content: 'hidden prompt' },
+        ],
+      },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toMatchObject({ error: 'chat_content_forbidden' });
+
+    const after = await prisma.chatSession.findFirst({
+      where: { workspaceId, externalId: 'session-1' },
+      include: { messages: true },
+    });
+    // Nothing from the failed batch may be persisted, and the counter must not drift.
+    expect(after?.messages.map((message) => message.externalId)).not.toContain('m5');
+    expect(after?.messages).toHaveLength(before?.messages.length ?? 0);
+    expect(after?.messageCount).toBe(before?.messageCount);
+  });
+
   it('returns 404 for unknown session', async () => {
     const res = await app.inject({
       method: 'GET',

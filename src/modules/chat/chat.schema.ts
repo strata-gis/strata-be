@@ -20,12 +20,14 @@ export const MessageSource = Type.Union([
   Type.Literal('audit'),
 ]);
 
+// additionalProperties:false is load-bearing: extra keys would smuggle arbitrary
+// payloads past the contentOptIn gate into the persisted toolCalls JSON.
 export const ToolCallItem = Type.Object({
-  name: Type.String(),
-  toolUseId: Type.Optional(Type.String()),
+  name: Type.String({ maxLength: 200 }),
+  toolUseId: Type.Optional(Type.String({ maxLength: 200 })),
   outcome: Type.Optional(Type.Union([Type.Literal('ok'), Type.Literal('error'), Type.Literal('denied')])),
   isMutating: Type.Boolean(),
-});
+}, { additionalProperties: false });
 
 export const MessageBody = Type.Object({
   id: Type.String({ minLength: 1 }),
