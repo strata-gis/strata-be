@@ -66,11 +66,37 @@ async function openAiEmbeddings(config: AppConfig, input: EmbeddingInput): Promi
   };
 }
 
+async function openRouterEmbeddings(config: AppConfig, input: EmbeddingInput): Promise<EmbeddingResult> {
+  const response = await fetch('https://openrouter.ai/api/v1/embeddings', {
+    method: 'POST',
+    headers: { authorization: `Bearer ${config.OPENROUTER_API_KEY}`, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      model: config.EMBEDDINGS_MODEL,
+      input: input.texts,
+      dimensions: config.EMBEDDINGS_DIMENSION,
+    }),
+  });
+  if (!response.ok) {
+    const body = await response.text().catch(() => '');
+    throw new Error(`openrouter embeddings failed with ${response.status}: ${body.slice(0, 500)}`);
+  }
+  const data = (await response.json()) as { data?: Array<{ embedding?: number[] }> };
+  return {
+    providerId: 'strata-cloud',
+    model: config.EMBEDDINGS_MODEL,
+    dimension: config.EMBEDDINGS_DIMENSION,
+    embeddings: (data.data ?? []).map((item) => item.embedding ?? []),
+  };
+}
+
 export function createEmbeddingProvider(config: AppConfig): EmbeddingProvider {
   return {
     async embed(input) {
       if (config.EMBEDDINGS_PROVIDER === 'openai') {
         return openAiEmbeddings(config, input);
+      }
+      if (config.EMBEDDINGS_PROVIDER === 'openrouter') {
+        return openRouterEmbeddings(config, input);
       }
       return {
         providerId: 'strata-cloud',

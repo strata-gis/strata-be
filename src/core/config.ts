@@ -53,7 +53,10 @@ const EnvSchema = Type.Object({
 
   // Managed context/search providers. Tests default to deterministic local adapters; production can
   // opt into upstream services without changing route contracts.
-  EMBEDDINGS_PROVIDER: Type.Union([Type.Literal('local-test'), Type.Literal('openai')], { default: 'local-test' }),
+  EMBEDDINGS_PROVIDER: Type.Union(
+    [Type.Literal('local-test'), Type.Literal('openai'), Type.Literal('openrouter')],
+    { default: 'local-test' },
+  ),
   EMBEDDINGS_MODEL: Type.String({ default: 'text-embedding-3-small' }),
   EMBEDDINGS_DIMENSION: Type.Integer({ default: 384, minimum: 1, maximum: 4096 }),
   WEB_SEARCH_PROVIDER: Type.Union([Type.Literal('local-test'), Type.Literal('brave'), Type.Literal('serper')], { default: 'local-test' }),
@@ -125,6 +128,9 @@ export function createConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   }
   if (parsed.EMBEDDINGS_PROVIDER === 'openai' && !parsed.OPENAI_API_KEY) {
     throw new Error('Invalid environment configuration:\n  /OPENAI_API_KEY: required when EMBEDDINGS_PROVIDER=openai');
+  }
+  if (parsed.EMBEDDINGS_PROVIDER === 'openrouter' && !parsed.OPENROUTER_API_KEY) {
+    throw new Error('Invalid environment configuration:\n  /OPENROUTER_API_KEY: required when EMBEDDINGS_PROVIDER=openrouter');
   }
   if (parsed.WEB_SEARCH_PROVIDER === 'brave' && !parsed.BRAVE_SEARCH_API_KEY) {
     throw new Error('Invalid environment configuration:\n  /BRAVE_SEARCH_API_KEY: required when WEB_SEARCH_PROVIDER=brave');
