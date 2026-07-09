@@ -74,7 +74,7 @@ const PLANS = [
 // ref $0.00109 ≈ usdPer1m × 1.376; see file header). openrouter models are overwritten live by
 // pricing-sync; manual models keep these.
 const SEED_CREDITS: Record<string, [number, number]> = {
-  'managed-plan': [4, 21],
+  'managed-plan': [1, 3], // routes to Lite (google/gemini-3.5-flash) — priced to match it
   'google/gemini-3.5-flash': [1, 1],
   'openrouter/auto': [4, 21],
   'anthropic/claude-sonnet-4.6': [4, 21],
@@ -94,6 +94,9 @@ const MODEL_PRICES = CURATED_MODELS.map((model) => {
     capabilities: model.capabilities,
     category: model.category,
     tierMin: model.tierMin,
+    // Manual models are skipped by pricing-sync, so the seed owns their price and must re-apply it
+    // on existing rows (synced models keep their live values — see the upsert update block below).
+    manual: model.kind === 'manual',
   };
 });
 
@@ -129,11 +132,12 @@ async function main(): Promise<void> {
       await prisma.plan.upsert({ where: { tier }, create: { tier, ...rest }, update: rest });
     }
     for (const price of MODEL_PRICES) {
-      const { modelId, ...rest } = price;
+      const { modelId, manual, ...rest } = price;
       await prisma.modelPrice.upsert({
         where: { modelId },
         create: { modelId, ...rest, active: true },
-        // Preserve creditsPerInput/creditsPerOutput on existing rows (pricing-sync owns live values).
+        // Synced models keep their live creditsPerInput/creditsPerOutput (pricing-sync owns them);
+        // manual models are skipped by sync, so the seed re-applies their price on existing rows too.
         update: {
           label: rest.label,
           provider: rest.provider,
@@ -142,6 +146,7 @@ async function main(): Promise<void> {
           category: rest.category,
           tierMin: rest.tierMin,
           active: true,
+          ...(manual ? { creditsPerInput: rest.creditsPerInput, creditsPerOutput: rest.creditsPerOutput } : {}),
         },
       });
     }
