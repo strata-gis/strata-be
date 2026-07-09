@@ -18,6 +18,12 @@ async function main(): Promise<void> {
   process.on('SIGINT', () => void shutdown('SIGINT'));
   process.on('SIGTERM', () => void shutdown('SIGTERM'));
 
+  // Last-resort net: on Cloud Run a single unhandled error (e.g. a client resetting an SSE
+  // connection) would otherwise kill the instance and drop every in-flight request. Log and
+  // keep serving — handlers own their own cleanup; SIGTERM still drives graceful shutdown.
+  process.on('uncaughtException', (error) => app.log.error({ err: error }, 'uncaughtException'));
+  process.on('unhandledRejection', (reason) => app.log.error({ err: reason }, 'unhandledRejection'));
+
   try {
     await app.listen({ port: config.PORT, host: '0.0.0.0' });
   } catch (error) {

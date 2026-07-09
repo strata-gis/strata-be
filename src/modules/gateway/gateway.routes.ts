@@ -58,21 +58,37 @@ export function createGatewayRoutes(deps: { gatewayService: GatewayService }): F
         }
 
         const prepared = await deps.gatewayService.prepareStream(request.user, request.body);
+        // The Strata agent closes the SSE stream the moment it has a tool call to run, so
+        // client disconnects are the norm, not an error. Without these listeners the socket
+        // 'error' is unhandled and crashes the whole Cloud Run instance (503 + every in-flight
+        // request dropped); `writableEnded` also guards writes after the client is gone.
+        let clientGone = false;
+        reply.raw.on('error', () => {
+          clientGone = true;
+        });
+        reply.raw.on('close', () => {
+          clientGone = true;
+        });
+        const write = (value: unknown): void => {
+          if (clientGone || reply.raw.writableEnded) return;
+          reply.raw.write(sseData(value));
+        };
         reply.raw.writeHead(200, {
           'content-type': 'text/event-stream; charset=utf-8',
           'cache-control': 'no-cache',
-          connection: 'keep-alive',
         });
+        let text = '';
+        let provider = 'local';
+        let upstreamModel = request.body.model;
+        let usage: ProviderCompletion['usage'] | undefined;
+        let rawStream = false;
+        // Collected so the settled completion carries tool calls and stop reason:
+        // chat persistence would otherwise see none of them on the SSE path.
+        const toolUseBlocks: unknown[] = [];
+        let stopReason: string | undefined;
+        const finalUsage = (): ProviderCompletion['usage'] =>
+          usage ?? { input_tokens: estimateInput(request.body.messages, request.body.system), output_tokens: estimateTokens(text) };
         try {
-          let text = '';
-          let provider = 'local';
-          let upstreamModel = request.body.model;
-          let usage: ProviderCompletion['usage'] | undefined;
-          let rawStream = false;
-          // Collected so the settled completion carries tool calls and stop reason:
-          // chat persistence would otherwise see none of them on the SSE path.
-          const toolUseBlocks: unknown[] = [];
-          let stopReason: string | undefined;
           for await (const event of prepared.stream) {
             provider = event.provider;
             upstreamModel = event.model;
@@ -83,13 +99,11 @@ export function createGatewayRoutes(deps: { gatewayService: GatewayService }): F
               if (raw.type === 'content_block_start' && block?.type === 'tool_use') toolUseBlocks.push(block);
               const delta = raw.delta as Record<string, unknown> | undefined;
               if (raw.type === 'message_delta' && typeof delta?.stop_reason === 'string') stopReason = delta.stop_reason;
-              reply.raw.write(sseData(event.raw));
+              write(event.raw);
             }
             if (event.text) {
               text += event.text;
-              if (!event.raw) {
-                reply.raw.write(sseData({ type: 'content_block_delta', delta: { type: 'text_delta', text: event.text } }));
-              }
+              if (!event.raw) write({ type: 'content_block_delta', delta: { type: 'text_delta', text: event.text } });
             }
             if (event.usage) {
               usage = {
@@ -97,20 +111,29 @@ export function createGatewayRoutes(deps: { gatewayService: GatewayService }): F
                 output_tokens: event.usage.output_tokens || usage?.output_tokens || 0,
               };
             }
+            if (clientGone) break; // stop pulling from upstream once the client is gone
           }
-          const finalUsage = usage ?? { input_tokens: estimateInput(request.body.messages, request.body.system), output_tokens: estimateTokens(text) };
-          if (!rawStream) reply.raw.write(sseData({ type: 'message_delta', usage: finalUsage }));
+          if (!rawStream) write({ type: 'message_delta', usage: finalUsage() });
+          // Always settle: the upstream produced tokens (and billed us) whether or not the
+          // client stayed connected. Releasing here would give model usage away for free.
           await prepared.settle({
             text,
             provider,
             model: upstreamModel,
-            usage: finalUsage,
+            usage: finalUsage(),
             raw: toolUseBlocks.length > 0 || stopReason ? { content: toolUseBlocks, stop_reason: stopReason } : undefined,
           });
-          reply.raw.end();
         } catch (error) {
-          await prepared.release();
-          reply.raw.destroy(error as Error);
+          // Upstream failed mid-stream. Bill for what it already produced (the provider charged
+          // us for those tokens); release only when nothing came back. Never re-throw at the socket.
+          if (usage || text || toolUseBlocks.length > 0) {
+            await prepared.settle({ text, provider, model: upstreamModel, usage: finalUsage() });
+          } else {
+            await prepared.release();
+          }
+          request.log.warn({ err: error }, 'gateway stream ended early');
+        } finally {
+          if (!reply.raw.writableEnded) reply.raw.end();
         }
         return reply;
       },
