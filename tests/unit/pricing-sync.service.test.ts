@@ -56,7 +56,7 @@ describe('pricing-sync.service', () => {
     expect(result.errors).toEqual([]);
     expect(modelPrices.get('anthropic/claude-sonnet-4.6')).toMatchObject({
       creditsPerInput: 4,
-      creditsPerOutput: 20,
+      creditsPerOutput: 21,
       upstreamUsdPer1mInput: 3,
       upstreamUsdPer1mOutput: 15,
     });

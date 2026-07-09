@@ -57,10 +57,12 @@ raw_credits_per_1k = (upstream_usd_per_1m / 1000) * markup_multiplier / credit_r
 credits_per_1k     = round(raw_credits_per_1k), minimo 1
 ```
 
-Dove `markup_multiplier = 1 / (1 - target_gross_margin_pct)` (2.38 per margine ~58%) e
-`credit_reference_usd` è calibrato sul modello di riferimento `anthropic/claude-sonnet-4.6`
-($3/$15 per 1M token → 4/20 crediti per 1k). Le costanti vivono in `PricingConfig` (fallback ai
-default in codice se la tabella è vuota).
+Dove `markup_multiplier = 1 / (1 - target_gross_margin_pct)` (**1.5 per margine ~33%** nel modello a
+pacchetti prepagati) e `credit_reference_usd` (**$0.00109 ≈ €0.001/credito**) è il valore di vendita
+di un credito: i pacchetti vendono 1000 crediti = €1, così il margine regge anche a consumo pieno
+(`anthropic/claude-sonnet-4.6` $3/$15 per 1M → 4/21 crediti per 1k). Le costanti vivono in
+`PricingConfig` (fallback ai default in codice se la tabella è vuota). Spec completa del modello
+prepagato: `Strata-docs/pricing-crediti-pacchetti.md`.
 
 Solo i modelli con `kind: 'openrouter'` nella allowlist curata vengono sincronizzati automaticamente;
 gli entry `kind: 'manual'` (`managed-plan`, `openrouter/auto`, `strata-embedding-384`) non hanno un

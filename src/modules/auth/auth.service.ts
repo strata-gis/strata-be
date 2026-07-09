@@ -2,6 +2,7 @@ import { hash as argonHash, verify as argonVerify } from '@node-rs/argon2';
 import type { AppConfig } from '../../core/config.js';
 import { conflict, forbidden, notFound, unauthorized } from '../../core/errors.js';
 import { generateApiToken, generateOpaqueToken, hashToken } from '../../core/tokens.js';
+import type { CreditsService } from '../credits/credits.service.js';
 import type { AuthRepository } from './auth.repository.js';
 import type { AccessTokenPayload, AuthTokens, MintedApiToken, UserContext } from './auth.types.js';
 
@@ -18,6 +19,7 @@ export interface AuthServiceDeps {
   repo: AuthRepository;
   config: Pick<AppConfig, 'ACCESS_TOKEN_TTL' | 'REFRESH_TOKEN_TTL'>;
   signAccessToken: (payload: AccessTokenPayload) => string;
+  creditsService: Pick<CreditsService, 'grantSignupStarter'>;
 }
 
 const normalizeEmail = (email: string): string => email.trim().toLowerCase();
@@ -58,7 +60,7 @@ const toApiTokenInfo = (token: ApiTokenRecord) => ({
  * Only hashes of refresh/API tokens are ever persisted.
  */
 export function createAuthService(deps: AuthServiceDeps) {
-  const { repo, config, signAccessToken } = deps;
+  const { repo, config, signAccessToken, creditsService } = deps;
 
   async function issueTokens(user: UserWithAccount, meta: RequestMeta): Promise<AuthTokens> {
     const tier = user.account?.tier ?? 'FREE';
@@ -93,6 +95,9 @@ export function createAuthService(deps: AuthServiceDeps) {
           throw conflict('Email already registered', 'email_taken');
         }
         throw error;
+      }
+      if (user.account) {
+        await creditsService.grantSignupStarter(user.account.id); // idempotent, never throws
       }
       return { tokens: await issueTokens(user, meta), user: toUserContext(user) };
     },

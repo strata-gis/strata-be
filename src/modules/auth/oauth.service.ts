@@ -2,6 +2,7 @@ import { generateCodeVerifier, generateState } from 'arctic';
 import { badRequest } from '../../core/errors.js';
 import { hashToken } from '../../core/tokens.js';
 import type { OAuthProvider } from '../../generated/prisma/index.js';
+import type { CreditsService } from '../credits/credits.service.js';
 import type { AuthService } from './auth.service.js';
 import type { AuthRepository } from './auth.repository.js';
 import type { OAuthFlow, OAuthIdentityClaims, OAuthProviderName, OAuthRegistry } from './oauth.providers.js';
@@ -20,6 +21,7 @@ export interface OAuthServiceDeps {
     | 'createOAuthState'
     | 'consumeOAuthState'
   >;
+  creditsService: Pick<CreditsService, 'grantSignupStarter'>;
   registry: OAuthRegistry;
 }
 
@@ -55,7 +57,7 @@ button{margin-top:.75rem;padding:.5rem .9rem;border:0;border-radius:8px;backgrou
  * minting the opaque session token the desktop stores. Provider crypto lives in `oauth.providers.ts`.
  */
 export function createOAuthService(deps: OAuthServiceDeps) {
-  const { authService, repo, registry } = deps;
+  const { authService, repo, creditsService, registry } = deps;
 
   const requireFlow = (provider: OAuthProviderName): OAuthFlow => {
     const flow = registry[provider];
@@ -82,6 +84,9 @@ export function createOAuthService(deps: OAuthServiceDeps) {
         provider: providerEnum,
         subject: claims.subject,
       });
+      if (created.account) {
+        await creditsService.grantSignupStarter(created.account.id); // idempotent, never throws
+      }
       return created.id;
     } catch (error) {
       // Concurrent first-login race: another request created the user/identity. Re-resolve.

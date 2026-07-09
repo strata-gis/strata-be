@@ -64,6 +64,9 @@ beforeAll(async () => {
   const user = await prisma.user.findUnique({ where: { email: 'managed@example.com' }, include: { account: true } });
   userId = user!.id;
   accountId = user!.account!.id;
+  // Drop the signup starter so this suite's credit assertions rest on the explicit grant below.
+  await prisma.creditLedger.deleteMany({ where: { accountId, refType: 'signup_starter' } });
+  await prisma.creditBalance.updateMany({ where: { accountId }, data: { available: 0 } });
   await credits.grant({ accountId, amount: 1000, reason: 'managed-test' });
 });
 
@@ -120,6 +123,10 @@ describe('B2 managed gateway + catalog + events', () => {
       payload: { email: 'managed-empty@example.com', password: 'supersecret123' },
     });
     expect(empty.statusCode).toBe(201);
+    // Clear the signup starter so this user genuinely has zero credits and the gateway returns 402.
+    const emptyUser = await prisma.user.findUnique({ where: { email: 'managed-empty@example.com' }, include: { account: true } });
+    await prisma.creditLedger.deleteMany({ where: { accountId: emptyUser!.account!.id, refType: 'signup_starter' } });
+    await prisma.creditBalance.updateMany({ where: { accountId: emptyUser!.account!.id }, data: { available: 0 } });
     const noCredits = await app.inject({
       method: 'POST',
       url: '/ai/messages',
@@ -393,6 +400,10 @@ describe('B5-B7 agents, enterprise, public API', () => {
       payload: { email: 'managed-broke@example.com', password: 'supersecret123' },
     });
     expect(res.statusCode).toBe(201);
+    // Clear the signup starter so the account genuinely has zero credits.
+    const brokeUser = await prisma.user.findUnique({ where: { email: 'managed-broke@example.com' }, include: { account: true } });
+    await prisma.creditLedger.deleteMany({ where: { accountId: brokeUser!.account!.id, refType: 'signup_starter' } });
+    await prisma.creditBalance.updateMany({ where: { accountId: brokeUser!.account!.id }, data: { available: 0 } });
     const result = await app.inject({
       method: 'POST',
       url: '/v1/tools/web-search',

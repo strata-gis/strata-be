@@ -1,6 +1,7 @@
 import { badRequest, notFound, paymentRequired } from '../../core/errors.js';
 import type { Database } from '../../core/prisma.js';
 import type { Tier } from '../../generated/prisma/index.js';
+import { balanceStatus, SIGNUP_STARTER_CREDITS, type BalanceStatus } from './credit-economics.js';
 import type { CreditsRepository } from './credits.repository.js';
 
 export interface CreditsServiceDeps {
@@ -42,20 +43,66 @@ export function createCreditsService(deps: CreditsServiceDeps) {
     return (await resolveAccount(userId)).id;
   }
 
+  async function grantCredits(input: GrantInput): Promise<boolean> {
+    if (input.amount <= 0) {
+      return false;
+    }
+    try {
+      return await prisma.$transaction(async (tx) => {
+        if (input.refType && input.refId) {
+          const existing = await repo.findGrantByRef(input.accountId, input.refType, input.refId, tx);
+          if (existing) {
+            return false;
+          }
+        }
+        await repo.grantToBalance(input.accountId, input.amount, tx);
+        await repo.createLedgerEntry(
+          {
+            accountId: input.accountId,
+            type: 'GRANT',
+            amount: input.amount,
+            reason: input.reason,
+            refType: input.refType,
+            refId: input.refId,
+          },
+          tx,
+        );
+        return true;
+      });
+    } catch (error) {
+      if ((error as { code?: string }).code === 'P2002') {
+        return false;
+      }
+      throw error;
+    }
+  }
+
   return {
     resolveAccountId,
 
-    async getBalance(userId: string): Promise<{ available: number; held: number; tier: Tier; monthlyCredits: number }> {
+    async getBalance(userId: string): Promise<{
+      available: number;
+      held: number;
+      tier: Tier;
+      monthlyCredits: number;
+      status: BalanceStatus;
+      warnThreshold: number;
+    }> {
       const account = await resolveAccount(userId);
-      const [balance, plan] = await Promise.all([
+      const [balance, plan, lastGrant] = await Promise.all([
         repo.findBalance(account.id),
         repo.findPlanByTier(account.tier),
+        repo.findLastGrantAmount(account.id),
       ]);
+      const available = balance?.available ?? 0;
+      const { status, warnThreshold } = balanceStatus(available, lastGrant?.amount ?? null);
       return {
-        available: balance?.available ?? 0,
+        available,
         held: balance?.held ?? 0,
         tier: account.tier,
         monthlyCredits: plan?.monthlyCredits ?? 0,
+        status,
+        warnThreshold,
       };
     },
 
@@ -149,37 +196,24 @@ export function createCreditsService(deps: CreditsServiceDeps) {
     },
 
     /** Credit an account. Idempotent on (refType, refId) when both are provided. Returns whether it granted. */
-    async grant(input: GrantInput): Promise<boolean> {
-      if (input.amount <= 0) {
-        return false;
-      }
+    grant: grantCredits,
+
+    /**
+     * One-off free starter credits at signup, idempotent per account (refId=accountId). Safe to call
+     * from every account-creation path; a second call is a no-op. Never throws — a failed starter
+     * grant must not block registration (it can be retried on next signup path hit).
+     */
+    async grantSignupStarter(accountId: string): Promise<boolean> {
       try {
-        return await prisma.$transaction(async (tx) => {
-          if (input.refType && input.refId) {
-            const existing = await repo.findGrantByRef(input.accountId, input.refType, input.refId, tx);
-            if (existing) {
-              return false;
-            }
-          }
-          await repo.grantToBalance(input.accountId, input.amount, tx);
-          await repo.createLedgerEntry(
-            {
-              accountId: input.accountId,
-              type: 'GRANT',
-              amount: input.amount,
-              reason: input.reason,
-              refType: input.refType,
-              refId: input.refId,
-            },
-            tx,
-          );
-          return true;
+        return await grantCredits({
+          accountId,
+          amount: SIGNUP_STARTER_CREDITS,
+          reason: 'signup_starter',
+          refType: 'signup_starter',
+          refId: accountId,
         });
-      } catch (error) {
-        if ((error as { code?: string }).code === 'P2002') {
-          return false;
-        }
-        throw error;
+      } catch {
+        return false;
       }
     },
 

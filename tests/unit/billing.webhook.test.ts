@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createBillingEventProcessor } from '../../src/modules/billing/billing.webhook.js';
 
-function makeHarness() {
+function makeHarness(accountTier: string = 'FREE') {
   const calls = { updateSubscription: [] as any[], setAccountTier: [] as any[], grants: [] as any[] };
   const repo = {
     async updateSubscription(accountId: string, data: any) {
@@ -12,11 +12,16 @@ function makeHarness() {
       calls.setAccountTier.push({ accountId, tier });
       return null;
     },
+    async findAccountById(accountId: string) {
+      return accountId === 'acc1' ? { id: 'acc1', tier: accountTier } : null;
+    },
     async findSubscriptionByCustomer(customer: string) {
       return customer === 'cus_1' ? { accountId: 'acc1', tier: 'PRO' } : null;
     },
     async findPlanByTier(tier: string) {
-      return tier === 'PRO' ? { monthlyCredits: 5_000_000 } : null;
+      // priceCents drives credit top-ups (€20 → 20 000 credits at the peg); monthlyCredits drives
+      // the legacy subscription invoice.paid grant.
+      return tier === 'PRO' ? { priceCents: 2000, monthlyCredits: 5_000_000 } : null;
     },
   };
   const creditsService = {
@@ -95,8 +100,8 @@ describe('billing event processor', () => {
     expect(calls.grants).toHaveLength(0);
   });
 
-  it('checkout.session.async_payment_succeeded grants the plan credits for a bank-transfer top-up', async () => {
-    const { process, calls } = makeHarness();
+  it('checkout.session.async_payment_succeeded grants pegged credits and unlocks a FREE account', async () => {
+    const { process, calls } = makeHarness('FREE');
     await process({
       eventId: 'evt_bt_2',
       type: 'checkout.session.async_payment_succeeded',
@@ -109,15 +114,54 @@ describe('billing event processor', () => {
     expect(calls.grants).toEqual([
       {
         accountId: 'acc1',
-        amount: 5_000_000,
+        amount: 20_000, // creditsForCents(2000) at the €0.001/credit peg
         reason: 'stripe_bank_transfer',
         refType: 'stripe_checkout_session',
         refId: 'cs_bt_1',
       },
     ]);
-    // it must never touch tier/subscription — it is a pure credit top-up
+    // first purchase unlocks Standard/Pro by bumping FREE → PRO (never a subscription change)
+    expect(calls.setAccountTier).toEqual([{ accountId: 'acc1', tier: 'PRO' }]);
     expect(calls.updateSubscription).toHaveLength(0);
-    expect(calls.setAccountTier).toHaveLength(0);
+  });
+
+  it('a top-up does not downgrade or re-bump an already-paid account', async () => {
+    const { process, calls } = makeHarness('PRO');
+    await process({
+      eventId: 'evt_bt_5',
+      type: 'checkout.session.async_payment_succeeded',
+      object: {
+        id: 'cs_bt_3',
+        customer: 'cus_1',
+        metadata: { accountId: 'acc1', tier: 'PRO', kind: 'credit_topup_bank_transfer' },
+      },
+    });
+    expect(calls.grants).toHaveLength(1);
+    expect(calls.setAccountTier).toHaveLength(0); // already ≥ PRO, left untouched
+  });
+
+  it('checkout.session.completed for a card top-up grants metadata credits and unlocks', async () => {
+    const { process, calls } = makeHarness('FREE');
+    await process({
+      eventId: 'evt_card_1',
+      type: 'checkout.session.completed',
+      object: {
+        id: 'cs_card_1',
+        customer: 'cus_1',
+        metadata: { accountId: 'acc1', kind: 'credit_topup_card', credits: '50000' },
+      },
+    });
+    expect(calls.grants).toEqual([
+      {
+        accountId: 'acc1',
+        amount: 50_000,
+        reason: 'stripe_card_topup',
+        refType: 'stripe_checkout_session',
+        refId: 'cs_card_1',
+      },
+    ]);
+    expect(calls.setAccountTier).toEqual([{ accountId: 'acc1', tier: 'PRO' }]);
+    expect(calls.updateSubscription).toHaveLength(0); // card top-up is not a subscription
   });
 
   it('checkout.session.async_payment_succeeded ignores sessions without the bank-transfer kind', async () => {

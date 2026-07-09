@@ -59,25 +59,26 @@ const MUTATING_TOOLS = [
 ];
 const ALL_TOOLS = [...READ_TOOLS, ...MUTATING_TOOLS];
 
+// Prepaid credit packs, not subscriptions: priceCents is the one-off purchase price, monthlyCredits
+// is the credits it grants at the €0.001/credit peg (creditsForCents). FREE grants nothing monthly —
+// new accounts get the one-off signup starter instead. PRO=€20 pack, ULTRA=€50 pack; buying either
+// unlocks Standard/Pro models. ENTERPRISE is "contact us" (not purchasable via checkout).
 const PLANS = [
-  { tier: 'FREE' as const, name: 'Free', priceCents: 0, monthlyCredits: 75_000, rateLimitPerMin: 20, allowedModels: allowedModelsForTier('FREE'), allowedTools: READ_TOOLS },
-  { tier: 'PRO' as const, name: 'Pro', priceCents: 2000, monthlyCredits: 750_000, rateLimitPerMin: 120, allowedModels: allowedModelsForTier('PRO'), allowedTools: ALL_TOOLS },
-  { tier: 'ULTRA' as const, name: 'Ultra', priceCents: 5000, monthlyCredits: 2_500_000, rateLimitPerMin: 240, allowedModels: allowedModelsForTier('ULTRA'), allowedTools: ALL_TOOLS },
+  { tier: 'FREE' as const, name: 'Free', priceCents: 0, monthlyCredits: 0, rateLimitPerMin: 20, allowedModels: allowedModelsForTier('FREE'), allowedTools: READ_TOOLS },
+  { tier: 'PRO' as const, name: 'Pacchetto €20', priceCents: 2000, monthlyCredits: 20_000, rateLimitPerMin: 120, allowedModels: allowedModelsForTier('PRO'), allowedTools: ALL_TOOLS },
+  { tier: 'ULTRA' as const, name: 'Pacchetto €50', priceCents: 5000, monthlyCredits: 50_000, rateLimitPerMin: 240, allowedModels: allowedModelsForTier('ULTRA'), allowedTools: ALL_TOOLS },
   { tier: 'ENTERPRISE' as const, name: 'Enterprise', priceCents: 0, monthlyCredits: 0, rateLimitPerMin: 600, allowedModels: allowedModelsForTier('ENTERPRISE'), allowedTools: ALL_TOOLS },
 ];
 
-// modelId -> [creditsPerInput, creditsPerOutput] per 1000 tokens (initial estimate; see file header).
+// modelId -> [creditsPerInput, creditsPerOutput] per 1000 tokens (initial estimate at markup 1.5 /
+// ref $0.00109 ≈ usdPer1m × 1.376; see file header). openrouter models are overwritten live by
+// pricing-sync; manual models keep these.
 const SEED_CREDITS: Record<string, [number, number]> = {
-  'managed-plan': [4, 20],
-  'openai/gpt-4o-mini': [1, 2],
-  'google/gemini-3.5-flash': [1, 3],
-  'deepseek/deepseek-v4-flash': [1, 2],
-  'openrouter/auto': [2, 8],
-  'anthropic/claude-sonnet-4.6': [4, 20],
-  'anthropic/claude-opus-4.7': [15, 75],
-  'deepseek/deepseek-r1': [2, 6],
-  'qwen/qwen3-235b-a22b': [3, 10],
-  'moonshotai/kimi-k2': [3, 10],
+  'managed-plan': [1, 3], // routes to Lite (google/gemini-3.5-flash) — priced to match it
+  'google/gemini-3.5-flash': [1, 1],
+  'openrouter/auto': [4, 21],
+  'anthropic/claude-sonnet-4.6': [4, 21],
+  'anthropic/claude-opus-4.7': [21, 103],
   'strata-embedding-384': [1, 0],
 };
 
@@ -93,6 +94,9 @@ const MODEL_PRICES = CURATED_MODELS.map((model) => {
     capabilities: model.capabilities,
     category: model.category,
     tierMin: model.tierMin,
+    // Manual models are skipped by pricing-sync, so the seed owns their price and must re-apply it
+    // on existing rows (synced models keep their live values — see the upsert update block below).
+    manual: model.kind === 'manual',
   };
 });
 
@@ -128,11 +132,12 @@ async function main(): Promise<void> {
       await prisma.plan.upsert({ where: { tier }, create: { tier, ...rest }, update: rest });
     }
     for (const price of MODEL_PRICES) {
-      const { modelId, ...rest } = price;
+      const { modelId, manual, ...rest } = price;
       await prisma.modelPrice.upsert({
         where: { modelId },
         create: { modelId, ...rest, active: true },
-        // Preserve creditsPerInput/creditsPerOutput on existing rows (pricing-sync owns live values).
+        // Synced models keep their live creditsPerInput/creditsPerOutput (pricing-sync owns them);
+        // manual models are skipped by sync, so the seed re-applies their price on existing rows too.
         update: {
           label: rest.label,
           provider: rest.provider,
@@ -141,6 +146,7 @@ async function main(): Promise<void> {
           category: rest.category,
           tierMin: rest.tierMin,
           active: true,
+          ...(manual ? { creditsPerInput: rest.creditsPerInput, creditsPerOutput: rest.creditsPerOutput } : {}),
         },
       });
     }

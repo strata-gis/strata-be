@@ -4,14 +4,16 @@ export interface PricingConstants {
 }
 
 /**
- * Defaults mirror the `meta` rows in docs/pricing/strata-pricing-catalog.csv (58% target gross
- * margin). `creditReferenceUsd` is calibrated so `anthropic/claude-sonnet-4.6` ($3/$15 per 1M
- * input/output) lands on 4/20 credits per 1k tokens — the balanced-tier reference point the rest of
- * the curated catalog is priced relative to.
+ * Prepaid credit-pack economics (see docs/pricing/pricing-crediti-pacchetti). Users buy credits at a
+ * fixed peg of 1000 credits = €1 (€0.001/credit) and can spend them down to zero, so margin must hold
+ * at 100% consumption on the priciest model. With markup 1.5 the real upstream cost anchors at
+ * ref/markup ≈ $0.000727 ≈ €0.00067 per credit, giving ~33% gross margin on AI cost against the
+ * €0.001 sale price (FX-dependent, since OpenRouter bills USD). `creditReferenceUsd` is the USD sale
+ * value of one credit (≈ €0.001 at 1 EUR = 1.09 USD).
  */
 export const DEFAULT_PRICING_CONSTANTS: PricingConstants = {
-  markupMultiplier: 2.38,
-  creditReferenceUsd: 0.001785,
+  markupMultiplier: 1.5,
+  creditReferenceUsd: 0.00109,
 };
 
 /**

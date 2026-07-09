@@ -40,7 +40,9 @@ export interface GatewayProviderAdapter {
 type ProviderConfig = Pick<AppConfig, 'OPENROUTER_API_KEY' | 'MANAGED_PLAN_UPSTREAM_MODEL' | 'isProduction'>;
 
 const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
-const DEFAULT_MANAGED_MODEL = 'anthropic/claude-sonnet-4.6';
+// managed-plan is the legacy default model that installed clients still send. It routes to Lite
+// (not a premium model) so a FREE account can never reach Standard/Pro-tier models through it.
+const DEFAULT_MANAGED_MODEL = 'google/gemini-3.5-flash';
 
 function estimateTokens(text: string): number {
   return Math.max(1, Math.ceil(text.length / 4));

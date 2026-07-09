@@ -20,6 +20,13 @@ export interface CuratedModel {
 
 const TIER_ORDER: Tier[] = ['FREE', 'PRO', 'ULTRA', 'ENTERPRISE'];
 
+/**
+ * Three user-facing chat models — Lite (fast/cheap), Standard (balanced), Pro (frontier) — plus the
+ * infrastructure aliases (`managed-plan` default, `openrouter/auto` as the Pro fallback router, and
+ * the embedding model). Lite is available on FREE with the signup starter credits; Standard and Pro
+ * unlock on the first credit purchase (account bumped FREE → PRO). No ULTRA-gated models: any paid
+ * account reaches every chat model, it just spends more credits on the pricier ones.
+ */
 export const CURATED_MODELS: CuratedModel[] = [
   {
     modelId: 'managed-plan',
@@ -30,40 +37,16 @@ export const CURATED_MODELS: CuratedModel[] = [
     capabilities: ['chat', 'streaming', 'tools', 'vision'],
   },
   {
-    modelId: 'openai/gpt-4o-mini',
-    label: 'GPT-4o mini',
-    kind: 'openrouter',
-    category: 'fast',
-    tierMin: 'FREE',
-    capabilities: ['chat', 'streaming', 'tools', 'vision'],
-  },
-  {
     modelId: 'google/gemini-3.5-flash',
-    label: 'Gemini 3.5 Flash',
+    label: 'Lite',
     kind: 'openrouter',
     category: 'fast',
     tierMin: 'FREE',
     capabilities: ['chat', 'streaming', 'tools', 'vision'],
-  },
-  {
-    modelId: 'deepseek/deepseek-v4-flash',
-    label: 'DeepSeek V4 Flash',
-    kind: 'openrouter',
-    category: 'fast',
-    tierMin: 'PRO',
-    capabilities: ['chat', 'streaming', 'tools'],
-  },
-  {
-    modelId: 'openrouter/auto',
-    label: 'OpenRouter Auto',
-    kind: 'manual',
-    category: 'balanced',
-    tierMin: 'PRO',
-    capabilities: ['chat', 'streaming', 'tools'],
   },
   {
     modelId: 'anthropic/claude-sonnet-4.6',
-    label: 'Claude Sonnet 4.6',
+    label: 'Standard',
     kind: 'openrouter',
     category: 'balanced',
     tierMin: 'PRO',
@@ -71,34 +54,19 @@ export const CURATED_MODELS: CuratedModel[] = [
   },
   {
     modelId: 'anthropic/claude-opus-4.7',
-    label: 'Claude Opus 4.7',
+    label: 'Pro',
     kind: 'openrouter',
     category: 'premium',
-    tierMin: 'ULTRA',
+    tierMin: 'PRO',
     capabilities: ['chat', 'streaming', 'tools', 'vision'],
   },
   {
-    modelId: 'deepseek/deepseek-r1',
-    label: 'DeepSeek R1',
-    kind: 'openrouter',
-    category: 'premium',
-    tierMin: 'ULTRA',
-    capabilities: ['chat', 'streaming', 'tools'],
-  },
-  {
-    modelId: 'qwen/qwen3-235b-a22b',
-    label: 'Qwen3 235B',
-    kind: 'openrouter',
-    category: 'premium',
-    tierMin: 'ULTRA',
-    capabilities: ['chat', 'streaming', 'tools'],
-  },
-  {
-    modelId: 'moonshotai/kimi-k2',
-    label: 'Kimi K2',
-    kind: 'openrouter',
-    category: 'premium',
-    tierMin: 'ULTRA',
+    // Fallback router for the Pro tier when the primary frontier model is unavailable.
+    modelId: 'openrouter/auto',
+    label: 'Auto',
+    kind: 'manual',
+    category: 'balanced',
+    tierMin: 'PRO',
     capabilities: ['chat', 'streaming', 'tools'],
   },
   {
@@ -106,7 +74,7 @@ export const CURATED_MODELS: CuratedModel[] = [
     label: 'Strata Embeddings 384',
     kind: 'manual',
     category: 'balanced',
-    tierMin: 'ULTRA',
+    tierMin: 'PRO',
     capabilities: ['embeddings'],
   },
 ];

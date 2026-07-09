@@ -3,10 +3,10 @@ import { creditsPer1k, DEFAULT_PRICING_CONSTANTS } from '../../src/modules/prici
 
 describe('pricing-converter', () => {
   it('converts an upstream USD/1M price into whole credits per 1000 tokens', () => {
-    // (3 / 1000) * 2.38 / 0.001785 = 4
+    // (3 / 1000) * 1.5 / 0.00109 = 4.13 → 4
     expect(creditsPer1k(3, DEFAULT_PRICING_CONSTANTS)).toBe(4);
-    // (15 / 1000) * 2.38 / 0.001785 = 20
-    expect(creditsPer1k(15, DEFAULT_PRICING_CONSTANTS)).toBe(20);
+    // (15 / 1000) * 1.5 / 0.00109 = 20.6 → 21
+    expect(creditsPer1k(15, DEFAULT_PRICING_CONSTANTS)).toBe(21);
   });
 
   it('never rounds a priced model down to free', () => {
