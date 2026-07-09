@@ -7,6 +7,8 @@ import type { GatewayProviderAdapter } from '../../src/modules/gateway/gateway.p
 import { createCreditsRepository } from '../../src/modules/credits/credits.repository.js';
 import { createCreditsService } from '../../src/modules/credits/credits.service.js';
 
+const TEST_PURCHASE_URL = 'https://app.getstrata.org/account/crediti';
+
 let app: FastifyInstance;
 let prisma: Database;
 let token = '';
@@ -59,7 +61,11 @@ beforeAll(async () => {
 
   const user = await prisma.user.findUnique({ where: { email: 'contract@example.com' }, include: { account: true } });
   userId = user!.id;
-  const credits = createCreditsService({ repo: createCreditsRepository(prisma), prisma });
+  const credits = createCreditsService({
+    repo: createCreditsRepository(prisma),
+    prisma,
+    purchaseUrl: TEST_PURCHASE_URL,
+  });
   await credits.grant({ accountId: user!.account!.id, amount: 1000, reason: 'contract-test' });
 });
 
@@ -83,6 +89,10 @@ describe('Strata Desktop cloud contract', () => {
     expect(gateway.requestBody).toBeDefined();
     expect(gateway.responses['200']).toBeDefined();
     expect(gateway.responses['402']).toBeDefined();
+    expect(gateway.responses['402'].content['application/json'].schema.properties.details).toBeDefined();
+    expect(
+      gateway.responses['402'].content['application/json'].schema.properties.details.properties.purchaseUrl,
+    ).toBeDefined();
     expect(gateway.responses['403']).toBeDefined();
     expect(gateway.responses['429']).toBeDefined();
   });

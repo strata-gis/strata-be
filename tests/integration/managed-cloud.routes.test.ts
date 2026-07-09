@@ -8,6 +8,8 @@ import type { GatewayProviderAdapter } from '../../src/modules/gateway/gateway.p
 import { createCreditsRepository } from '../../src/modules/credits/credits.repository.js';
 import { createCreditsService, type CreditsService } from '../../src/modules/credits/credits.service.js';
 
+const TEST_PURCHASE_URL = 'https://app.getstrata.org/account/crediti';
+
 let app: FastifyInstance;
 let prisma: Database;
 let credits: CreditsService;
@@ -50,7 +52,11 @@ beforeAll(async () => {
   prisma = createPrisma(config.DATABASE_URL);
   taskQueue = createLocalTaskQueue(config);
   app = await createApp({ config, prisma, gatewayProviderAdapter: fakeProvider, taskQueue });
-  credits = createCreditsService({ repo: createCreditsRepository(prisma), prisma });
+  credits = createCreditsService({
+    repo: createCreditsRepository(prisma),
+    prisma,
+    purchaseUrl: TEST_PURCHASE_URL,
+  });
   await prisma.$executeRawUnsafe(
     'TRUNCATE TABLE users, events, organizations, rate_limit_buckets CASCADE',
   );
@@ -134,7 +140,12 @@ describe('B2 managed gateway + catalog + events', () => {
       payload: { model: 'managed-plan', stream: false, messages: [{ role: 'user', content: 'No credits' }] },
     });
     expect(noCredits.statusCode).toBe(402);
-    expect(noCredits.json().error).toBe('insufficient_credits');
+    expect(noCredits.json()).toMatchObject({
+      error: 'insufficient_credits',
+      statusCode: 402,
+      details: { purchaseUrl: TEST_PURCHASE_URL },
+    });
+    expect(noCredits.json().message).toContain(TEST_PURCHASE_URL);
   });
 
   it('rate limits the managed gateway with the tier plan bucket', async () => {
@@ -411,7 +422,12 @@ describe('B5-B7 agents, enterprise, public API', () => {
       payload: { query: 'QGIS zoning constraints', limit: 2 },
     });
     expect(result.statusCode).toBe(402);
-    expect(result.json().error).toBe('insufficient_credits');
+    expect(result.json()).toMatchObject({
+      error: 'insufficient_credits',
+      statusCode: 402,
+      details: { purchaseUrl: TEST_PURCHASE_URL },
+    });
+    expect(result.json().message).toContain(TEST_PURCHASE_URL);
   });
 
   it('classifies catalog search sources and filters unknown hosts by default', async () => {

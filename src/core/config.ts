@@ -43,6 +43,8 @@ const EnvSchema = Type.Object({
   STRIPE_WEBHOOK_SECRET: Type.Optional(Type.String()),
   BILLING_SUCCESS_URL: Type.String({ default: 'http://localhost:3001/billing/success' }),
   BILLING_CANCEL_URL: Type.String({ default: 'http://localhost:3001/billing/cancel' }),
+  /** Shown in HTTP 402 insufficient_credits responses so clients can link to credit purchase. */
+  CREDITS_PURCHASE_URL: Type.String({ default: 'https://app.getstrata.org/account/crediti' }),
 
   // Managed AI gateway upstream. Local/test runs can leave this blank; the gateway then uses the
   // deterministic local adapter while preserving the same accounting and SSE contract. OPENAI_API_KEY
@@ -99,6 +101,7 @@ export function createConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     STRIPE_WEBHOOK_SECRET: env.STRIPE_WEBHOOK_SECRET,
     BILLING_SUCCESS_URL: env.BILLING_SUCCESS_URL,
     BILLING_CANCEL_URL: env.BILLING_CANCEL_URL,
+    CREDITS_PURCHASE_URL: env.CREDITS_PURCHASE_URL,
     OPENAI_API_KEY: env.OPENAI_API_KEY,
     OPENROUTER_API_KEY: env.OPENROUTER_API_KEY,
     MANAGED_PLAN_UPSTREAM_MODEL: env.MANAGED_PLAN_UPSTREAM_MODEL,

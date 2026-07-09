@@ -6,6 +6,8 @@ import { createPrisma, type Database } from '../../src/core/prisma.js';
 import { createCreditsRepository } from '../../src/modules/credits/credits.repository.js';
 import { createCreditsService, type CreditsService } from '../../src/modules/credits/credits.service.js';
 
+const TEST_PURCHASE_URL = 'https://app.getstrata.org/account/crediti';
+
 /**
  * /v1/tools/web-fetch over the real app + Postgres with the deterministic local-test provider:
  * proves the auth gate, the flat credits charge (hold→settle→ledger), truncation, and URL rejection.
@@ -38,7 +40,11 @@ beforeAll(async () => {
   if (!config.isTest) throw new Error(`Refusing integration with NODE_ENV=${config.NODE_ENV}`);
   prisma = createPrisma(config.DATABASE_URL);
   app = await createApp({ config, prisma });
-  credits = createCreditsService({ repo: createCreditsRepository(prisma), prisma });
+  credits = createCreditsService({
+    repo: createCreditsRepository(prisma),
+    prisma,
+    purchaseUrl: TEST_PURCHASE_URL,
+  });
   await prisma.$executeRawUnsafe('TRUNCATE TABLE users, rate_limit_buckets CASCADE');
 });
 
@@ -57,7 +63,12 @@ describe('POST /v1/tools/web-fetch', () => {
     const user = await registerUser('fetch-broke@example.com');
     const res = await webFetch(user.token, { url: 'https://example.com/page' });
     expect(res.statusCode).toBe(402);
-    expect(res.json().error).toBe('insufficient_credits');
+    expect(res.json()).toMatchObject({
+      error: 'insufficient_credits',
+      statusCode: 402,
+      details: { purchaseUrl: TEST_PURCHASE_URL },
+    });
+    expect(res.json().message).toContain(TEST_PURCHASE_URL);
   });
 
   it('fetches a page, charges flat credits, and records the debit in the ledger', async () => {

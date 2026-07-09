@@ -45,8 +45,18 @@ export const unauthorized = (message = 'Unauthorized', code = 'unauthorized'): A
 export const forbidden = (message = 'Forbidden', code = 'forbidden'): AppError =>
   createAppError({ code, statusCode: 403, message });
 
-export const paymentRequired = (message = 'Payment required', code = 'payment_required'): AppError =>
-  createAppError({ code, statusCode: 402, message });
+export const paymentRequired = (
+  message = 'Payment required',
+  code = 'payment_required',
+  details?: unknown,
+): AppError => createAppError({ code, statusCode: 402, message, details });
+
+export const insufficientCredits = (purchaseUrl: string): AppError =>
+  paymentRequired(
+    `Your credits are exhausted. Sign in at ${purchaseUrl} to purchase more credits.`,
+    'insufficient_credits',
+    { purchaseUrl },
+  );
 
 export const notFound = (message = 'Not found', code = 'not_found'): AppError =>
   createAppError({ code, statusCode: 404, message });
