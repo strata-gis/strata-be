@@ -190,8 +190,10 @@ describe('OpenAPI contract', () => {
     expect(res.statusCode).toBe(200);
     const spec = res.json();
     expect(spec.paths['/v1/credits/balance'].get.responses['402']).toBeDefined();
-    const errorSchema = spec.components.schemas.ErrorResponse.properties;
-    expect(errorSchema.details).toBeDefined();
-    expect(errorSchema.details.properties.purchaseUrl).toBeDefined();
+    const balance402 = spec.paths['/v1/credits/balance'].get.responses['402'];
+    expect(balance402.content['application/json'].schema.properties.details).toBeDefined();
+    expect(
+      balance402.content['application/json'].schema.properties.details.properties.purchaseUrl,
+    ).toBeDefined();
   });
 });
