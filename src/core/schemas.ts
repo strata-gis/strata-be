@@ -9,6 +9,11 @@ export const ErrorResponse = Type.Object(
     error: Type.String({ description: 'Stable machine-readable error code' }),
     message: Type.String(),
     statusCode: Type.Integer(),
+    details: Type.Optional(
+      Type.Object({
+        purchaseUrl: Type.Optional(Type.String({ format: 'uri' })),
+      }),
+    ),
   },
   { $id: 'ErrorResponse', description: 'Standard error envelope' },
 );

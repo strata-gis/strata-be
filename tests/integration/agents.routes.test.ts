@@ -7,6 +7,8 @@ import type { GatewayProviderAdapter } from '../../src/modules/gateway/gateway.p
 import { createCreditsRepository } from '../../src/modules/credits/credits.repository.js';
 import { createCreditsService } from '../../src/modules/credits/credits.service.js';
 
+const TEST_PURCHASE_URL = 'https://app.getstrata.org/account/crediti';
+
 let app: FastifyInstance;
 let prisma: Database;
 let token = '';
@@ -43,7 +45,11 @@ beforeAll(async () => {
   const user = await prisma.user.findUnique({ where: { email: 'agents@example.com' }, include: { account: true } });
   userId = user!.id;
   accountId = user!.account!.id;
-  const credits = createCreditsService({ repo: createCreditsRepository(prisma), prisma });
+  const credits = createCreditsService({
+    repo: createCreditsRepository(prisma),
+    prisma,
+    purchaseUrl: TEST_PURCHASE_URL,
+  });
   await credits.grant({ accountId, amount: 100, reason: 'agents-test' });
 });
 

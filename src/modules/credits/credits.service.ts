@@ -1,4 +1,4 @@
-import { badRequest, notFound, paymentRequired } from '../../core/errors.js';
+import { badRequest, insufficientCredits, notFound } from '../../core/errors.js';
 import type { Database } from '../../core/prisma.js';
 import type { Tier } from '../../generated/prisma/index.js';
 import { balanceStatus, SIGNUP_STARTER_CREDITS, type BalanceStatus } from './credit-economics.js';
@@ -7,6 +7,7 @@ import type { CreditsRepository } from './credits.repository.js';
 export interface CreditsServiceDeps {
   repo: CreditsRepository;
   prisma: Database;
+  purchaseUrl: string;
 }
 
 export interface CreditRef {
@@ -29,7 +30,7 @@ export interface GrantInput {
  * guarded conditional updates inside interactive transactions — no Serializable retries needed.
  */
 export function createCreditsService(deps: CreditsServiceDeps) {
-  const { repo, prisma } = deps;
+  const { repo, prisma, purchaseUrl } = deps;
 
   async function resolveAccount(userId: string): Promise<{ id: string; tier: Tier }> {
     const account = await repo.findAccountIdByUserId(userId);
@@ -131,7 +132,7 @@ export function createCreditsService(deps: CreditsServiceDeps) {
       return prisma.$transaction(async (tx) => {
         const reserved = await repo.reserveAvailable(accountId, amount, tx);
         if (reserved.count === 0) {
-          throw paymentRequired('Insufficient credits', 'insufficient_credits');
+          throw insufficientCredits(purchaseUrl);
         }
         const hold = await repo.createHold({ accountId, amount, refType: ref.refType, refId: ref.refId }, tx);
         await repo.createLedgerEntry(

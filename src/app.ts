@@ -130,7 +130,11 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
 
   const authRepository = createAuthRepository(prisma);
   // creditsService is built first: auth/oauth grant the one-off signup starter through it.
-  const creditsService = createCreditsService({ repo: createCreditsRepository(prisma), prisma });
+  const creditsService = createCreditsService({
+    repo: createCreditsRepository(prisma),
+    prisma,
+    purchaseUrl: config.CREDITS_PURCHASE_URL,
+  });
   const authService = createAuthService({
     repo: authRepository,
     config,

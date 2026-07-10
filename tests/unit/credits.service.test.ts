@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { isAppError } from '../../src/core/errors.js';
 import { createCreditsService } from '../../src/modules/credits/credits.service.js';
 
+const TEST_PURCHASE_URL = 'https://app.getstrata.org/account/crediti';
+
 /**
  * In-memory model of the credits boundary (single account 'acc1'). Mirrors the guarded primitives:
  * reserveAvailable only succeeds when funds suffice; transitionHold only acts on OPEN holds. The
@@ -71,7 +73,11 @@ function makeHarness(initial = { available: 0, held: 0 }) {
   };
 
   const prisma = { $transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn(undefined) };
-  const service = createCreditsService({ repo: repo as never, prisma: prisma as never });
+  const service = createCreditsService({
+    repo: repo as never,
+    prisma: prisma as never,
+    purchaseUrl: TEST_PURCHASE_URL,
+  });
   const ledgerSum = () => ledger.reduce((s, e) => s + e.amount, 0);
   return { service, balance, ledger, ledgerSum };
 }
@@ -117,7 +123,12 @@ describe('credits.service', () => {
   it('rejects an insufficient hold with 402', async () => {
     const { service } = makeHarness({ available: 10, held: 0 });
     await expect(service.hold('acc1', 50)).rejects.toSatisfy(
-      (e: unknown) => isAppError(e) && e.statusCode === 402 && e.code === 'insufficient_credits',
+      (e: unknown) =>
+        isAppError(e) &&
+        e.statusCode === 402 &&
+        e.code === 'insufficient_credits' &&
+        e.message.includes(TEST_PURCHASE_URL) &&
+        (e.details as { purchaseUrl?: string }).purchaseUrl === TEST_PURCHASE_URL,
     );
   });
 

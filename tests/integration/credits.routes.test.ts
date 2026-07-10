@@ -7,6 +7,8 @@ import { createPrisma, type Database } from '../../src/core/prisma.js';
 import { createCreditsRepository } from '../../src/modules/credits/credits.repository.js';
 import { createCreditsService, type CreditsService } from '../../src/modules/credits/credits.service.js';
 
+const TEST_PURCHASE_URL = 'https://app.getstrata.org/account/crediti';
+
 /**
  * Real Postgres is the only place the oversell race is real. Boots the app + a credits service over
  * the same DB, then fires concurrent holds to prove the guarded conditional update can't oversell,
@@ -47,7 +49,11 @@ beforeAll(async () => {
   if (!config.isTest) throw new Error(`Refusing integration with NODE_ENV=${config.NODE_ENV}`);
   prisma = createPrisma(config.DATABASE_URL);
   app = await createApp({ config, prisma });
-  credits = createCreditsService({ repo: createCreditsRepository(prisma), prisma });
+  credits = createCreditsService({
+    repo: createCreditsRepository(prisma),
+    prisma,
+    purchaseUrl: TEST_PURCHASE_URL,
+  });
   await prisma.$executeRawUnsafe('TRUNCATE TABLE users, rate_limit_buckets CASCADE');
 });
 
@@ -96,7 +102,11 @@ describe('credits balance + ledger', () => {
   it('returns 402 when holding against an empty balance', async () => {
     const user = await createAccount('credits-empty@example.com');
     await expect(credits.hold(user.accountId, 10)).rejects.toSatisfy(
-      (e: unknown) => isAppError(e) && e.statusCode === 402 && e.code === 'insufficient_credits',
+      (e: unknown) =>
+        isAppError(e) &&
+        e.statusCode === 402 &&
+        e.code === 'insufficient_credits' &&
+        (e.details as { purchaseUrl?: string }).purchaseUrl === TEST_PURCHASE_URL,
     );
   });
 
@@ -180,5 +190,10 @@ describe('OpenAPI contract', () => {
     expect(res.statusCode).toBe(200);
     const spec = res.json();
     expect(spec.paths['/v1/credits/balance'].get.responses['402']).toBeDefined();
+    const balance402 = spec.paths['/v1/credits/balance'].get.responses['402'];
+    expect(balance402.content['application/json'].schema.properties.details).toBeDefined();
+    expect(
+      balance402.content['application/json'].schema.properties.details.properties.purchaseUrl,
+    ).toBeDefined();
   });
 });

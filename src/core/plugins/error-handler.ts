@@ -13,6 +13,7 @@ export function registerErrorHandler(app: FastifyInstance): void {
         error: error.code,
         message: error.message,
         statusCode: error.statusCode,
+        ...(error.details !== undefined ? { details: error.details } : {}),
       });
     }
 
