@@ -8,7 +8,7 @@ import type { AgentsRepository } from './agents.repository.js';
 
 const MODES = ['reviewer', 'planner', 'editor'];
 const RUNTIME_MODES = ['ask', 'plan', 'ask_before_edits', 'auto_edit'];
-const TOOL_CATALOG_VERSION = 2;
+const TOOL_CATALOG_VERSION = 3;
 
 function normalizeMode(mode?: string): string {
   if (mode === 'reviewer') return 'ask';

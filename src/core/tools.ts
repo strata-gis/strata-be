@@ -1,4 +1,5 @@
 export const READ_ONLY_TOOL_IDS = [
+  'echo',
   'web_search',
   'web_fetch',
   'catalog_search',
@@ -43,6 +44,8 @@ export const MUTATING_TOOL_IDS = [
   'reindex_workspace',
   'reindex_layers',
 ] as const;
+
+export const ALL_TOOL_IDS = [...READ_ONLY_TOOL_IDS, ...MUTATING_TOOL_IDS] as const;
 
 export const SERVER_MANAGED_TOOL_IDS = ['web_search', 'web_fetch', 'catalog_search'] as const;
 

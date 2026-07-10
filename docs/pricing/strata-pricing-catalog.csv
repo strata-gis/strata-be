@@ -7,7 +7,7 @@ meta,typical_turn_input_tokens,Typical agent turn input tokens,,,,,,,,,,,,,,,800
 meta,typical_turn_output_tokens,Typical agent turn output tokens,,,,,,,,,,,,,,,1500 — GIS agent average session (scenarios)
 meta,avg_utilization_pct,Average credit utilization,,,,,,,,,,,,,,,20% — documented assumption for sustainable economics; not enforced in code
 meta,pricing_review_date,Pricing review date,,,,,,,,,,,,,,,2026-07-06 — next quarterly upstream price review due 2026-10; automated by the pricing-sync Cloud Task in between
-plan,free,Free,FREE,0,75000,20,,,,,,,,,,"managed-plan,openai/gpt-4o-mini,google/gemini-3.5-flash",Acquisition tier; read-only tools; fast models only
+plan,free,Free,FREE,0,75000,20,,,,,,,,,,"managed-plan,openai/gpt-4o-mini,google/gemini-3.5-flash",Acquisition tier; all desktop tools; fast models only
 plan,pro,Pro,PRO,2000,750000,120,,,,,,,,,,"managed-plan,openai/gpt-4o-mini,google/gemini-3.5-flash,deepseek/deepseek-v4-flash,openrouter/auto,anthropic/claude-sonnet-4.6",20 USD/mo; all mutating tools; balanced-tier models unlocked
 plan,ultra,Ultra,ULTRA,5000,2500000,240,,,,,,,,,,"managed-plan,openai/gpt-4o-mini,google/gemini-3.5-flash,deepseek/deepseek-v4-flash,openrouter/auto,anthropic/claude-sonnet-4.6,anthropic/claude-opus-4.7,deepseek/deepseek-r1,qwen/qwen3-235b-a22b,moonshotai/kimi-k2,strata-embedding-384",50 USD/mo; premium-tier models + embeddings
 plan,enterprise,Enterprise,ENTERPRISE,0,0,600,,,,,,,,,,"managed-plan,openai/gpt-4o-mini,google/gemini-3.5-flash,deepseek/deepseek-v4-flash,openrouter/auto,anthropic/claude-sonnet-4.6,anthropic/claude-opus-4.7,deepseek/deepseek-r1,qwen/qwen3-235b-a22b,moonshotai/kimi-k2,strata-embedding-384",Sales-led; monthlyCredits=0 shows unlimited in UI; custom pooled credits via Organization.policy

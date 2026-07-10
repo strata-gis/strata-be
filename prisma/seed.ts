@@ -1,4 +1,5 @@
 import { createPrisma } from '../src/core/prisma.js';
+import { ALL_TOOL_IDS, READ_ONLY_TOOL_IDS } from '../src/core/tools.js';
 import { allowedModelsForTier, CURATED_MODELS } from '../src/modules/pricing/curated-models.js';
 import { DEFAULT_PRICING_CONSTANTS } from '../src/modules/pricing/pricing-converter.js';
 
@@ -13,58 +14,15 @@ import { DEFAULT_PRICING_CONSTANTS } from '../src/modules/pricing/pricing-conver
  * live upstream pricing converted via the documented markup formula. Manual models (`managed-plan`,
  * `openrouter/auto`, `strata-embedding-384`) keep these seeded values indefinitely.
  */
-const READ_TOOLS = [
-  'read_file',
-  'search_files',
-  'list_files',
-  'list_project_layers',
-  'get_active_canvas_extent',
-  'capture_map_canvas',
-  'read_message_log',
-  'describe_layer',
-  'query_features',
-  'identify_features_at',
-  'index_status',
-  'search_workspace',
-  'web_search',
-  'web_fetch',
-  'catalog_search',
-];
-const MUTATING_TOOLS = [
-  'set_canvas_extent',
-  'add_layer_from_file',
-  'add_layer_from_service',
-  'run_processing_algorithm',
-  'edit_feature_geometry',
-  'update_feature_attributes',
-  'calculate_field',
-  'batch_update_attributes',
-  'select_features',
-  'manage_project',
-  'configure_snapping',
-  'style_layer',
-  'style_layer_advanced',
-  'create_print_layout',
-  'edit_print_layout',
-  'export_map',
-  'propose_edit',
-  'propose_create_file',
-  'propose_delete_file',
-  'propose_multi_edit',
-  'run_python',
-  'install_python_package',
-  'download_file',
-  'reindex_workspace',
-  'reindex_layers',
-];
-const ALL_TOOLS = [...READ_TOOLS, ...MUTATING_TOOLS];
+const READ_TOOLS = [...READ_ONLY_TOOL_IDS];
+const ALL_TOOLS = [...ALL_TOOL_IDS];
 
 // Prepaid credit packs, not subscriptions: priceCents is the one-off purchase price, monthlyCredits
 // is the credits it grants at the €0.001/credit peg (creditsForCents). FREE grants nothing monthly —
 // new accounts get the one-off signup starter instead. PRO=€20 pack, ULTRA=€50 pack; buying either
 // unlocks Standard/Pro models. ENTERPRISE is "contact us" (not purchasable via checkout).
 const PLANS = [
-  { tier: 'FREE' as const, name: 'Free', priceCents: 0, monthlyCredits: 0, rateLimitPerMin: 20, allowedModels: allowedModelsForTier('FREE'), allowedTools: READ_TOOLS },
+  { tier: 'FREE' as const, name: 'Free', priceCents: 0, monthlyCredits: 0, rateLimitPerMin: 20, allowedModels: allowedModelsForTier('FREE'), allowedTools: ALL_TOOLS },
   { tier: 'PRO' as const, name: 'Pacchetto €20', priceCents: 2000, monthlyCredits: 20_000, rateLimitPerMin: 120, allowedModels: allowedModelsForTier('PRO'), allowedTools: ALL_TOOLS },
   { tier: 'ULTRA' as const, name: 'Pacchetto €50', priceCents: 5000, monthlyCredits: 50_000, rateLimitPerMin: 240, allowedModels: allowedModelsForTier('ULTRA'), allowedTools: ALL_TOOLS },
   { tier: 'ENTERPRISE' as const, name: 'Enterprise', priceCents: 0, monthlyCredits: 0, rateLimitPerMin: 600, allowedModels: allowedModelsForTier('ENTERPRISE'), allowedTools: ALL_TOOLS },
