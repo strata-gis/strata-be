@@ -36,6 +36,11 @@ export function createBillingRepository(prisma: Database) {
       });
     },
 
+    /** Replaces a stale Stripe customer id (e.g. after switching Stripe accounts/keys). */
+    updateCustomerId(accountId: string, stripeCustomerId: string) {
+      return prisma.subscription.update({ where: { accountId }, data: { stripeCustomerId } });
+    },
+
     updateSubscription(accountId: string, data: SubscriptionUpdate) {
       return prisma.subscription.update({ where: { accountId }, data });
     },

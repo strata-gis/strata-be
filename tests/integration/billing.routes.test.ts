@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import type Stripe from 'stripe';
+import Stripe from 'stripe';
 import { createApp } from '../../src/app.js';
 import { createConfig } from '../../src/core/config.js';
 import { createPrisma, type Database } from '../../src/core/prisma.js';
@@ -16,8 +16,23 @@ let prisma: Database;
 let taskQueue: LocalTaskQueue;
 
 let customerSeq = 0;
+const staleCustomerIds = new Set<string>();
+
 const fakeStripe = {
-  customers: { create: async () => ({ id: `cus_${++customerSeq}` }) },
+  customers: {
+    create: async () => ({ id: `cus_${++customerSeq}` }),
+    retrieve: async (id: string) => {
+      if (staleCustomerIds.has(id)) {
+        const err = new Stripe.errors.StripeInvalidRequestError({
+          type: 'invalid_request_error',
+          message: `No such customer: '${id}'`,
+        });
+        err.code = 'resource_missing';
+        throw err;
+      }
+      return { id };
+    },
+  },
   checkout: { sessions: { create: async () => ({ url: 'https://stripe.test/checkout' }) } },
   billingPortal: { sessions: { create: async () => ({ url: 'https://stripe.test/portal' }) } },
   webhooks: {
@@ -237,5 +252,73 @@ describe('billing', () => {
     });
     expect(res.statusCode).toBe(401);
     expect(res.json().error).toBe('invalid_task_auth');
+  });
+
+  it('recreates a stale Stripe customer and completes card top-up checkout', async () => {
+    const user = await registerUser('stale-customer@example.com');
+
+    await prisma.subscription.create({
+      data: { accountId: user.accountId, stripeCustomerId: 'cus_stale_old_account' },
+    });
+    staleCustomerIds.add('cus_stale_old_account');
+
+    const checkout = await app.inject({
+      method: 'POST',
+      url: '/v1/billing/checkout/topup',
+      headers: { authorization: `Bearer ${user.token}` },
+      payload: { amountCents: 2000 },
+    });
+    expect(checkout.statusCode).toBe(200);
+    expect(checkout.json().url).toBe('https://stripe.test/checkout');
+
+    const sub = await prisma.subscription.findUnique({ where: { accountId: user.accountId } });
+    expect(sub?.stripeCustomerId).toMatch(/^cus_\d+$/);
+    expect(sub?.stripeCustomerId).not.toBe('cus_stale_old_account');
+  });
+
+  it('does not expose raw Stripe error messages to the client', async () => {
+    const user = await registerUser('stripe-error@example.com');
+    await prisma.subscription.create({
+      data: { accountId: user.accountId, stripeCustomerId: 'cus_stale_old_account' },
+    });
+    staleCustomerIds.add('cus_stale_old_account');
+
+    const failingStripe = {
+      ...fakeStripe,
+      checkout: {
+        sessions: {
+          create: async () => {
+            const err = new Stripe.errors.StripeInvalidRequestError({
+              type: 'invalid_request_error',
+              message: "No such customer: 'cus_secret'",
+            });
+            err.code = 'resource_missing';
+            throw err;
+          },
+        },
+      },
+    } as unknown as Stripe;
+
+    const errorApp = await createApp({
+      config: createConfig(),
+      prisma,
+      stripe: failingStripe,
+      taskQueue,
+    });
+
+    const res = await errorApp.inject({
+      method: 'POST',
+      url: '/v1/billing/checkout/topup',
+      headers: { authorization: `Bearer ${user.token}` },
+      payload: { amountCents: 2000 },
+    });
+    await errorApp.close();
+
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toMatchObject({
+      error: 'checkout_failed',
+      message: 'Impossibile avviare il pagamento. Riprova tra poco.',
+    });
+    expect(res.body).not.toContain('cus_');
   });
 });

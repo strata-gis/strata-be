@@ -1,4 +1,4 @@
-import type Stripe from 'stripe';
+import Stripe from 'stripe';
 import type { AppConfig } from '../../core/config.js';
 import { badRequest, notFound } from '../../core/errors.js';
 import type { BillingWebhookTask } from '../../core/tasks.js';
@@ -28,6 +28,32 @@ export const BANK_TRANSFER_TOPUP_KIND = 'credit_topup_bank_transfer';
 /** Card top-up: pays synchronously, so credits are granted on checkout.session.completed. The exact
  * credit amount rides in metadata.credits (server-computed at the €0.001/credit peg). */
 export const CARD_TOPUP_KIND = 'credit_topup_card';
+
+const CHECKOUT_FAILED_MESSAGE = 'Impossibile avviare il pagamento. Riprova tra poco.';
+
+function isStripeError(error: unknown): error is Stripe.errors.StripeError {
+  return error instanceof Stripe.errors.StripeError;
+}
+
+function isStripeResourceMissing(error: unknown): boolean {
+  return isStripeError(error) && error.code === 'resource_missing';
+}
+
+/** Maps Stripe API failures to a stable client-facing checkout error (details stay server-side). */
+function rethrowStripeCheckoutError(error: unknown): never {
+  if (isStripeError(error)) {
+    throw badRequest(CHECKOUT_FAILED_MESSAGE, 'checkout_failed');
+  }
+  throw error;
+}
+
+async function withStripeCheckout<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (error) {
+    rethrowStripeCheckoutError(error);
+  }
+}
 
 const toPlanSummary = (plan: Plan) => ({
   tier: plan.tier,
@@ -59,14 +85,33 @@ export function createBillingService(deps: BillingServiceDeps) {
     return account;
   }
 
+  async function createAndPersistCustomer(accountId: string): Promise<string> {
+    const customer = await withStripeCheckout(() =>
+      requireStripe().customers.create({ metadata: { accountId } }),
+    );
+    const existing = await repo.findSubscriptionByAccount(accountId);
+    if (existing) {
+      await repo.updateCustomerId(accountId, customer.id);
+    } else {
+      await repo.upsertCustomer(accountId, customer.id);
+    }
+    return customer.id;
+  }
+
   async function ensureCustomer(accountId: string): Promise<string> {
     const existing = await repo.findSubscriptionByAccount(accountId);
     if (existing?.stripeCustomerId) {
-      return existing.stripeCustomerId;
+      try {
+        await requireStripe().customers.retrieve(existing.stripeCustomerId);
+        return existing.stripeCustomerId;
+      } catch (error) {
+        if (isStripeResourceMissing(error)) {
+          return createAndPersistCustomer(accountId);
+        }
+        rethrowStripeCheckoutError(error);
+      }
     }
-    const customer = await requireStripe().customers.create({ metadata: { accountId } });
-    await repo.upsertCustomer(accountId, customer.id);
-    return customer.id;
+    return createAndPersistCustomer(accountId);
   }
 
   return {
@@ -81,14 +126,16 @@ export function createBillingService(deps: BillingServiceDeps) {
       // Persist the intended tier now so invoice.paid grants the right amount regardless of the
       // order Stripe delivers checkout.session.completed vs invoice.paid.
       await repo.updateSubscription(account.id, { tier });
-      const session = await stripeClient.checkout.sessions.create({
-        mode: 'subscription',
-        customer,
-        line_items: [{ price: plan.stripePriceId, quantity: 1 }],
-        success_url: config.BILLING_SUCCESS_URL,
-        cancel_url: config.BILLING_CANCEL_URL,
-        metadata: { accountId: account.id, tier },
-      });
+      const session = await withStripeCheckout(() =>
+        stripeClient.checkout.sessions.create({
+          mode: 'subscription',
+          customer,
+          line_items: [{ price: plan.stripePriceId!, quantity: 1 }],
+          success_url: config.BILLING_SUCCESS_URL,
+          cancel_url: config.BILLING_CANCEL_URL,
+          metadata: { accountId: account.id, tier },
+        }),
+      );
       if (!session.url) {
         throw badRequest('Stripe did not return a checkout URL', 'checkout_failed');
       }
@@ -109,36 +156,38 @@ export function createBillingService(deps: BillingServiceDeps) {
         throw badRequest(`Tier ${tier} is not purchasable`, 'plan_not_purchasable');
       }
       const customer = await ensureCustomer(account.id);
-      const session = await stripeClient.checkout.sessions.create({
-        mode: 'payment',
-        customer,
-        payment_method_types: ['customer_balance'],
-        payment_method_options: {
-          customer_balance: {
-            funding_type: 'bank_transfer',
-            // `eu_bank_transfer.country` only accepts DE, FR, IE, or NL — it picks which country's
-            // virtual IBAN Stripe issues for the customer to wire to, not the customer's own
-            // country. IT is not a valid value (confirmed against the live Stripe API). SEPA credit
-            // transfers are EU-wide and free/near-instant regardless of the receiving country, so an
-            // Italian payer wiring to a German virtual IBAN works exactly like a domestic transfer.
-            bank_transfer: { type: 'eu_bank_transfer', eu_bank_transfer: { country: 'DE' } },
-          },
-        },
-        line_items: [
-          {
-            quantity: 1,
-            price_data: {
-              currency: 'eur',
-              unit_amount: plan.priceCents,
-              product_data: { name: `${plan.name} — pacchetto crediti`, description: BANK_TRANSFER_DESCRIPTION },
+      const session = await withStripeCheckout(() =>
+        stripeClient.checkout.sessions.create({
+          mode: 'payment',
+          customer,
+          payment_method_types: ['customer_balance'],
+          payment_method_options: {
+            customer_balance: {
+              funding_type: 'bank_transfer',
+              // `eu_bank_transfer.country` only accepts DE, FR, IE, or NL — it picks which country's
+              // virtual IBAN Stripe issues for the customer to wire to, not the customer's own
+              // country. IT is not a valid value (confirmed against the live Stripe API). SEPA credit
+              // transfers are EU-wide and free/near-instant regardless of the receiving country, so an
+              // Italian payer wiring to a German virtual IBAN works exactly like a domestic transfer.
+              bank_transfer: { type: 'eu_bank_transfer', eu_bank_transfer: { country: 'DE' } },
             },
           },
-        ],
-        payment_intent_data: { description: BANK_TRANSFER_DESCRIPTION },
-        success_url: config.BILLING_SUCCESS_URL,
-        cancel_url: config.BILLING_CANCEL_URL,
-        metadata: { accountId: account.id, tier, kind: BANK_TRANSFER_TOPUP_KIND },
-      });
+          line_items: [
+            {
+              quantity: 1,
+              price_data: {
+                currency: 'eur',
+                unit_amount: plan.priceCents,
+                product_data: { name: `${plan.name} — pacchetto crediti`, description: BANK_TRANSFER_DESCRIPTION },
+              },
+            },
+          ],
+          payment_intent_data: { description: BANK_TRANSFER_DESCRIPTION },
+          success_url: config.BILLING_SUCCESS_URL,
+          cancel_url: config.BILLING_CANCEL_URL,
+          metadata: { accountId: account.id, tier, kind: BANK_TRANSFER_TOPUP_KIND },
+        }),
+      );
       if (!session.url) {
         throw badRequest('Stripe did not return a checkout URL', 'checkout_failed');
       }
@@ -159,25 +208,27 @@ export function createBillingService(deps: BillingServiceDeps) {
       const account = await resolveAccount(userId);
       const customer = await ensureCustomer(account.id);
       const credits = creditsForCents(amountCents);
-      const session = await stripeClient.checkout.sessions.create({
-        mode: 'payment',
-        customer,
-        payment_method_types: ['card'],
-        line_items: [
-          {
-            quantity: 1,
-            price_data: {
-              currency: 'eur',
-              unit_amount: amountCents,
-              product_data: { name: `Strata — ${credits} crediti` },
+      const session = await withStripeCheckout(() =>
+        stripeClient.checkout.sessions.create({
+          mode: 'payment',
+          customer,
+          payment_method_types: ['card'],
+          line_items: [
+            {
+              quantity: 1,
+              price_data: {
+                currency: 'eur',
+                unit_amount: amountCents,
+                product_data: { name: `Strata — ${credits} crediti` },
+              },
             },
-          },
-        ],
-        payment_intent_data: { description: `Ricarica ${credits} crediti Strata` },
-        success_url: config.BILLING_SUCCESS_URL,
-        cancel_url: config.BILLING_CANCEL_URL,
-        metadata: { accountId: account.id, kind: CARD_TOPUP_KIND, credits: String(credits) },
-      });
+          ],
+          payment_intent_data: { description: `Ricarica ${credits} crediti Strata` },
+          success_url: config.BILLING_SUCCESS_URL,
+          cancel_url: config.BILLING_CANCEL_URL,
+          metadata: { accountId: account.id, kind: CARD_TOPUP_KIND, credits: String(credits) },
+        }),
+      );
       if (!session.url) {
         throw badRequest('Stripe did not return a checkout URL', 'checkout_failed');
       }
@@ -194,10 +245,12 @@ export function createBillingService(deps: BillingServiceDeps) {
       const stripeClient = requireStripe();
       const account = await resolveAccount(userId);
       const customer = await ensureCustomer(account.id);
-      const session = await stripeClient.billingPortal.sessions.create({
-        customer,
-        return_url: config.BILLING_SUCCESS_URL,
-      });
+      const session = await withStripeCheckout(() =>
+        stripeClient.billingPortal.sessions.create({
+          customer,
+          return_url: config.BILLING_SUCCESS_URL,
+        }),
+      );
       return { url: session.url };
     },
 

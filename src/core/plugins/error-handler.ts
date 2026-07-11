@@ -1,4 +1,5 @@
 import type { FastifyError, FastifyInstance } from 'fastify';
+import Stripe from 'stripe';
 import { isAppError } from '../errors.js';
 
 /**
@@ -14,6 +15,15 @@ export function registerErrorHandler(app: FastifyInstance): void {
         message: error.message,
         statusCode: error.statusCode,
         ...(error.details !== undefined ? { details: error.details } : {}),
+      });
+    }
+
+    if (error instanceof Stripe.errors.StripeError) {
+      request.log.warn({ err: error, stripeCode: error.code }, 'Stripe API error');
+      return reply.code(400).send({
+        error: 'checkout_failed',
+        message: 'Impossibile avviare il pagamento. Riprova tra poco.',
+        statusCode: 400,
       });
     }
 
