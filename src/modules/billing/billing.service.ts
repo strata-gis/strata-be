@@ -1,6 +1,6 @@
 import Stripe from 'stripe';
 import type { AppConfig } from '../../core/config.js';
-import { badRequest, notFound } from '../../core/errors.js';
+import { badRequest, notFound, serviceUnavailable } from '../../core/errors.js';
 import type { BillingWebhookTask } from '../../core/tasks.js';
 import type { Plan, Tier } from '../../generated/prisma/index.js';
 import { creditsForCents, MIN_TOPUP_EUR_CENTS } from '../credits/credit-economics.js';
@@ -287,7 +287,20 @@ export function createBillingService(deps: BillingServiceDeps) {
         }
         throw error;
       }
-      await enqueueWebhook({ eventId: event.id, type: event.type, object: event.data.object });
+      try {
+        await enqueueWebhook({ eventId: event.id, type: event.type, object: event.data.object });
+      } catch (error) {
+        console.error(
+          JSON.stringify({
+            msg: 'billing webhook enqueue failed',
+            eventId: event.id,
+            eventType: event.type,
+            err: error instanceof Error ? error.message : String(error),
+          }),
+        );
+        // Return 503 so Stripe retries; a bare 500 from an unhandled enqueue error loses the event.
+        throw serviceUnavailable('Unable to queue webhook for processing', 'task_enqueue_failed');
+      }
       return { received: true };
     },
   };

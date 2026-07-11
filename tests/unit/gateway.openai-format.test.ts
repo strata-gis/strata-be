@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { toOpenAiMessages } from '../../src/modules/gateway/gateway.openai-format.js';
+import { normalizeJsonSchema, toOpenAiMessages, toOpenAiTools } from '../../src/modules/gateway/gateway.openai-format.js';
 
 const PNG_BASE64 = 'iVBORw0KGgo=';
 
@@ -113,5 +113,43 @@ describe('toOpenAiMessages', () => {
         ],
       },
     ]);
+  });
+});
+
+describe('normalizeJsonSchema', () => {
+  it('adds items to bare array properties', () => {
+    const normalized = normalizeJsonSchema({
+      type: 'object',
+      properties: {
+        layer_ids: { type: 'array', description: 'layer ids' },
+        split_line: { type: 'array', description: 'split line' },
+        tags: { type: 'array', description: 'generic tags' },
+      },
+    }) as Record<string, unknown>;
+
+    const properties = normalized.properties as Record<string, Record<string, unknown>>;
+    expect(properties.layer_ids.items).toEqual({ type: 'string' });
+    expect(properties.split_line.items).toMatchObject({ oneOf: expect.any(Array) });
+    expect(properties.tags.items).toEqual({ type: 'string' });
+  });
+});
+
+describe('toOpenAiTools', () => {
+  it('normalizes Anthropic-style tools with array properties missing items', () => {
+    const tools = toOpenAiTools([
+      {
+        name: 'configure_snapping',
+        description: 'Configure snapping',
+        input_schema: {
+          type: 'object',
+          properties: {
+            layer_ids: { type: 'array', description: 'Optional layer ids' },
+          },
+        },
+      },
+    ]) as Array<{ type: string; function: { name: string; parameters: { properties: Record<string, unknown> } } }>;
+
+    const layerIds = tools[0].function.parameters.properties.layer_ids as Record<string, unknown>;
+    expect(layerIds.items).toEqual({ type: 'string' });
   });
 });

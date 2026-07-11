@@ -59,26 +59,36 @@ afterAll(async () => {
 });
 
 describe('managed agent policies', () => {
-  it('returns seeded presets filtered by the authenticated tier', async () => {
+  it('returns presets filtered by tier while tolerating stale plan tool catalogs', async () => {
+    await prisma.plan.update({ where: { tier: 'FREE' }, data: { allowedTools: ['search'] } });
+
     const agents = await app.inject({ method: 'GET', url: '/v1/agents', headers: auth() });
     expect(agents.statusCode).toBe(200);
-    expect(agents.json().toolCatalogVersion).toBe(3);
+    expect(agents.json().toolCatalogVersion).toBe(4);
     const reviewer = agents.json().items.find((item: { mode: string }) => item.mode === 'reviewer');
     expect(reviewer).toMatchObject({ label: 'Reviewer' });
     expect(reviewer.allowedTools).toContain('echo');
     expect(reviewer.allowedTools).toContain('search_workspace');
     expect(reviewer.allowedTools).toContain('web_search');
     expect(reviewer.allowedTools).toContain('catalog_search');
+    const editor = agents.json().items.find((item: { mode: string }) => item.mode === 'editor');
+    expect(editor.allowedTools).toContain('run_python');
+    expect(editor.allowedTools).toContain('download_file');
+    expect(editor.allowedTools).toContain('install_python_package');
 
     const policy = await app.inject({ method: 'GET', url: '/v1/agents/policy', headers: auth() });
     expect(policy.statusCode).toBe(200);
-    expect(policy.json().toolCatalogVersion).toBe(3);
+    expect(policy.json().toolCatalogVersion).toBe(4);
     expect(policy.json().modes).toContain('ask_before_edits');
     expect(policy.json().allowedTools).toContain('run_python');
     expect(policy.json().allowedTools).toContain('propose_create_file');
     expect(policy.json().presets.map((preset: { mode: string }) => preset.mode)).toContain('planner');
     const planner = policy.json().presets.find((preset: { mode: string }) => preset.mode === 'planner');
     expect(planner.allowedTools).toEqual([]);
+    const policyEditor = policy.json().presets.find((preset: { mode: string }) => preset.mode === 'editor');
+    expect(policyEditor.allowedTools).toContain('run_python');
+    expect(policyEditor.allowedTools).toContain('download_file');
+    expect(policyEditor.allowedTools).toContain('install_python_package');
   });
 
   it('allows FREE mutating desktop tools but still rejects unknown tools with metadata-only audit', async () => {

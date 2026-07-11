@@ -2,7 +2,9 @@
 
 > Documento operativo per costruire il backend **Strata Cloud** da zero fino al modello di business: desktop **GPL gratuito**, monetizzazione su **AI gestita, crediti, cloud, integrazioni, automazioni**.
 >
-> **Revisione:** giugno 2026 — `strata-be/` contiene una baseline Fastify/Prisma con auth, billing, crediti, Cloud Tasks, gateway managed, workspace, index, agents, enterprise foundations e public API.
+> Principi guida: metadata-first, managed/BYOK dual-mode, contract-first (OpenAPI), local-first privacy.
+>
+> **Revisione:** luglio 2026 — allineata allo stato reale del codice in `strata-be/src/modules/` (~87 file modulo, 29 test integration). Formato checklist: ogni fase riporta la percentuale di completamento nel titolo e lo stato puntuale nelle checkbox.
 >
 > Il documento è scritto in italiano; identificatori, path, endpoint e nomi di modello restano in inglese.
 
@@ -13,20 +15,21 @@
 0. [Premessa strategica](#0-premessa-strategica)
 1. [Vincoli architetturali](#1-vincoli-architetturali)
 2. [Contratto col client desktop](#2-contratto-col-client-desktop)
-3. [Vista sintetica delle fasi](#3-vista-sintetica-delle-fasi)
+3. [Stato attuale](#3-stato-attuale-luglio-2026)
 4. [Architettura target](#4-architettura-target)
 5. [Dettaglio fasi](#5-dettaglio-fasi)
-   - [B0 — Bootstrap & Autenticazione](#b0--bootstrap--autenticazione)
-   - [B1 — Tier, Billing & Credits](#b1--tier-billing--credits)
-   - [B2 — Managed Gateway: modelli + streaming](#b2--managed-gateway-modelli--streaming)
-   - [B3 — Workspaces & Sync](#b3--workspaces--sync)
-   - [B4 — Cloud RAG Index](#b4--cloud-rag-index)
-   - [B5 — Managed Agents & Policies](#b5--managed-agents--policies)
-   - [B6 — Team & Enterprise](#b6--team--enterprise)
-   - [B7 — GIS Workers & Public API](#b7--gis-workers--public-api)
+   - [B0 — Bootstrap & Autenticazione — 95%](#b0--bootstrap--autenticazione--95)
+   - [B1 — Tier, Billing & Credits — 90%](#b1--tier-billing--credits--90)
+   - [B2 — Managed Gateway: modelli + streaming — 85%](#b2--managed-gateway-modelli--streaming--85)
+   - [B3 — Workspaces & Sync — 90%](#b3--workspaces--sync--90)
+   - [B4 — Cloud RAG Index — 55%](#b4--cloud-rag-index--55)
+   - [B5 — Managed Agents & Policies — 85%](#b5--managed-agents--policies--85)
+   - [B6 — Team & Enterprise — 25%](#b6--team--enterprise--25)
+   - [B7 — GIS Workers & Public API — 30%](#b7--gis-workers--public-api--30)
+   - [B8 — Data Hub — 0%](#b8--data-hub--0)
 6. [Concerns trasversali](#6-concerns-trasversali)
 7. [Mappa aree richieste → fasi](#7-mappa-aree-richieste--fasi)
-8. [Sequenza, priorità e anti-scope](#8-sequenza-priorità-e-anti-scope)
+8. [Sequenza sprint](#8-sequenza-sprint)
 
 ---
 
@@ -37,9 +40,9 @@ Strata Desktop è un fork **GPL** di QGIS con assistant AI integrato e resta **s
 - **A) Managed** — l'utente fa login, riceve **crediti**, e le chiamate LLM/embeddings passano dal **gateway Strata** (chiavi upstream nostre, monetizziamo noi).
 - **B) BYOK** — l'utente usa le proprie API key verso i provider terzi: **il backend non è richiesto**, paga l'utente il provider, noi monetizziamo eventualmente solo feature non-LLM. BYOK resta **sempre gratis** per non alienare la community OSS e gli utenti privacy-conscious.
 
-> **Legenda stato** — `[FATTO]` implementato e in produzione · `[PARZIALE]` base presente ma incompleta · `[MANCANTE]` nessuna implementazione. Oggi: S0 + B0-B7 `[FATTO]` nel backend locale; restano smoke test staging/provider reali e integrazione client `strata`.
-
 Il client consuma il contratto OpenAPI pubblicato a `/docs/json`: mantenere accurati request/response schema **è** il contratto tra client e backend.
+
+**MVP commerciale = B0 + B1 + B2** (Free + Pro funzionanti col desktop).
 
 ---
 
@@ -80,24 +83,71 @@ Il client **ha già** il seam "managed": `Provider::Plan` in `strata/src/app/ai/
 
 ---
 
-## 3. Vista sintetica delle fasi
+# 3. Stato attuale (luglio 2026)
 
-| Fase | Orizzonte | Obiettivo | Esito atteso | Dipende da | Area utente | Stato |
-|---:|---|---|---|---|---|---|
-| **B0** | breve | Bootstrap + Auth | Login (email/Google/Apple) + session token desktop | — | 1 | `[FATTO]` |
-| **B1** | breve | Tier, Billing & Credits | Free/Pro su Stripe + ledger crediti + 402 | B0 | 2 | `[FATTO]` |
-| **B2** | breve–medio | Managed Gateway | Streaming gestito end-to-end con addebito reale | B0, B1 | 3, 4 | `[FATTO]` |
-| **B3** | medio | Workspaces & Sync | Workspace per fingerprint, base multi-tenant | B0 | 5 | `[FATTO]` |
-| **B4** | medio | Cloud RAG Index | Embeddings gestiti + vector store metadata-first | B1, B3 | 6 | `[FATTO]` |
-| **B5** | medio | Managed Agents & Policies | Allowlist tool/modelli per tier + preset + audit | B2, B3 | 7 | `[FATTO]` |
-| **B6** | lungo | Team & Enterprise | Org, seats, SSO, policy, on-prem (≈ Fase desktop 7) | B3, B5 | — | `[FATTO]` |
-| **B7** | lungo | GIS Workers & Public API | REST API + agent runs headless (≈ Fase desktop 8) | B5, B6 | — | `[FATTO]` |
+## Legenda
 
-**MVP commerciale = B0 + B1 + B2** (Free + Pro funzionanti col desktop).
+- `[x]` — implementato e utilizzabile in produzione/staging locale
+- `[ ]` — mancante
+- Item `[ ]` con sotto-checkbox miste — parziale: le sub-voci `[x]` dicono cosa esiste, le `[ ]` cosa manca
+- Le percentuali di fase sono **pesate per effort**, non il semplice rapporto checkbox (il rapporto grezzo è indicato dove diverge)
+- Gli ID tra parentesi (AUTH/BILL/GW/WS/IDX/AGT/ENT/WRK/HUB) restano inline
+- Il suffisso **(need: N)** indica in quanti dei 27 meeting utente (Granola, mag–lug 2026) è emerso quel bisogno
+
+## Vista d'insieme
+
+| Fase | % | Gap principale |
+|---|---|---|
+| B0 — Bootstrap & Auth | 95% | `retry.ts`, `core/sse.ts`, smoke test staging |
+| B1 — Tier, Billing & Credits | 90% | subscription ricorrente Free/Pro, ToolPrice B8 |
+| B2 — Managed Gateway | 85% | adapter multi-provider (oggi solo OpenRouter) |
+| B3 — Workspaces & Sync | 90% | `orgId` su workspace, tier-gating session sync |
+| B4 — Cloud RAG Index | 55% | IndexProject/Job, reindex incrementale, status completo, embedding managed reale |
+| B5 — Managed Agents | 85% | policy org, tabella `AgentPolicy` dedicata |
+| B6 — Team & Enterprise | 25% | SSO/SAML, SCIM, pooled credits wired, on-prem, compliance |
+| B7 — GIS Workers & Public API | 30% | QGIS headless reale (oggi stub), cloud agent loop, scheduled runs |
+| B8 — Data Hub | 0% | tutto il dominio datahub (bisogno n.1 utenti, need: 15) |
+
+## Architettura moduli esistente
+
+```mermaid
+flowchart LR
+  UI[Client Desktop Provider::Plan] --> GW[gateway]
+  UI --> IDX[index]
+  GW --> AUTH[auth]
+  GW --> CRED[credits]
+  GW --> AGT[agents]
+  IDX --> CRED
+  AUTH --> ACC[account]
+  BILL[billing] --> CRED
+  WS[workspaces] --> CHAT[chat]
+  WS --> INS[instructions]
+  ENT[enterprise] --> ORG[Organization]
+  PUB[public-api] --> GIS[GisWorkerRun stub]
+```
+
+**Directory chiave:** `src/modules/` — auth, account, billing, credits, feature-flags, gateway, models, events, workspaces, chat, index, agents, instructions, enterprise, public-api, search, fetch, tasks.
+
+## Prossimo focus
+
+- [ ] **B8 Data Hub v1** — registry sorgenti + ricerca federata (need: 15)
+- [ ] B8 estrazione AOI + signed URL artifact
+- [ ] Integrazione `catalog_search` registry-first (delega a datahub)
+- [ ] B4 reindex incrementale + IndexJob + status completo
+- [ ] B7 GIS worker reale (QGIS headless)
+- [ ] Smoke test staging con provider reali + integrazione client `strata`
+
+Loop di valore da possedere: `login → crediti → chat managed → tool GIS → index cloud → data hub → report/workflow`.
+
+Cosa evitare:
+
+- niente index cloud con geometrie di default
+- niente gate BYOK sul core GIS
+- niente SSO enterprise prima di B8 e MVP commerciale validato
 
 ---
 
-## 4. Architettura target
+# 4. Architettura target
 
 ```mermaid
 flowchart LR
@@ -116,232 +166,393 @@ flowchart LR
     GW --> EVT[events]
     GW --> AGT[agents]
     IDX --> CRED
+    DH[datahub] --> CRED
+    DH --> FF
     BILL[billing] --> CRED
   end
 
   GW -->|chiavi upstream server-side| UP["OpenAI / Anthropic / OpenRouter"]
+  DH -->|WMS/WFS/CSW/CKAN/STAC| GEO["Geoportali regionali / AdE / ISTAT / Copernicus"]
   Backend --> DB[("Postgres + pgvector")]
   Backend --> TQ[("Google Cloud Tasks")]
   BILL --> ST["Stripe"]
 ```
 
-Google Cloud Tasks: handler `billing-webhook`, `index-embedding`, `credits-grant` (mensile/idempotente), in futuro `gis-workers`.
+Google Cloud Tasks — stato handler:
+
+| Task | Stato |
+|---|---|
+| `billing-webhook` | [x] |
+| `credits-grant` | [x] |
+| `index-embedding` | [x] |
+| `pricing-sync` | [x] (extra) |
+| `gis-run` | [x] stub |
+| `datahub-harvest` | [ ] |
+| `datahub-extract` | [ ] |
+| `datahub-refresh` | [ ] |
 
 ---
 
-## 5. Dettaglio fasi
+# 5. Dettaglio fasi
 
-### B0 — Bootstrap & Autenticazione
+## B0 — Bootstrap & Autenticazione — 95%
 
-*Orizzonte: breve · Copre: area 1 (autenticazione utente)*
+> Orizzonte: breve · Area 1 (autenticazione utente) · Prerequisito del binario **Managed**; BYOK non lo richiede.
 
-Fondamenta del progetto e identità utente. È il prerequisito del binario **Managed**; BYOK non lo richiede.
-
-**Scaffold & core**
-- `src/app.ts` (istanza Fastify + registrazione plugin), `src/server.ts`, `src/worker.ts`.
-- `src/core/`: `config.ts` (env), `errors.ts` (factory + type guard), `retry.ts`, `prisma.ts` (singleton), `tasks.ts`, `schemas.ts` (error envelope condiviso), `sse.ts`, `health.routes.ts`, `plugins/` (error-handler, cors, swagger).
-- `docker-compose` Postgres/pgvector (35432); `prisma migrate dev` iniziale.
-
-**Modelli Prisma (chiave)**
-- `User` (email, passwordHash argon2id nullable per soli-OAuth, status).
-- `OAuthIdentity` (provider `google|apple`, subject, userId) — login social.
-- `Session` (refresh, userAgent, revokedAt).
-- `ApiToken` — **session token desktop/CLI**, salvato **hashed at rest**, è il token che il client memorizza via `setPlanSessionToken()`.
-- `Account` (profilo, tier corrente), `Tier` enum (`FREE|PRO|ULTRA|ENTERPRISE`).
-- `Organization` / `Membership` (stub, completati in B6).
-
-**Endpoints (`auth`, `account`)**
-- `POST /v1/auth/register` (email+password, argon2id), `POST /v1/auth/login`.
-- OAuth: `GET /v1/auth/oauth/:provider` + `GET /v1/auth/oauth/:provider/callback` (**Google**, **Apple**).
-- `POST /v1/auth/token` (emette session token per il desktop), `POST /v1/auth/refresh`, `POST /v1/auth/logout`, `GET /v1/auth/me`.
-- `GET /v1/account/profile`, `PATCH /v1/account/profile`; lookup tier.
-- Plugin di autenticazione: risolve `Bearer` → utente/tier, decora `request.user`.
-
-**Sicurezza**
-- Rate-limit su login/registrazione (Postgres), hashing argon2id, rotazione/revoca token, secret solo via env. Verifica firma sui token opachi (hash compare).
-
-**Acceptance (`AUTH-00x`)**
-1. Il desktop configura l'endpoint Plan e ottiene/incolla un session token valido.
-2. `GET /v1/auth/me` con `Bearer` → 200 con tier; senza token → 401.
-3. Login Google e Apple completano e creano `OAuthIdentity`.
-
----
-
-### B1 — Tier, Billing & Credits
-
-*Orizzonte: breve · Copre: area 2 (gestione consumi token)*
-
-Trasforma l'identità in **capacità di spesa**. Introduce il ledger crediti e l'abbonamento Stripe. È il prerequisito economico del gateway.
-
-**Modelli Prisma**
-- `Plan` (configurazione tier: prezzo, grant mensile crediti, rate limit, modelli/tool ammessi — sorgente per `feature-flags`).
-- `Subscription` (Stripe `customerId`, `subscriptionId`, status, currentPeriodEnd).
-- `CreditLedger` — **append-only**: `type` (`grant|debit|hold|release|refund`), `amount`, `reason`, `refType/refId` (es. `chat_request`, `embedding_batch`), `createdAt`. Saldo = somma; nessun update distruttivo.
-- `CreditBalance` (derivato/materializzato per lettura rapida), `MonthlyGrant` (traccia grant periodici per evitare doppi accrediti).
-
-**Dominio `feature-flags`**
-- Mapping tier → modelli ammessi, tool ammessi, grant mensile, rate limit.
-- `GET /v1/features` (consumato dal client per gating coerente lato UI).
-
-**Dominio `billing` (Stripe)**
-- `POST /v1/billing/checkout` (Free/Pro), `GET /v1/billing/portal`, `GET /v1/billing/subscription`.
-- `POST /v1/billing/webhook` — **verifica firma** + **idempotente** (idempotency key su event id); processa async via Cloud Task **`billing-webhook`**: su `checkout.session.completed`/`invoice.paid` → aggiorna `Subscription` + emette `grant` nel ledger.
-
-**Dominio `credits`**
-- `GET /v1/credits/balance`, `GET /v1/credits/ledger` (paginato).
-- **API interna** (usata da gateway/index): pattern **hold → settle → release**
-  - `hold(amount, ref)` prenota crediti **prima** della chiamata LLM (stima);
-  - `settle(holdId, actualTokens)` addebita il consumo reale a fine stream;
-  - `release(holdId)` rilascia su errore/abort.
-- Tabella conversione **token → crediti** per modello (input/output pesati).
-- Cloud Task idempotente **`credits-grant`**: accredito mensile Free/Pro.
-
-**Acceptance (`BILL-00x`, `CRED-00x`)**
-1. Checkout Stripe in test mode alza il tier; il webhook (idempotente) accredita i crediti; `balance` riflette il grant.
-2. Una `hold` seguita da `settle` lascia il ledger consistente; una `hold`+`release` non addebita.
-3. A crediti insufficienti l'API ritorna l'**error envelope 402** "Insufficient credits" già gestito dal client.
+- [x] Scaffold Fastify (`src/app.ts`, `src/server.ts`, `src/worker.ts`)
+- [x] Core: `config.ts`, `errors.ts`, `prisma.ts`, `tasks.ts`, `schemas.ts`, `health.routes.ts`, `plugins/` (error-handler, cors, swagger, rate-limit)
+- [ ] Core mancanti
+  - [ ] `src/core/retry.ts`
+  - [ ] `src/core/sse.ts` (oggi SSE in `gateway/gateway.sse.ts`)
+- [x] Docker-compose Postgres/pgvector (porta 35432); migrazioni Prisma iniziali
+- [x] Modelli Prisma (AUTH)
+  - [x] `User` (email, passwordHash argon2id nullable per soli-OAuth, status)
+  - [x] `OAuthIdentity` (provider `google|apple`, subject, userId) + `OAuthState` CSRF/PKCE
+  - [x] `Session` (refresh, userAgent, revokedAt)
+  - [x] `ApiToken` — session token desktop/CLI, **hashed at rest** (`setPlanSessionToken()`)
+  - [x] `Account` + `Tier` enum (`FREE|PRO|ULTRA|ENTERPRISE`)
+  - [x] `Organization` / `Membership` (stub, completati in B6)
+  - [x] `RateLimitBucket` (extra)
+- [x] Auth email/password (`src/modules/auth/`)
+  - [x] `POST /v1/auth/register`, `/login`, `/refresh`, `/logout`, `/logout-all`
+  - [x] `POST /v1/auth/token` (emette session token desktop)
+  - [x] `GET /v1/auth/me`
+  - [x] `GET/DELETE /v1/auth/tokens*`
+- [x] OAuth Google/Apple (`src/modules/auth/oauth.*`)
+  - [x] `GET /v1/auth/oauth/:provider` + callback
+- [x] Account (`src/modules/account/`)
+  - [x] `GET /v1/account/profile`, `PATCH /v1/account/profile`
+- [x] Auth guard Bearer → utente/tier (`auth.guard.ts`)
+- [x] Sicurezza: rate-limit login/registrazione, argon2id, rotazione/revoca token, hash compare su token opachi
+- [ ] Acceptance smoke test staging (AUTH-00x)
+  - [x] Desktop configura endpoint Plan e ottiene session token valido (integration test locale)
+  - [x] `GET /v1/auth/me` con Bearer → 200 con tier; senza token → 401
+  - [x] Login Google e Apple creano `OAuthIdentity` (integration test locale)
+  - [ ] Validazione end-to-end con client desktop in staging
 
 ---
 
-### B2 — Managed Gateway: modelli + streaming
+## B1 — Tier, Billing & Credits — 90%
 
-*Orizzonte: breve–medio · Copre: aree 3 (modelli) + 4 (streaming)*
+> Orizzonte: breve · Area 2 (gestione consumi token) · Prerequisito economico del gateway.
 
-Il cuore commerciale: proxy LLM gestito che il `Provider::Plan` del desktop chiama. **Completa l'MVP** (Free+Pro operativi con il desktop).
-
-**Catalogo modelli — `GET /v1/models`**
-- Ritorna `id`, `label`, provider upstream, `context_window`, **prezzo-in-crediti**, tier-gating, capabilities/tool support. Sostituisce il dropdown hardcoded del client. Backed da `ModelCatalog` (config-driven o tabella Prisma).
-
-**Endpoint chat — `POST /ai/messages` (SimpleFormat)**
-- Accetta `{model:"managed-plan"|<id>, stream, messages[], tools?}`.
-- **Provider adapter** (factory `createOpenAiAdapter` / `createAnthropicAdapter` / `createOpenRouterAdapter`): traducono SimpleFormat ↔ formato upstream e tengono le **chiavi upstream solo server-side** (mai esposte al client).
-- **Streaming SSE** via `core/sse.ts`: re-emette i delta upstream come `content_block_delta` (formato già parsato dal client), forwarda i blocchi `tool_use`, chiude con `message_delta` + `usage:{input_tokens,output_tokens}`.
-
-**Accounting integrato (il nodo dello streaming)**
-1. Pre-flight: `feature-flags` valida il modello per il tier (→ **403** se vietato) e il rate limit DB-backed (→ 429).
-2. `credits.hold(stima)` su input + `max_tokens`.
-3. Proxy + stream.
-4. Su `usage` finale: `credits.settle(actual)`; su abort/errore: `credits.release`.
-5. Crediti insufficienti già in pre-flight → **402**.
-
-**Dominio `events` (metadata-only)**
-- Emissione interna dal gateway + `POST /v1/events` (batch) dal client: `chat_request`, `tokens`, `model`, `provider`, `tool_name`, `tier`, `latency`, `install_id` → mapping utente. **Mai** contenuto prompt/response né payload completi nei log.
-
-**Acceptance (`GW-00x`, `EVT-00x`)**
-1. Il `Provider::Plan` del desktop streama una completion gestita end-to-end (delta visibili nel dock).
-2. I crediti sono addebitati sul **consumo reale** (settle = usage upstream).
-3. Modello fuori-tier → 403; crediti esauriti → 402; rate limit → 429.
-4. Gli eventi sono registrati **senza** contenuto; `install_id` mappato all'utente.
-
----
-
-### B3 — Workspaces & Sync
-
-*Orizzonte: medio · Copre: area 5 (workspaces stile Cursor)*
-
-Introduce il **workspace** come unità multi-tenant, rispecchiando lo scope del client (`ws_[sha1(project_root)]`). È la frontiera per index, agenti e pooling crediti Team. Parallelo Cursor: workspace = repo; qui = fingerprint del progetto QGIS.
-
-**Modelli Prisma**
-- `Workspace` (`fingerprint = sha1(project_root)`, `ownerId`/`orgId`, `name`, `settings`).
-- `WorkspaceMember` (ruolo, per condivisione team).
-- `ChatSession` / `ChatMessage` — **sync opzionale**: **metadata-only** di default (titolo, agent, counts, timestamp); contenuto solo con **opt-in** esplicito.
-- `WorkspaceSettings` (consensi privacy, `indexMode` `local|cloud`).
-
-**Dominio `workspace`**
-- `POST /v1/workspaces` (registra per fingerprint), `GET /v1/workspaces`, `GET/PATCH /v1/workspaces/:id`.
-- `POST /v1/workspaces/:id/members` (sharing).
-- `PUT/GET /v1/workspaces/:id/sessions` — sync metadata sessioni (feature **Pro/Team**, default **off**).
-
-**Acceptance (`WS-00x`)**
-1. Il client registra un workspace per fingerprint; due progetti distinti → due workspace distinti.
-2. `WorkspaceSettings` fa round-trip; cambiare `indexMode` persiste.
-3. (Pro) la lista sessioni sincronizza solo metadata; nessun contenuto senza opt-in.
+- [x] Modelli Prisma (BILL/CRED)
+  - [x] `Plan` (tier, prezzo, grant mensile, rate limit, modelli/tool ammessi)
+  - [x] `Subscription` (Stripe customerId, subscriptionId, status, currentPeriodEnd)
+  - [x] `CreditLedger` append-only (`grant|debit|hold|release|refund`)
+  - [x] `CreditBalance`, `CreditHold`, `MonthlyGrant`, `ProcessedWebhookEvent`
+  - [x] `ModelPrice`, `ToolPrice`, `PricingConfig`, `PricingSyncRun` (extra economics)
+  - [x] `AccountModelPreference` (extra)
+- [x] Feature flags (`src/modules/feature-flags/`)
+  - [x] Mapping tier → modelli, tool, grant, rate limit
+  - [x] `GET /v1/features`
+- [x] Billing Stripe (`src/modules/billing/`)
+  - [x] `POST /v1/billing/checkout`, `GET /portal`, `GET /subscription`, `GET /plans`
+  - [x] `POST /v1/billing/webhook` — verifica firma + idempotente
+  - [x] Cloud Task **`billing-webhook`** async
+  - [x] Top-up crediti (extra): `POST /checkout/topup`, `/checkout/bank-transfer`
+- [x] Credits (`src/modules/credits/`)
+  - [x] `GET /v1/credits/balance`, `GET /v1/credits/ledger` (paginato)
+  - [x] Pattern **hold → settle → release** (gateway, index, tools)
+  - [x] Conversione token → crediti per modello (`ModelPrice`, `quoteCredits()`)
+  - [x] Cloud Task idempotente **`credits-grant`**
+  - [x] Error envelope **402** "Insufficient credits" (gestito dal client)
+- [x] Pricing sync (extra): Cloud Task **`pricing-sync`**, `src/modules/pricing/`
+- [ ] Modello commerciale subscription ricorrente
+  - [x] Checkout Stripe + webhook idempotente + grant crediti
+  - [ ] Abbonamento Free/Pro ricorrente come da roadmap originale (oggi seed con pacchetti prepagati, `monthlyCredits: 0` su FREE con starter signup)
+- [ ] ToolPrice B8 nel seed
+  - [x] `catalog_search` = 1 credito
+  - [ ] `datahub_extract`, `datahub_scene_search`, `datahub_refresh`
+- [ ] Acceptance smoke test staging (BILL-00x, CRED-00x)
+  - [x] Checkout test mode alza tier; webhook accredita crediti; balance coerente
+  - [x] hold + settle consistente; hold + release non addebita
+  - [x] Crediti insufficienti → 402
+  - [ ] Validazione Stripe live/staging con client desktop
 
 ---
 
-### B4 — Cloud RAG Index
+## B2 — Managed Gateway: modelli + streaming — 85%
 
-*Orizzonte: medio · Copre: area 6 (indicizzazione RAG dei layer)*
+> Orizzonte: breve–medio · Aree 3 (modelli) + 4 (streaming) · **Completa l'MVP** commerciale.
 
-Oggi il client indicizza **solo localmente** (E5-small **384-dim** ONNX) o via **BYOK** (OpenRouter/OpenAI). Il cloud index offre **embeddings gestiti** + vector store condiviso (sync team, modelli migliori senza ONNX locale), restando **metadata-first**.
-
-**Modelli Prisma + pgvector**
-- `IndexProject` (per `workspaceId` + `providerId`/`modelId` — rispecchia `ws_[sha1]_[provider]`; index separati per provider come nel client).
-- `Chunk`: `sourceType` (`file|layer`), `relativePath`, `layerId`, `chunkIndex`, `text?`, `contentHash` (SHA1, per **dedup**), `providerId`, `modelId`, `embeddingDimension`, `embedding` (`vector`), `featureIdMin/Max`, `sourceMtime`. **Niente** WKT/geometrie/coordinate/datasource URI di default.
-- `IndexJob` (stato reindex async).
-
-**Dominio `index`**
-- `POST /v1/embeddings` — **batch** che il nuovo provider `strata-cloud` del client chiama: `{texts[], role: "query"|"passage"}` → vettori float32. Integrazione minima: il client tiene la sua SQLite locale ma usa **embeddings gestiti** (parità BYOK ma managed).
-- `POST /v1/index/:ws/chunks` — upsert con **dedup per contentHash**; embedding async via Cloud Task **`index-embedding`**.
-- `POST /v1/index/:ws/search` — ricerca semantica server-side (pgvector/cosine) con output che **rispecchia lo schema del tool `search_workspace`** (`{source_type, path, chunk_index, score, text, [layer_id, feature_id_min/max]}`), così il tool client può puntare cloud o locale in modo trasparente.
-- `GET /v1/index/:ws/status` — parità con `index_status` (file/chunk count, last sync). Reindex incrementale (contentHash + `sourceMtime`); `ReplaceScope` `All|AllFiles|AllLayers|SingleLayer`.
-
-**Privacy enforcement (load-bearing)**
-- Rifiuto **server-side** di geometrie/coordinate/datasource URI → **422**; metadata-only di default; remote embeddings **opt-in**; encryption at rest; isolamento per `orgId` + workspace fingerprint.
-- Default **384-dim** per garantire swap local↔cloud; dimensioni superiori come opzione **Pro** (IndexProject separato per provider).
-
-**Acceptance (`IDX-00x`)**
-1. Il provider `strata-cloud` del client riceve vettori coerenti (dim 384) e popola la sua SQLite.
-2. Ingest chunk con dedup per `contentHash`; reindex incrementale non riembedda chunk invariati.
-3. `search` ritorna ranking conforme allo schema del tool; un payload con geometrie → **422**.
-
----
-
-### B5 — Managed Agents & Policies
-
-*Orizzonte: medio · Copre: area 7 (gestione agenti)*
-
-Gli agenti (`reviewer/planner/editor`) e il loop tool **restano client-side**. Il backend gestisce **quali agenti/tool/modelli** un tier/org può usare, i **preset gestiti** e l'**audit cloud** — authoritative per il binario Managed (defense-in-depth oltre al filtro client `allowedToolsForActiveAgent`).
-
-**Modelli Prisma**
-- `AgentPreset` (`mode`, `systemPromptRef`, `allowedTools[]`, `allowedModels[]`, scope `global|org`).
-- `AgentPolicy` (tier/org → modi consentiti, tool allowlist, requisiti di approvazione).
-- `AuditEvent` (cloud, **metadata-only**: `agent_run`, `tool_used`, esito — nessun contenuto).
-
-**Endpoints**
-- `GET /v1/agents` — preset disponibili per tier/org (il client può esporre preset gestiti oltre ai 3 built-in).
-- `GET /v1/agents/policy` — allowlist tool+modelli authoritative per managed mode.
-- `POST /v1/audit` — ingest audit metadata-only (Team/Enterprise), rispecchia l'audit log locale del client.
-- Il **gateway** (B2) consulta `AgentPolicy` per rifiutare tool/modelli non ammessi.
-
-**Acceptance (`AGT-00x`)**
-1. La lista tool/modelli tier-gated è servita e applicata in pre-flight dal gateway.
-2. Un preset gestito è selezionabile dal client.
-3. Gli audit event sono registrati **senza** contenuto prompt.
-
-> L'esecuzione **server-side** del loop agente (agente eseguito in cloud) è rinviata a **B7**.
+- [x] Catalogo modelli (`src/modules/models/`)
+  - [x] `GET /v1/models` — id, label, context_window, prezzo-in-crediti, tier-gating, capabilities
+  - [x] `GET/PUT /v1/models/preferences*` (extra)
+  - [x] Backed da `ModelPrice` config-driven (non tabella `ModelCatalog` separata)
+- [x] Endpoint chat — `POST /ai/messages` SimpleFormat (`src/modules/gateway/`)
+  - [x] Accetta `{model, stream, messages[], tools?}`
+  - [x] Streaming SSE (`gateway.sse.ts`): `content_block_delta`, `tool_use`, `message_delta` + `usage`
+  - [x] OpenAI-format adapter (`gateway.openai-format.ts`)
+- [ ] Provider adapter multi-upstream
+  - [x] Adapter OpenRouter (`gateway.providers.ts`)
+  - [ ] Factory `createOpenAiAdapter` / `createAnthropicAdapter` separati (roadmap originale)
+- [x] Accounting integrato nel gateway (GW)
+  - [x] Pre-flight: feature-flags valida modello (→ 403) + rate limit DB (→ 429)
+  - [x] `credits.hold(stima)` pre-stream
+  - [x] Proxy + stream
+  - [x] `credits.settle(actual)` su usage finale; `release` su abort/errore
+  - [x] Crediti insufficienti pre-flight → 402
+- [x] Events metadata-only (`src/modules/events/`)
+  - [x] Emissione interna gateway + `POST /v1/events` batch
+  - [x] Campi: `chat_request`, tokens, model, provider, tool_name, tier, latency, `installId`
+  - [x] Mai contenuto prompt/response
+- [x] Agent policy enforcement in gateway (`agents.service.ts` → `authorizeGatewayRequest`)
+- [ ] Acceptance smoke test staging (GW-00x, EVT-00x)
+  - [x] Streaming managed end-to-end (integration test + contract test locale)
+  - [x] Addebito su consumo reale (settle = usage upstream)
+  - [x] Modello fuori-tier → 403; crediti → 402; rate limit → 429
+  - [ ] `Provider::Plan` desktop in staging con provider upstream reali
+  - [ ] Eventi con `install_id` popolato dal client reale
 
 ---
 
-### B6 — Team & Enterprise
+## B3 — Workspaces & Sync — 90%
 
-*Orizzonte: lungo · Allinea: Fase desktop 7 (Team ed Enterprise)*
+> Orizzonte: medio · Area 5 (workspaces stile Cursor) · Frontiera per index, agenti, pooling crediti Team.
 
-Governance e deployment per organizzazioni.
-
-- **Org & seats**: `Organization`, `Seat`, `Role` (admin/member); **crediti pooled** a livello org (Team).
-- **SSO/SAML + SCIM**: `SsoConnection`, provisioning utenti; callback SSO.
-- **Policy**: `OrgPolicy` model policy (allow/block modelli), data policy (forza index locale / blocca remote embeddings).
-- **Audit & compliance**: `AuditExport` (export enterprise), DPA, GDPR.
-- **Deployment**: private cloud / **on-prem** (self-host del backend), modalità air-gapped / BYOK-org.
-- Endpoints admin console + `/v1/orgs/:id/policy` + gestione seat + usage analytics.
-
-Backlog `ENT-00x` (allineato agli item `ENT-*` della roadmap desktop).
+- [x] Modelli Prisma (WS)
+  - [x] `Workspace` (`fingerprint = sha1(project_root)`, `ownerId`, `name`, `settings` JSON)
+  - [x] `WorkspaceMember` (ruolo, sharing)
+  - [x] `ChatSession` / `ChatMessage` — sync opzionale con `contentOptIn`
+  - [ ] `orgId` su `Workspace` — mancante
+  - [ ] Tabella `WorkspaceSettings` dedicata — oggi settings JSON su `Workspace.settings`
+- [x] Workspace CRUD (`src/modules/workspaces/`)
+  - [x] `POST /v1/workspaces`, `GET /v1/workspaces`, `GET/PATCH /v1/workspaces/:id`
+  - [x] `GET/POST/DELETE /v1/workspaces/:id/members*`
+  - [x] `PUT/GET /v1/workspaces/:id/sessions` — sync metadata sessioni
+- [x] Chat message sync (extra, oltre roadmap B3)
+  - [x] `PUT/GET /v1/workspaces/:id/sessions/:sessionId/messages` (`src/modules/chat/`)
+- [x] Agent rules/skills cloud (extra)
+  - [x] CRUD `/v1/workspaces/:id/rules|skills` (`src/modules/instructions/`)
+- [ ] Tier-gating Pro/Team per session sync — non enforced nel service (accesso owner/member)
+- [ ] Acceptance (WS-00x)
+  - [x] Registrazione workspace per fingerprint; progetti distinti → workspace distinti
+  - [x] `indexMode` in settings fa round-trip
+  - [x] Sessioni sync solo metadata; contenuto solo con opt-in
+  - [ ] Gating tier Pro verificato in staging
 
 ---
 
-### B7 — GIS Workers & Public API
+## B4 — Cloud RAG Index — 55%
 
-*Orizzonte: lungo · Allinea: Fase desktop 8 (Strata CLI, GIS Workers)*
+> Orizzonte: medio · Area 6 (indicizzazione RAG layer) · Embeddings gestiti + vector store metadata-first. (Rapporto checkbox grezzo ~45%; reindex e IndexProject dominano l'effort residuo.)
 
-Esecuzione remota e integrazioni esterne.
+- [ ] Modelli Prisma completi (IDX)
+  - [x] `IndexChunk` con pgvector (`embeddingVector`, `contentHash`, dedup)
+  - [ ] `IndexProject` (per workspaceId + providerId/modelId)
+  - [ ] `IndexJob` (stato reindex async)
+  - [ ] Campi `featureIdMin/Max`, `sourceMtime` su chunk
+- [x] Endpoint base (`src/modules/index/`)
+  - [x] `POST /v1/embeddings` — batch `{texts[], role: "query"|"passage"}` → float32
+  - [x] `POST /v1/index/:ws/chunks` — upsert con dedup `contentHash`
+  - [x] Cloud Task **`index-embedding`** async
+  - [x] `POST /v1/index/:ws/search` — pgvector cosine, schema compatibile `search_workspace`
+  - [x] `GET /v1/index/:ws/status` — parziale (solo chunks + dimension)
+  - [x] `POST /v1/index/:ws/context` — ingest contesto (extra)
+- [ ] Embeddings managed production-grade
+  - [x] Provider OpenAI se configurato (`embedding.provider.ts`)
+  - [ ] `role` query/passage rispettato nel service (schema accetta, service usa sempre `passage`)
+  - [ ] Embedding managed reale sempre disponibile (oggi fallback hash locale deterministico 384-dim)
+- [ ] Reindex incrementale
+  - [x] Dedup per `contentHash` su upsert
+  - [ ] Reindex su `sourceMtime` + `ReplaceScope` (`All|AllFiles|AllLayers|SingleLayer`)
+- [ ] Status completo
+  - [ ] Parità `index_status`: file count, last sync
+- [ ] Search output completo
+  - [ ] `feature_id_min/max` in risultati search
+- [x] Privacy enforcement (load-bearing)
+  - [x] Rifiuto geometrie/coordinate/datasource URI → **422**
+  - [x] Default **384-dim** per swap local↔cloud
+  - [ ] Isolamento `orgId` + workspace fingerprint
+  - [ ] Dimensioni >384 Pro con IndexProject separato
+- [ ] Acceptance (IDX-00x)
+  - [x] Vettori 384-dim coerenti (test integration)
+  - [x] Dedup contentHash; search conforme schema tool
+  - [x] Payload con geometrie → 422
+  - [ ] Provider `strata-cloud` client popola SQLite locale end-to-end
+  - [ ] Reindex incrementale non riembedda chunk invariati
 
-- **Public REST API**: API key + scopes per integrazioni terze.
-- **GIS Workers**: orchestrazione **QGIS headless** (Google Cloud Tasks + pool container) per batch/scheduled agent runs; coda **approvazione umana**; webhook.
-- **Cloud agent loop**: l'esecuzione server-side dell'agente rinviata da B5 (il backend esegue il loop tool in ambiente headless).
-- Scheduled runs, dashboard di orchestrazione.
+---
 
-Backlog `WRK-00x` (allineato agli item GIS Workers della roadmap desktop).
+## B5 — Managed Agents & Policies — 85%
+
+> Orizzonte: medio · Area 7 (gestione agenti) · Loop tool resta client-side; backend authoritative per Managed.
+
+- [x] Modelli Prisma (AGT)
+  - [x] `AgentPreset` (mode, allowedTools[], allowedModels[], scope `global|org`)
+  - [x] `AuditEvent` metadata-only
+  - [x] `AgentRun` + approval queue (extra, overlap B7)
+  - [ ] Tabella `AgentPolicy` dedicata — oggi logica da `Plan.allowedTools/Models` + runtime modes
+  - [ ] `systemPromptRef` su preset — non presente
+- [x] Endpoints (`src/modules/agents/`)
+  - [x] `GET /v1/agents` — preset tier/org (seed reviewer/planner/editor)
+  - [x] `GET /v1/agents/policy` — allowlist tool+modelli authoritative
+  - [x] `POST /v1/audit` — ingest audit metadata-only
+  - [x] `POST /v1/agents/runs`, `POST .../approve` (extra)
+- [x] Gateway consulta policy in pre-flight (`authorizeGatewayRequest`)
+- [ ] Policy org-level
+  - [x] Modello `AgentPreset.scope = org` supportato
+  - [ ] Seed/preset org; override policy per organizzazione
+- [ ] Acceptance (AGT-00x)
+  - [x] Lista tool/modelli tier-gated servita e applicata dal gateway
+  - [x] Preset gestito selezionabile
+  - [x] Audit event senza contenuto prompt
+  - [ ] Client desktop usa preset managed in staging
+
+> L'esecuzione **server-side** del loop agente è rinviata a **B7**.
+
+---
+
+## B6 — Team & Enterprise — 25%
+
+> Orizzonte: lungo · Allinea Fase desktop 7 (Team ed Enterprise). (Rapporto grezzo ~20%; SSO/on-prem/compliance dominano l'effort.)
+
+- [x] Fondamenta org (`src/modules/enterprise/`)
+  - [x] `Organization`, `Membership` in Prisma
+  - [x] `POST/GET /v1/orgs`
+  - [x] `GET/POST/DELETE /v1/orgs/:id/members*`
+  - [x] `PATCH /v1/orgs/:id/policy` — JSON blob (modelli, data policy stub)
+  - [x] `PATCH /v1/orgs/:id/seats` — in policy JSON (no tabella `Seat`)
+  - [x] `PATCH /v1/orgs/:id/pooled-credits` — config JSON (non wired al ledger)
+  - [x] `PATCH /v1/orgs/:id/sso` — salva JSON stub (no SAML callback)
+  - [x] `GET /v1/orgs/:id/audit-export` — query `AuditEvent` membri
+- [ ] Org & seats completi (ENT)
+  - [ ] Tabella `Seat` dedicata
+  - [ ] `GET /v1/orgs/:id` singola org
+  - [ ] Crediti pooled effettivi a livello org (wired al ledger)
+  - [ ] Ruoli formali (admin/member/security officer)
+- [ ] SSO/SAML + SCIM (ENT-007, ENT-008)
+  - [ ] `SsoConnection` model
+  - [ ] Callback SSO funzionante
+  - [ ] Provisioning SCIM
+- [ ] Policy enterprise (ENT-004)
+  - [ ] `OrgPolicy` tabella dedicata
+  - [ ] Data policy: forza index locale, blocca remote embeddings
+  - [ ] Model allowlist/blocklist amministrata
+- [ ] Audit & compliance (ENT-005)
+  - [ ] `AuditExport` model + export enterprise completo
+  - [ ] DPA, GDPR export/delete enterprise
+- [ ] Deployment (ENT-009, ENT-010)
+  - [ ] Private cloud / on-prem self-host
+  - [ ] Modalità air-gapped / BYOK-org
+- [ ] Admin console + usage analytics (ENT-006)
+- [ ] Primo pilota enterprise/ente completato
+
+Backlog `ENT-00x` allineato agli item `ENT-*` della roadmap desktop.
+
+---
+
+## B7 — GIS Workers & Public API — 30%
+
+> Orizzonte: lungo · Allinea Fase desktop 8 (Strata CLI, GIS Workers). (Rapporto grezzo ~25%; orchestrazione QGIS headless domina l'effort.)
+
+- [x] Public REST API keys (`src/modules/public-api/`)
+  - [x] `PublicApiKey` model con scopes (`gis:run`, `gis:read`, `webhook:write`)
+  - [x] `POST/GET/DELETE /v1/api-keys`
+  - [x] Auth dual Bearer JWT o API key
+- [x] GIS run queue (parziale)
+  - [x] `GisWorkerRun` model
+  - [x] `POST/GET /v1/gis-runs`, `POST .../approve`
+  - [x] Cloud Task **`gis-run`** handler
+  - [ ] Worker QGIS headless reale — oggi stub `{ worker: 'local-gis-worker' }` marca completed
+- [ ] Cloud agent loop
+  - [ ] Esecuzione server-side loop tool in ambiente headless (rinviato da B5)
+- [ ] Orchestrazione produzione (WRK)
+  - [ ] Pool container QGIS headless
+  - [ ] Scheduled runs
+  - [ ] Webhook outbound funzionante
+  - [ ] Dashboard orchestrazione
+- [ ] Human approval queue asincrona completa (AGT-013)
+- [ ] Artifact bundle per run (log, layer, PDF)
+- [ ] Docker image worker + deployment Kubernetes
+
+Backlog `WRK-00x` allineato agli item GIS Workers della roadmap desktop.
+
+---
+
+## B8 — Data Hub — 0%
+
+> Orizzonte: breve–medio · Area 8 (reperimento dati territoriali) · Bisogno #1 dalle interviste (need: 15). Vive **solo nel backend**; client invariato via `catalog_search`, `download_file`, `add_layer_from_service`.
+
+- [ ] Modulo `src/modules/datahub/` — assente
+- [ ] Modelli Prisma (HUB)
+  - [ ] `DataSource` — registry curato: slug, name, kind, territory, license, attribution, trustLevel, enabled
+  - [ ] `DataSourceEndpoint` — protocol, url, version, healthStatus, lastCheckedAt
+  - [ ] `CatalogRecord` — cache metadata dataset (harvest + lazy on-search)
+  - [ ] `DataJob` — AOI_EXTRACT|REFRESH, status, creditHoldId
+  - [ ] `DownloadArtifact` — storagePath, format, sizeBytes (≤ 2 GiB), sha256, version chain
+  - [ ] `DataSubscription` — refresh periodico, change detection via sha256
+- [ ] Cloud Tasks B8
+  - [ ] **`datahub-harvest`** — refresh cache CatalogRecord
+  - [ ] **`datahub-extract`** — WFS/OGC API bbox extract → object storage
+  - [ ] **`datahub-refresh`** — subscription change detection
+- [ ] Ricerca federata
+  - [ ] `POST /v1/datahub/search` — registry-first, dedup, ranking trustLevel
+  - [ ] Connector factory (`createCswConnector`, `createCkanConnector`, `createStacConnector`, `createWfsConnector`) in `connectors/`
+  - [ ] `GET /v1/datahub/sources` — registry consultabile
+  - [ ] CRUD admin `POST/PATCH/DELETE /v1/datahub/sources/:id`
+- [ ] Estrazione AOI
+  - [ ] `POST /v1/datahub/extract` — hold crediti, enqueue extract task
+  - [ ] WFS GetFeature bbox + paging / OGC API Features
+  - [ ] `GET /v1/datahub/jobs/:id` — polling + signed URL a SUCCEEDED
+  - [ ] `GET /v1/datahub/artifacts` — storico versioni
+  - [ ] Formato geojson nativo; gpkg via worker GDAL (pattern B7)
+  - [ ] Cap 2 GiB per artifact
+- [ ] Satellite e refresh schedulato
+  - [ ] `POST /v1/datahub/scenes/search` — Copernicus STAC Sentinel-2
+  - [ ] `POST/GET/DELETE /v1/datahub/subscriptions`
+  - [ ] Scheduling idempotente in `src/worker.ts`
+  - [ ] Change detection: invariato → no addebito; cambiato → version+1 + evento `dataset_changed`
+- [ ] Registry v1 seed config-driven
+  - [ ] `docs/datahub/sources-registry.csv` + seed Prisma
+  - [ ] 20 geoportali regionali (WMS/WFS/ATOM)
+  - [ ] Catasto AdE (WMS)
+  - [ ] ISTAT (HTTP zip, WFS)
+  - [ ] Copernicus Data Space (STAC)
+  - [ ] dati.gov.it, geodati.gov.it, data.europa.eu (CKAN/CSW/OGC API Records)
+  - [ ] Nessun host hardcoded nel service (supera allowlist `trustedHosts` in `search.service.ts`)
+- [ ] Integrazione client zero-modifiche
+  - [x] `POST /v1/tools/catalog-search` esistente (`src/modules/search/`) — oggi web search Brave/Serper + allowlist hardcoded
+  - [ ] Delega registry-first a `datahub.search`; web search come fallback
+  - [ ] Signed URL artifact → tool `download_file`
+  - [ ] `serviceUri` WMS/WFS → tool `add_layer_from_service`
+  - [ ] Asset STAC href → tool `download_file`
+- [ ] Crediti e tier-gating
+  - [x] `catalog_search` = 1 credito (ToolPrice seed)
+  - [ ] `datahub_extract` a consumo (hold bbox, settle sizeBytes)
+  - [ ] `datahub_scene_search` = 1 credito
+  - [ ] `datahub_refresh` addebitato solo su nuova versione
+  - [ ] `datahub_extract` e subscription in `allowedTools` da Pro
+- [ ] Privacy e licenze
+  - [ ] Solo open data pubblici; license + attribution in ogni risposta
+  - [ ] Rate-limit per host; cache TTL; User-Agent identificabile
+  - [ ] Artifact expiresAt + garbage collection
+  - [ ] Bbox AOI mai in analytics events
+- [ ] Acceptance (HUB-00x)
+  - [ ] `catalog-search` query territoriale IT → risultati registry-first `trustLevel: official`
+  - [ ] `extract` bbox WFS regionale → signed URL + sha256 verificabile da `download_file`
+  - [ ] Item WMS/WFS con `serviceUri` caricabile via `add_layer_from_service`
+  - [ ] `scenes/search` Sentinel-2 filtrato cloud cover + asset href
+  - [ ] `datahub-refresh`: invariato → no artifact/addebito; cambiato → version+1
+  - [ ] extract tier Free → 403; crediti → 402; settle su sizeBytes reali
+
+**Registry v1 — sorgenti curate target**
+
+| Categoria | Sorgenti | Protocolli |
+|---|---|---|
+| Geoportali regionali | 20 regioni (Lombardia, Piemonte, Veneto, …) | WMS/WFS/ATOM |
+| Catasto | Agenzia delle Entrate — cartografia catastale | WMS |
+| ISTAT | confini amministrativi, basi territoriali, censimento | HTTP (zip), WFS |
+| Satellite | Copernicus Data Space Ecosystem (Sentinel-1/2) | STAC |
+| Cataloghi nazionali/UE | dati.gov.it, geodati.gov.it (RNDT), data.europa.eu | CKAN/CSW/OGC API Records |
+
+| Output backend | Seam client esistente |
+|---|---|
+| Item ricerca (title, url, snippet, format, trustLevel, license) | tool `catalog_search` → `POST /v1/tools/catalog-search` |
+| Signed URL artifact + sha256 (≤ 2 GiB) | tool `download_file` |
+| serviceUri WMS/WFS/XYZ preformato | tool `add_layer_from_service` |
+| Asset STAC href (COG Sentinel) | tool `download_file` |
 
 ---
 
@@ -349,46 +560,101 @@ Backlog `WRK-00x` (allineato agli item GIS Workers della roadmap desktop).
 
 Validi per **tutte** le fasi; non sono una fase a sé.
 
-| Tema | Pratiche |
-|---|---|
-| **Sicurezza** | Chiavi upstream **solo server-side**; token hashed at rest; rate limit DB-backed; anti **credit-farming**/abuse; CORS stretto; secret via env/secret manager |
-| **Osservabilità** | Logging strutturato **senza contenuto** prompt/response; metriche (latency, token, errori per modello); tracing; dominio `events` come fonte business |
-| **Multi-tenancy** | Scoping per `orgId`/`workspaceId` su ogni query; isolamento dati index; opzione **data residency EU** |
-| **Idempotency** | Webhook Stripe e operazioni crediti idempotenti (chiavi su event/ref id) |
-| **Testing** | Unit (Prisma mockato) su service/repository; integration su Postgres reale + local Cloud Tasks adapter (`docker compose`); **contract test** sull'OpenAPI consumato dal client (`/docs/json`) |
-| **Disciplina DB** | Migrazioni mai editate dopo apply; `migrate deploy` in staging/prod; `createdAt`/`updatedAt` ovunque |
-| **GDPR** | Right-to-delete, export dati, DPA enterprise; metadata-first sull'index |
+**Sicurezza**
+- [x] Chiavi upstream solo server-side
+- [x] Token hashed at rest
+- [x] Rate limit DB-backed su auth
+- [ ] Anti credit-farming/abuse completo
+- [ ] CORS stretto in produzione
+- [ ] Secret via secret manager (oggi env)
+
+**Osservabilità**
+- [x] Logging strutturato senza contenuto prompt/response
+- [x] Dominio `events` come fonte business metadata
+- [ ] Metriche latency/token/errori per modello
+- [ ] Tracing distribuito
+
+**Multi-tenancy**
+- [x] Scoping workspaceId su query index/workspace
+- [ ] Scoping orgId su ogni query
+- [ ] Isolamento dati index per org
+- [ ] Data residency EU
+
+**Idempotency**
+- [x] Webhook Stripe idempotente (`ProcessedWebhookEvent`)
+- [x] Credit hold/settle/release idempotente per ref
+- [x] Monthly grant idempotente per periodo
+
+**Testing**
+- [x] Unit test service/repository (Prisma mockato)
+- [x] Integration test Postgres reale (`docker compose`)
+- [x] Contract test OpenAPI (`tests/integration/managed-cloud*.test.ts`)
+- [ ] Smoke test provider reali in staging
+- [ ] E2E con client desktop `strata`
+
+**Disciplina DB**
+- [x] Migrazioni versionate, mai editate dopo apply
+- [x] `createdAt`/`updatedAt` ovunque
+- [ ] `migrate deploy` verificato in staging/prod
+
+**GDPR**
+- [x] Metadata-first sull'index
+- [ ] Right-to-delete utente
+- [ ] Export dati utente
+- [ ] DPA enterprise
 
 ---
 
 ## 7. Mappa aree richieste → fasi
 
-| # | Area richiesta | Fase | Seam client da onorare |
-|---|---|---|---|
-| 1 | Autenticazione utente | **B0** | `setPlanSessionToken()`, `Bearer` token |
-| 2 | Gestione consumi token | **B1** | HTTP 402 `creditsExhausted()` |
-| 3 | Modelli AI disponibili Strata | **B2** | dropdown modelli → `GET /v1/models` |
-| 4 | Streaming | **B2** | `POST /ai/messages` SSE `content_block_delta` + `usage` |
-| 5 | Workspaces (stile Cursor) | **B3** | scope `ws_[sha1(project_root)]` |
-| 6 | Indicizzazione RAG layer | **B4** | registry `QgsAiEmbeddingProvider` → `strata-cloud` |
-| 7 | Gestione agenti | **B5** | modi `reviewer/planner/editor`, `allowedToolsForActiveAgent` |
+| # | Area richiesta | Fase | % | Seam client da onorare |
+|---|---|---|---|---|
+| 1 | Autenticazione utente | **B0** | 95% | `setPlanSessionToken()`, `Bearer` token |
+| 2 | Gestione consumi token | **B1** | 90% | HTTP 402 `creditsExhausted()` |
+| 3 | Modelli AI disponibili Strata | **B2** | 85% | dropdown modelli → `GET /v1/models` |
+| 4 | Streaming | **B2** | 85% | `POST /ai/messages` SSE `content_block_delta` + `usage` |
+| 5 | Workspaces (stile Cursor) | **B3** | 90% | scope `ws_[sha1(project_root)]` |
+| 6 | Indicizzazione RAG layer | **B4** | 55% | registry `QgsAiEmbeddingProvider` → `strata-cloud` |
+| 7 | Gestione agenti | **B5** | 85% | modi `reviewer/planner/editor`, `allowedToolsForActiveAgent` |
+| 8 | Reperimento dati territoriali (il "muro iniziale") | **B8** | 0% | tool `catalog_search`, `download_file`, `add_layer_from_service` |
 
 ---
 
-## 8. Sequenza, priorità e anti-scope
+# 8. Sequenza sprint
 
-**Priorità (P0 → P3)**
+## Priorità (P0 → P3)
 
 | Priorità | Cosa | Perché |
 |---|---|---|
-| **P0** | **B0 + B1 + B2** = MVP commerciale (Free+Pro col desktop) | Senza gateway+crediti non si monetizza |
-| **P0 (client)** | Tool GIS nativi + dataset assistant (repo `strata/`, non backend) | Senza, il tier Pro ha poco valore |
-| **P1** | `events`/telemetria, catalogo modelli (parte di B2) | Capire chi usa cosa, gating modelli |
-| **P2** | **B3** Workspaces, **B4** Cloud RAG | Feature Pro, sync team |
-| **P3** | **B5** Agents policy, **B6** Enterprise, **B7** Workers/API | Team/Enterprise (Fasi desktop 7–8) |
+| **P0** | B0 + B1 + B2 = MVP commerciale | Senza gateway+crediti non si monetizza |
+| **P0 (client)** | Tool GIS nativi + dataset assistant (`strata/`) | Senza, il tier Pro ha poco valore |
+| **P1** | **B8** Data Hub | Bisogno #1 dalle interviste (need: 15); sblocca abbonamento dati |
+| **P1** | Smoke test staging + integrazione client | Chiude gap acceptance B0–B2 |
+| **P2** | B4 Cloud RAG (reindex, IndexJob, embedding reale) | Feature Pro, sync team |
+| **P2** | B3 orgId + tier-gating session sync | Multi-tenant team-ready |
+| **P3** | B5 policy org, B6 Enterprise, B7 Workers/API | Team/Enterprise (Fasi desktop 7–8) |
+
+## Q3 2026 — B8 Data Hub + gap B4
+
+- [ ] Sprint 1 `[PROSSIMO]` — B8 modelli Prisma + registry seed CSV + `datahub-harvest` + connector CSW/CKAN base
+- [ ] Sprint 2 — B8 ricerca federata `POST /v1/datahub/search` + integrazione `catalog_search` registry-first
+- [ ] Sprint 3 — B8 estrazione AOI + `datahub-extract` + signed URL artifact + ToolPrice
+- [ ] Sprint 4 — B8 scenes search STAC + subscriptions + `datahub-refresh` + change detection
+
+## Q4 2026 — B4 maturo + staging E2E
+
+- [ ] Sprint 5 — B4 IndexProject/IndexJob + reindex incrementale + status completo
+- [ ] Sprint 6 — B4 embedding managed reale + role query/passage; smoke test client desktop staging
+- [ ] Sprint 7 — B1 subscription ricorrente Free/Pro; B2 adapter Anthropic/OpenAI
+- [ ] Sprint 8 — Concerns: metriche, GDPR export, staging prod-like
+
+## Q1 2027 — B7 worker reale + inizio B6
+
+- [ ] Sprint 9–10 — B7 QGIS headless container + artifact bundle; cloud agent loop base
+- [ ] Sprint 11–12 — B6 SSO stub → SAML callback; pooled credits wired; primo pilota team
 
 **Anti-scope (non fare ora)**
-- SSO enterprise, chat API pubblica completa, **index cloud con geometrie** (mai di default), marketplace.
-- **BYOK resta sempre gratis**: nessun gate sul core GIS, nessun account obbligatorio per usare Strata.
+- SSO enterprise completo, chat API pubblica completa, **index cloud con geometrie** (mai di default), marketplace
+- **BYOK resta sempre gratis**: nessun gate sul core GIS, nessun account obbligatorio per usare Strata
 
 > *"Strata non è ChatGPT sulla mappa — è un assistente GIS che ti porta dal dato grezzo al layer pronto."* Il backend monetizza i **servizi** attorno a questo, non il software.

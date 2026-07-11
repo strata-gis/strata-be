@@ -1,5 +1,5 @@
 import type { Tier } from '../../generated/prisma/index.js';
-import { normalizeAllowedTools } from '../../core/tools.js';
+import { ALL_TOOL_IDS, normalizeAllowedTools } from '../../core/tools.js';
 import type { FeatureFlagsRepository } from './feature-flags.repository.js';
 
 export interface TierFeatures {
@@ -8,6 +8,12 @@ export interface TierFeatures {
   rateLimitPerMin: number;
   allowedModels: string[];
   allowedTools: string[];
+}
+
+const CLIENT_TOOL_IDS = new Set<string>(ALL_TOOL_IDS);
+
+function normalizedClientToolCatalog(planTools: string[]): string[] {
+  return normalizeAllowedTools([...planTools, ...ALL_TOOL_IDS]).filter((tool) => CLIENT_TOOL_IDS.has(tool));
 }
 
 /**
@@ -35,7 +41,7 @@ export function createFeatureFlagsService(deps: { repo: FeatureFlagsRepository }
         monthlyCredits: plan.monthlyCredits,
         rateLimitPerMin: plan.rateLimitPerMin,
         allowedModels: plan.allowedModels,
-        allowedTools: normalizeAllowedTools(plan.allowedTools),
+        allowedTools: normalizedClientToolCatalog(plan.allowedTools),
       };
     },
 

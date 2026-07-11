@@ -140,6 +140,54 @@ export function toOpenAiMessages(input: { messages: ProviderMessage[]; system?: 
   return messages;
 }
 
+/** Default `items` for array properties missing them (Gemini rejects bare `type: "array"`). */
+function defaultArrayItems(propertyName?: string): Record<string, unknown> {
+  if (propertyName === 'layer_ids') return { type: 'string' };
+  if (propertyName === 'split_line') {
+    return {
+      oneOf: [
+        { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' } } },
+        { type: 'array', items: { type: 'number' } },
+      ],
+    };
+  }
+  return { type: 'string' };
+}
+
+/**
+ * Recursively ensures JSON Schema array nodes include `items`. Strata Desktop historically emitted
+ * `{ type: "array", description }` without `items`, which Google Gemini rejects via OpenRouter.
+ */
+export function normalizeJsonSchema(schema: unknown, propertyName?: string): unknown {
+  if (!schema || typeof schema !== 'object') return schema;
+  const record = schema as Record<string, unknown>;
+  const normalized: Record<string, unknown> = { ...record };
+
+  if (record.type === 'array' && record.items === undefined) {
+    normalized.items = defaultArrayItems(propertyName);
+  }
+
+  if (record.properties && typeof record.properties === 'object') {
+    const properties: Record<string, unknown> = {};
+    for (const [name, value] of Object.entries(record.properties as Record<string, unknown>)) {
+      properties[name] = normalizeJsonSchema(value, name);
+    }
+    normalized.properties = properties;
+  }
+
+  if (record.items !== undefined && record.items !== normalized.items) {
+    normalized.items = normalizeJsonSchema(record.items);
+  }
+
+  for (const combinator of ['oneOf', 'anyOf', 'allOf'] as const) {
+    if (Array.isArray(record[combinator])) {
+      normalized[combinator] = (record[combinator] as unknown[]).map((entry) => normalizeJsonSchema(entry));
+    }
+  }
+
+  return normalized;
+}
+
 /**
  * The gateway's callers describe tools Anthropic-style (`{ name, description, input_schema }`);
  * OpenRouter's chat/completions endpoint expects OpenAI function-calling shape. Entries already in
@@ -149,14 +197,21 @@ export function toOpenAiTools(tools: unknown[]): unknown[] {
   return tools.map((tool) => {
     if (!tool || typeof tool !== 'object') return tool;
     const record = tool as Record<string, unknown>;
-    if (record.type === 'function' && record.function) return record;
+    if (record.type === 'function' && record.function) {
+      const fn = record.function as Record<string, unknown>;
+      if (fn.parameters) {
+        return { ...record, function: { ...fn, parameters: normalizeJsonSchema(fn.parameters) } };
+      }
+      return record;
+    }
     if (typeof record.name !== 'string') return record;
+    const parameters = normalizeJsonSchema(record.input_schema ?? { type: 'object', properties: {} });
     return {
       type: 'function',
       function: {
         name: record.name,
         description: typeof record.description === 'string' ? record.description : undefined,
-        parameters: record.input_schema ?? { type: 'object', properties: {} },
+        parameters,
       },
     };
   });

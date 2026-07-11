@@ -321,4 +321,38 @@ describe('billing', () => {
     });
     expect(res.body).not.toContain('cus_');
   });
+
+  it('returns 503 when webhook enqueue fails so Stripe can retry', async () => {
+    const failingQueue = {
+      enqueue: async () => {
+        throw new Error('PERMISSION_DENIED: iam.serviceAccounts.actAs');
+      },
+    };
+
+    const failApp = await createApp({
+      config: createConfig(),
+      prisma,
+      stripe: fakeStripe,
+      taskQueue: failingQueue,
+    });
+
+    const eventId = `evt_enqueue_fail_${Date.now()}`;
+    const res = await failApp.inject({
+      method: 'POST',
+      url: '/v1/billing/webhook',
+      headers: { 'content-type': 'application/json', 'stripe-signature': 'good' },
+      payload: JSON.stringify({
+        id: eventId,
+        type: 'checkout.session.completed',
+        data: { object: { metadata: { accountId: 'acct_test', kind: 'credit_topup_card', credits: '1000' } } },
+      }),
+    });
+    await failApp.close();
+
+    expect(res.statusCode).toBe(503);
+    expect(res.json()).toMatchObject({
+      error: 'task_enqueue_failed',
+      message: 'Unable to queue webhook for processing',
+    });
+  });
 });

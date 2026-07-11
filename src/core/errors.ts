@@ -69,3 +69,6 @@ export const tooManyRequests = (message = 'Too many requests', code = 'rate_limi
 
 export const badGateway = (message = 'Upstream request failed', code = 'bad_gateway'): AppError =>
   createAppError({ code, statusCode: 502, message });
+
+export const serviceUnavailable = (message = 'Service temporarily unavailable', code = 'service_unavailable'): AppError =>
+  createAppError({ code, statusCode: 503, message });

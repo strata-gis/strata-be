@@ -1,4 +1,5 @@
 import type { AppConfig } from '../../core/config.js';
+import { fetchWithRetry } from '../../core/http-retry.js';
 
 export interface WebFetchInput {
   url: string;
@@ -29,9 +30,17 @@ async function jinaFetch(config: AppConfig, input: WebFetchInput): Promise<WebFe
   // x-timeout makes Jina wait for JS-rendered pages; without it they can come back empty.
   const headers: Record<string, string> = { accept: 'application/json', 'x-timeout': '15' };
   if (config.JINA_API_KEY) headers.authorization = `Bearer ${config.JINA_API_KEY}`;
-  const response = await fetch(`https://r.jina.ai/${input.url}`, { headers });
+  const response = await fetchWithRetry(`https://r.jina.ai/${input.url}`, { headers }, { label: 'jina-reader' });
   if (!response.ok) {
     const body = await response.text().catch(() => '');
+    console.warn(
+      JSON.stringify({
+        msg: 'jina reader upstream failure',
+        status: response.status,
+        host: new URL(input.url).hostname,
+        bodyPreview: body.slice(0, 200),
+      }),
+    );
     throw new Error(`jina reader failed with ${response.status}: ${body.slice(0, 500)}`);
   }
   const data = (await response.json()) as { data?: { title?: string; content?: string } };
