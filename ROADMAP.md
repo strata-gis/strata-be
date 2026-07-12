@@ -27,6 +27,7 @@
    - [B6 — Team & Enterprise — 25%](#b6--team--enterprise--25)
    - [B7 — GIS Workers & Public API — 30%](#b7--gis-workers--public-api--30)
    - [B8 — Data Hub — 0%](#b8--data-hub--0)
+   - [B9 — MCP Gateway — 0%](#b9--mcp-gateway--0)
 6. [Concerns trasversali](#6-concerns-trasversali)
 7. [Mappa aree richieste → fasi](#7-mappa-aree-richieste--fasi)
 8. [Sequenza sprint](#8-sequenza-sprint)
@@ -107,6 +108,7 @@ Il client **ha già** il seam "managed": `Provider::Plan` in `strata/src/app/ai/
 | B6 — Team & Enterprise | 25% | SSO/SAML, SCIM, pooled credits wired, on-prem, compliance |
 | B7 — GIS Workers & Public API | 30% | QGIS headless reale (oggi stub), cloud agent loop, scheduled runs |
 | B8 — Data Hub | 0% | tutto il dominio datahub (bisogno n.1 utenti, need: 15) |
+| B9 — MCP Gateway | 0% | host MCP nel gateway TS per tool di terzi (analisi lug 2026) |
 
 ## Architettura moduli esistente
 
@@ -556,6 +558,30 @@ Backlog `WRK-00x` allineato agli item GIS Workers della roadmap desktop.
 
 ---
 
+## B9 — MCP Gateway — 0%
+
+> Orizzonte: medio–lungo · Estendibilità tool di terzi senza C++ nel client. **Decisione architetturale (analisi lug 2026):** il loop agente resta custom client-side — niente LangGraph/Mastra (nessun framework in uso oggi, valutati e scartati per il client desktop); MCP è l'unico standard esterno da adottare, con l'**host MCP nel gateway TS** perché non esiste (né è pianificato) un SDK C++ ufficiale. Effort stimato: 2–4 settimane via gateway; embedding C++ nativo sconsigliato (4–8 settimane + manutenzione perpetua sulla spec).
+
+- [ ] Host MCP nel gateway (`src/modules/mcp/`)
+  - [ ] Client MCP con SDK TS ufficiale Tier-1 (`@modelcontextprotocol/sdk`)
+  - [ ] Solo transport **Streamable HTTP + stdio** (HTTP+SSE legacy deprecato, shutdown vendor da metà 2026)
+  - [ ] Compatibilità doppia spec: 2025-11-25 stabile e 2026-07-28 (stateless core)
+  - [ ] Aggregazione tool dei server connessi → esposti al loop client nello schema Anthropic già in uso (zero protocollo nuovo lato client)
+- [ ] Registry server curato (mai registry aperto: gran parte dei ~9.400–20.000 server pubblici è wrapper di bassa qualità)
+  - [ ] Allowlist server con pin di versione
+  - [ ] Scanning statico delle tool description (tool poisoning = rischio n.1: MCPTox fino a 72,8% attack success; 5/7 client non validano i metadata)
+  - [ ] Policy per-tier in `AgentPolicy` (`GET /v1/agents/policy`) — tool MCP nel payload solo se ammessi
+- [ ] Sicurezza (riferimento: guida NSA/CISA MCP, mag 2026)
+  - [ ] Metadata server trattati come untrusted → wrap `<untrusted-data>` client-side (seam già esistente)
+  - [ ] Approvazione umana per tool MCP mutanti — riusa i layer di approvazione del client (workspace trust, approval dialogs)
+- [ ] Server MCP GIS candidati (sinergia B8): PostGIS, cataloghi CSW/CKAN/STAC, geocoding OSM/Nominatim
+- [ ] Acceptance (MCP-00x)
+  - [ ] Tool MCP appare nel payload solo se in allowlist tier
+  - [ ] Round-trip completo tool call MCP dal client desktop con approvazione umana
+  - [ ] Server con description malevola bloccato dallo scanning statico
+
+---
+
 ## 6. Concerns trasversali
 
 Validi per **tutte** le fasi; non sono una fase a sé.
@@ -568,11 +594,18 @@ Validi per **tutte** le fasi; non sono una fase a sé.
 - [ ] CORS stretto in produzione
 - [ ] Secret via secret manager (oggi env)
 
-**Osservabilità**
+**Osservabilità** (percorso scelto con l'analisi lug 2026: OTel GenAI semconv + Langfuse)
 - [x] Logging strutturato senza contenuto prompt/response
 - [x] Dominio `events` come fonte business metadata
 - [ ] Metriche latency/token/errori per modello
 - [ ] Tracing distribuito
+  - [ ] `@fastify/otel` + `@opentelemetry/instrumentation-http` (attenzione: il vecchio `@opentelemetry/instrumentation-fastify` contrib è stato **rimosso** a mar 2026)
+  - [ ] Span GenAI semconv (`invoke_agent`/`chat`/`execute_tool`, attributi `gen_ai.*`) — semconv ancora in stato Development: pin della versione + nomi attributo isolati in un modulo costanti
+  - [ ] Backend **Langfuse** (unico con self-host MIT completo + regione cloud EU + ingest OTLP/HTTP): partire da cloud EU (~0–29 €/mese), self-host se richiesto dai clienti
+  - [ ] Route relay `/otel` per la telemetria del client desktop: auth con session token esistente, **mai chiavi Langfuse nel binario**, masking PII, propagazione `traceparent` client→gateway (le metriche billing restano server-side: la telemetria client è spoofabile, solo diagnostica)
+  - [ ] Cattura contenuto prompt **OFF di default** (opt-in utente esplicito — default OTel e precedente GitHub Copilot)
+- [ ] Evals in CI
+  - [ ] Golden-set **promptfoo** contro il gateway: assertion deterministiche + `llm-rubric` model-graded, gate GitHub Actions su regressione (nota governance: promptfoo acquisito da OpenAI mar 2026, resta open source — monitorare)
 
 **Multi-tenancy**
 - [x] Scoping workspaceId su query index/workspace
@@ -632,7 +665,8 @@ Validi per **tutte** le fasi; non sono una fase a sé.
 | **P1** | Smoke test staging + integrazione client | Chiude gap acceptance B0–B2 |
 | **P2** | B4 Cloud RAG (reindex, IndexJob, embedding reale) | Feature Pro, sync team |
 | **P2** | B3 orgId + tier-gating session sync | Multi-tenant team-ready |
-| **P3** | B5 policy org, B6 Enterprise, B7 Workers/API | Team/Enterprise (Fasi desktop 7–8) |
+| **P2** | Osservabilità (OTel + Langfuse) + evals promptfoo CI | Rende misurabile la qualità dell'agente prima di scalare |
+| **P3** | B5 policy org, B6 Enterprise, B7 Workers/API, B9 MCP Gateway | Team/Enterprise (Fasi desktop 7–8) + estendibilità tool terzi |
 
 ## Q3 2026 — B8 Data Hub + gap B4
 
@@ -646,12 +680,12 @@ Validi per **tutte** le fasi; non sono una fase a sé.
 - [ ] Sprint 5 — B4 IndexProject/IndexJob + reindex incrementale + status completo
 - [ ] Sprint 6 — B4 embedding managed reale + role query/passage; smoke test client desktop staging
 - [ ] Sprint 7 — B1 subscription ricorrente Free/Pro; B2 adapter Anthropic/OpenAI
-- [ ] Sprint 8 — Concerns: metriche, GDPR export, staging prod-like
+- [ ] Sprint 8 — Concerns: metriche, GDPR export, staging prod-like; tracing OTel (`@fastify/otel` + Langfuse EU) + evals promptfoo in CI
 
 ## Q1 2027 — B7 worker reale + inizio B6
 
 - [ ] Sprint 9–10 — B7 QGIS headless container + artifact bundle; cloud agent loop base
-- [ ] Sprint 11–12 — B6 SSO stub → SAML callback; pooled credits wired; primo pilota team
+- [ ] Sprint 11–12 — B6 SSO stub → SAML callback; pooled credits wired; primo pilota team; **B9 MCP host v1** (SDK TS, allowlist curata, policy per-tier)
 
 **Anti-scope (non fare ora)**
 - SSO enterprise completo, chat API pubblica completa, **index cloud con geometrie** (mai di default), marketplace
