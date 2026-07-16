@@ -16,6 +16,9 @@ export interface CuratedModel {
   category: ModelCategory;
   tierMin: Tier;
   capabilities: string[];
+  /** Defaults used only for interactive tool agents, never for simple chat. */
+  agentMaxTokens?: number;
+  agentToolRounds?: number;
 }
 
 const TIER_ORDER: Tier[] = ['FREE', 'PRO', 'ULTRA', 'ENTERPRISE'];
@@ -35,6 +38,8 @@ export const CURATED_MODELS: CuratedModel[] = [
     category: 'balanced',
     tierMin: 'FREE',
     capabilities: ['chat', 'streaming', 'tools', 'vision'],
+    agentMaxTokens: 16_384,
+    agentToolRounds: 6,
   },
   {
     modelId: 'google/gemini-3.5-flash',
@@ -43,6 +48,8 @@ export const CURATED_MODELS: CuratedModel[] = [
     category: 'fast',
     tierMin: 'FREE',
     capabilities: ['chat', 'streaming', 'tools', 'vision'],
+    agentMaxTokens: 16_384,
+    agentToolRounds: 6,
   },
   {
     modelId: 'anthropic/claude-sonnet-4.6',
@@ -51,6 +58,8 @@ export const CURATED_MODELS: CuratedModel[] = [
     category: 'balanced',
     tierMin: 'PRO',
     capabilities: ['chat', 'streaming', 'tools', 'vision'],
+    agentMaxTokens: 16_384,
+    agentToolRounds: 8,
   },
   {
     modelId: 'anthropic/claude-opus-4.7',
@@ -59,6 +68,8 @@ export const CURATED_MODELS: CuratedModel[] = [
     category: 'premium',
     tierMin: 'PRO',
     capabilities: ['chat', 'streaming', 'tools', 'vision'],
+    agentMaxTokens: 32_768,
+    agentToolRounds: 10,
   },
   {
     // Fallback router for the Pro tier when the primary frontier model is unavailable.

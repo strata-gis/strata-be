@@ -8,7 +8,9 @@ import type { UserContext } from '../auth/auth.types.js';
 import type { CreditsService } from '../credits/credits.service.js';
 import type { EventsService } from '../events/events.service.js';
 import type { FeatureFlagsService } from '../feature-flags/feature-flags.service.js';
+import { CURATED_MODELS } from '../pricing/curated-models.js';
 import type { GatewayProviderAdapter, ProviderCompletion, ProviderContentBlock, ProviderStreamEvent } from './gateway.providers.js';
+import { normalizeGatewayMessages } from './gateway.history.js';
 
 export interface GatewayInput {
   model: string;
@@ -22,6 +24,7 @@ export interface GatewayInput {
   agentRunId?: string;
   workspaceId?: string;
   sessionId?: string;
+  session_id?: string;
   persist?: boolean;
 }
 
@@ -72,6 +75,15 @@ function toolName(tool: unknown): string | null {
 
 function requestedTools(tools: unknown[] | undefined): string[] {
   return [...new Set((tools ?? []).map(toolName).filter((name): name is string => Boolean(name)))];
+}
+
+function applyAgentModelDefaults(input: GatewayInput): GatewayInput {
+  if ((input.tools?.length ?? 0) === 0) return input;
+  const profile = CURATED_MODELS.find((model) => model.modelId === (input.model || 'managed-plan'));
+  if (!profile?.agentMaxTokens) return input;
+  // Tool call JSON must never be cut short by a legacy 4k desktop default.
+  // The curated profile is authoritative for managed tool agents.
+  return { ...input, max_tokens: profile.agentMaxTokens };
 }
 
 export function createGatewayService(deps: {
@@ -166,6 +178,8 @@ export function createGatewayService(deps: {
       errorCode,
       inputTokens: completion.usage.input_tokens,
       outputTokens: completion.usage.output_tokens,
+      cachedInputTokens: completion.usage.cache_read_input_tokens ?? 0,
+      cacheCreationInputTokens: completion.usage.cache_creation_input_tokens ?? 0,
       latencyMs: Date.now() - startedAt,
       tier: user.tier,
     };
@@ -280,47 +294,50 @@ export function createGatewayService(deps: {
 
   return {
     async prepare(user: UserContext, input: GatewayInput): Promise<GatewayResult> {
-      const started = await startRequest(user, input);
+      const normalizedInput = applyAgentModelDefaults({ ...input, messages: normalizeGatewayMessages(input.messages) });
+      const started = await startRequest(user, normalizedInput);
 
       try {
         const completion = await provider.complete({
           model: started.model,
-          messages: input.messages,
-          system: input.system,
-          tools: input.tools,
-          maxTokens: input.max_tokens,
+          messages: normalizedInput.messages,
+          system: normalizedInput.system,
+          tools: normalizedInput.tools,
+          maxTokens: normalizedInput.max_tokens,
+          sessionId: normalizedInput.session_id,
         });
         return {
           requestId: started.requestId,
           text: completion.text,
           usage: completion.usage,
           raw: completion.raw,
-          settle: () => settleCompletion(started.holdId, user, started.requestId, input, completion, started.startedAt),
+          settle: () => settleCompletion(started.holdId, user, started.requestId, normalizedInput, completion, started.startedAt),
           release: () => creditsService.release(started.holdId),
         };
       } catch (error) {
-        return releaseWithError(started.holdId, user, started.requestId, input, started.startedAt, error);
+        return releaseWithError(started.holdId, user, started.requestId, normalizedInput, started.startedAt, error);
       }
     },
 
     async prepareStream(user: UserContext, input: GatewayInput): Promise<GatewayStreamResult> {
-      const started = await startRequest(user, input);
+      const normalizedInput = applyAgentModelDefaults({ ...input, messages: normalizeGatewayMessages(input.messages) });
+      const started = await startRequest(user, normalizedInput);
       try {
         const stream = provider.stream
-          ? provider.stream({ model: started.model, messages: input.messages, system: input.system, tools: input.tools, maxTokens: input.max_tokens })
+          ? provider.stream({ model: started.model, messages: normalizedInput.messages, system: normalizedInput.system, tools: normalizedInput.tools, maxTokens: normalizedInput.max_tokens, sessionId: normalizedInput.session_id })
           : (async function* fallback() {
-              const completion = await provider.complete({ model: started.model, messages: input.messages, system: input.system, tools: input.tools, maxTokens: input.max_tokens });
+              const completion = await provider.complete({ model: started.model, messages: normalizedInput.messages, system: normalizedInput.system, tools: normalizedInput.tools, maxTokens: normalizedInput.max_tokens, sessionId: normalizedInput.session_id });
               yield { text: completion.text, provider: completion.provider, model: completion.model };
               yield { provider: completion.provider, model: completion.model, usage: completion.usage };
             })();
         return {
           requestId: started.requestId,
           stream,
-          settle: (completion) => settleCompletion(started.holdId, user, started.requestId, input, completion, started.startedAt),
+          settle: (completion) => settleCompletion(started.holdId, user, started.requestId, normalizedInput, completion, started.startedAt),
           release: () => creditsService.release(started.holdId),
         };
       } catch (error) {
-        return releaseWithError(started.holdId, user, started.requestId, input, started.startedAt, error);
+        return releaseWithError(started.holdId, user, started.requestId, normalizedInput, started.startedAt, error);
       }
     },
   };

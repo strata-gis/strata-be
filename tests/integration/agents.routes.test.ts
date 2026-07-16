@@ -64,7 +64,7 @@ describe('managed agent policies', () => {
 
     const agents = await app.inject({ method: 'GET', url: '/v1/agents', headers: auth() });
     expect(agents.statusCode).toBe(200);
-    expect(agents.json().toolCatalogVersion).toBe(4);
+    expect(agents.json().toolCatalogVersion).toBe(5);
     const reviewer = agents.json().items.find((item: { mode: string }) => item.mode === 'reviewer');
     expect(reviewer).toMatchObject({ label: 'Reviewer' });
     expect(reviewer.allowedTools).toContain('echo');
@@ -75,10 +75,11 @@ describe('managed agent policies', () => {
     expect(editor.allowedTools).toContain('run_python');
     expect(editor.allowedTools).toContain('download_file');
     expect(editor.allowedTools).toContain('install_python_package');
+    expect(editor.allowedTools).toContain('reorder_layers');
 
     const policy = await app.inject({ method: 'GET', url: '/v1/agents/policy', headers: auth() });
     expect(policy.statusCode).toBe(200);
-    expect(policy.json().toolCatalogVersion).toBe(4);
+    expect(policy.json().toolCatalogVersion).toBe(5);
     expect(policy.json().modes).toContain('ask_before_edits');
     expect(policy.json().allowedTools).toContain('run_python');
     expect(policy.json().allowedTools).toContain('propose_create_file');
@@ -89,6 +90,7 @@ describe('managed agent policies', () => {
     expect(policyEditor.allowedTools).toContain('run_python');
     expect(policyEditor.allowedTools).toContain('download_file');
     expect(policyEditor.allowedTools).toContain('install_python_package');
+    expect(policyEditor.allowedTools).toContain('reorder_layers');
   });
 
   it('allows FREE mutating desktop tools but still rejects unknown tools with metadata-only audit', async () => {

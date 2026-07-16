@@ -5,6 +5,7 @@ import type { ModelsRepository } from './models.repository.js';
 export function createModelsService(deps: { repo: ModelsRepository }) {
   const { repo } = deps;
   const curatedRank = new Map(CURATED_MODELS.map((model, index) => [model.modelId, index]));
+  const curatedById = new Map(CURATED_MODELS.map((model) => [model.modelId, model]));
 
   async function resolveAccountId(userId: string): Promise<string> {
     const account = await repo.findAccountIdByUserId(userId);
@@ -23,19 +24,23 @@ export function createModelsService(deps: { repo: ModelsRepository }) {
         return rankA - rankB || a.modelId.localeCompare(b.modelId);
       });
       return {
-        items: orderedModels.map((model) => ({
-          id: model.modelId,
-          label: model.label,
-          provider: 'strata',
-          contextWindow: model.contextWindow,
-          priceInCredits: { input: model.creditsPerInput, output: model.creditsPerOutput },
-          capabilities: model.capabilities.length > 0
-            ? model.capabilities
-            : model.modelId.includes('embedding') ? ['embeddings'] : ['chat', 'streaming'],
-          tierAvailability: plans
-            .filter((plan) => plan.allowedModels.includes(model.modelId))
-            .map((plan) => plan.tier),
-        })),
+        items: orderedModels.map((model) => {
+          const curated = curatedById.get(model.modelId);
+          return {
+            id: model.modelId,
+            label: model.label,
+            provider: 'strata',
+            contextWindow: model.contextWindow,
+            priceInCredits: { input: model.creditsPerInput, output: model.creditsPerOutput },
+            capabilities: model.capabilities.length > 0
+              ? model.capabilities
+              : model.modelId.includes('embedding') ? ['embeddings'] : ['chat', 'streaming'],
+            tierAvailability: plans
+              .filter((plan) => plan.allowedModels.includes(model.modelId))
+              .map((plan) => plan.tier),
+            ...(curated?.agentMaxTokens ? { agentMaxTokens: curated.agentMaxTokens, agentToolRounds: curated.agentToolRounds } : {}),
+          };
+        }),
       };
     },
 
