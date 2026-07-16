@@ -12,13 +12,21 @@ export interface ProviderCompletionInput {
   system?: string;
   tools?: unknown[];
   maxTokens?: number;
+  sessionId?: string;
+}
+
+export interface ProviderUsage {
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_input_tokens?: number;
+  cache_creation_input_tokens?: number;
 }
 
 export interface ProviderCompletion {
   text: string;
   provider: string;
   model: string;
-  usage: { input_tokens: number; output_tokens: number };
+  usage: ProviderUsage;
   raw?: unknown;
 }
 
@@ -27,7 +35,7 @@ export interface ProviderStreamEvent {
   raw?: unknown;
   provider: string;
   model: string;
-  usage?: { input_tokens: number; output_tokens: number };
+  usage?: ProviderUsage;
 }
 
 export interface GatewayProviderAdapter {
@@ -101,16 +109,45 @@ async function parseJsonResponse<T>(response: Response, provider: string): Promi
   return (await response.json()) as T;
 }
 
+interface OpenRouterUsage {
+  prompt_tokens?: number;
+  completion_tokens?: number;
+  cache_read_input_tokens?: number;
+  cache_creation_input_tokens?: number;
+  cache_write_tokens?: number;
+  prompt_tokens_details?: { cached_tokens?: number; cache_write_tokens?: number };
+  input_tokens_details?: { cached_tokens?: number };
+}
+
 interface OpenRouterCompletionResponse {
   choices?: Array<{
     message?: { content?: string | null; tool_calls?: Array<{ id?: string; function?: { name?: string; arguments?: string } }> };
   }>;
-  usage?: { prompt_tokens?: number; completion_tokens?: number };
+  usage?: OpenRouterUsage;
+}
+
+function usageFromOpenRouter(usage: OpenRouterUsage | undefined, input: ProviderCompletionInput, outputText = ''): ProviderUsage {
+  const cacheRead = usage?.cache_read_input_tokens ?? usage?.prompt_tokens_details?.cached_tokens ?? usage?.input_tokens_details?.cached_tokens;
+  const cacheCreation = usage?.cache_creation_input_tokens ?? usage?.cache_write_tokens ?? usage?.prompt_tokens_details?.cache_write_tokens;
+  return {
+    input_tokens: usage?.prompt_tokens ?? estimateInputTokens(input),
+    output_tokens: usage?.completion_tokens ?? estimateTokens(outputText),
+    ...(cacheRead !== undefined ? { cache_read_input_tokens: cacheRead } : {}),
+    ...(cacheCreation !== undefined ? { cache_creation_input_tokens: cacheCreation } : {}),
+  };
+}
+
+function promptCacheControl(model: string): { type: 'ephemeral' } | undefined {
+  // Anthropic models accept OpenRouter's top-level explicit cache-control
+  // contract. Other providers are left to their documented implicit cache
+  // behavior; an unsupported explicit breakpoint can make routing fail.
+  return model.startsWith('anthropic/') ? { type: 'ephemeral' } : undefined;
 }
 
 async function openRouterCompletion(config: ProviderConfig, input: ProviderCompletionInput): Promise<ProviderCompletion> {
   const model = upstreamModel(config, input.model);
   const tools = hasTools(input) ? toOpenAiTools(input.tools!) : undefined;
+  const cacheControl = promptCacheControl(model);
   const response = await fetch(OPENROUTER_URL, {
     method: 'POST',
     headers: { authorization: `Bearer ${config.OPENROUTER_API_KEY}`, 'content-type': 'application/json' },
@@ -119,14 +156,13 @@ async function openRouterCompletion(config: ProviderConfig, input: ProviderCompl
       messages: toOpenAiMessages(input),
       ...(tools ? { tools } : {}),
       ...(input.maxTokens ? { max_tokens: input.maxTokens } : {}),
+      ...(input.sessionId ? { session_id: input.sessionId } : {}),
+      ...(cacheControl ? { cache_control: cacheControl } : {}),
     }),
   });
   const data = await parseJsonResponse<OpenRouterCompletionResponse>(response, 'openrouter');
   const message = data.choices?.[0]?.message;
-  const usage = {
-    input_tokens: data.usage?.prompt_tokens ?? estimateInputTokens(input),
-    output_tokens: data.usage?.completion_tokens ?? estimateTokens(message?.content ?? ''),
-  };
+  const usage = usageFromOpenRouter(data.usage, input, message?.content ?? '');
   if (message?.tool_calls && message.tool_calls.length > 0) {
     return { text: message.content ?? '', provider: 'openrouter', model, usage, raw: toolCallsToRawMessage(message.tool_calls, usage) };
   }
@@ -136,6 +172,7 @@ async function openRouterCompletion(config: ProviderConfig, input: ProviderCompl
 async function* openRouterStream(config: ProviderConfig, input: ProviderCompletionInput): AsyncIterable<ProviderStreamEvent> {
   const model = upstreamModel(config, input.model);
   const tools = hasTools(input) ? toOpenAiTools(input.tools!) : undefined;
+  const cacheControl = promptCacheControl(model);
   const response = await fetch(OPENROUTER_URL, {
     method: 'POST',
     headers: { authorization: `Bearer ${config.OPENROUTER_API_KEY}`, 'content-type': 'application/json' },
@@ -146,6 +183,8 @@ async function* openRouterStream(config: ProviderConfig, input: ProviderCompleti
       messages: toOpenAiMessages(input),
       ...(tools ? { tools } : {}),
       ...(input.maxTokens ? { max_tokens: input.maxTokens } : {}),
+      ...(input.sessionId ? { session_id: input.sessionId } : {}),
+      ...(cacheControl ? { cache_control: cacheControl } : {}),
     }),
   });
   if (!response.ok || !response.body) {
@@ -163,7 +202,7 @@ async function* openRouterStream(config: ProviderConfig, input: ProviderCompleti
       choices?: Array<{
         delta?: { content?: string; tool_calls?: Array<{ index?: number; id?: string; function?: { name?: string; arguments?: string } }> };
       }>;
-      usage?: { prompt_tokens?: number; completion_tokens?: number };
+      usage?: OpenRouterUsage;
     };
     const delta = event.choices?.[0]?.delta;
     if (delta?.content) yield { text: delta.content, provider: 'openrouter', model };
@@ -179,10 +218,7 @@ async function* openRouterStream(config: ProviderConfig, input: ProviderCompleti
       toolCallsByIndex.set(index, acc);
     }
     if (event.usage) {
-      const usage = {
-        input_tokens: event.usage.prompt_tokens ?? estimateInputTokens(input),
-        output_tokens: event.usage.completion_tokens ?? 0,
-      };
+      const usage = usageFromOpenRouter(event.usage, input);
       if (sawToolCalls) {
         for (const sseEvent of toolCallsToSseEvents([...toolCallsByIndex.values()], usage)) {
           yield { raw: sseEvent, provider: 'openrouter', model, usage };

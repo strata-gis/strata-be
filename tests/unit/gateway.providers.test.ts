@@ -84,6 +84,27 @@ describe('managed gateway provider adapter', () => {
     });
   });
 
+  it('forwards a stable session and records OpenRouter prompt-cache usage', async () => {
+    const fetchMock = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          choices: [{ message: { content: 'cached answer' } }],
+          usage: { prompt_tokens: 20, completion_tokens: 4, prompt_tokens_details: { cached_tokens: 12, cache_write_tokens: 8 } },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const adapter = createManagedProviderAdapter({ ...baseConfig, OPENROUTER_API_KEY: 'sk-or-test' });
+
+    const completion = await adapter.complete({ ...input('anthropic/claude-sonnet-4.6'), sessionId: 'strata:test:chat' });
+
+    expect(completion.usage).toMatchObject({ input_tokens: 20, output_tokens: 4, cache_read_input_tokens: 12, cache_creation_input_tokens: 8 });
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(init.body as string)).toMatchObject({ session_id: 'strata:test:chat', cache_control: { type: 'ephemeral' } });
+    expect(new Headers(init.headers).has('X-OpenRouter-Cache')).toBe(false);
+  });
+
   it('streams a real completion for a directly named OpenRouter model', async () => {
     const fetchMock = vi.fn(async () =>
       new Response(

@@ -21,6 +21,7 @@ export const MUTATING_TOOL_IDS = [
   'set_canvas_extent',
   'add_layer_from_file',
   'add_layer_from_service',
+  'reorder_layers',
   'run_processing_algorithm',
   'edit_feature_geometry',
   'update_feature_attributes',

@@ -8,6 +8,8 @@ export const ModelEntry = Type.Object({
   priceInCredits: Type.Object({ input: Type.Integer(), output: Type.Integer() }),
   capabilities: Type.Array(Type.String()),
   tierAvailability: Type.Array(Type.String()),
+  agentMaxTokens: Type.Optional(Type.Integer()),
+  agentToolRounds: Type.Optional(Type.Integer()),
 });
 
 export const ModelsResponse = Type.Object({

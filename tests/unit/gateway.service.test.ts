@@ -11,21 +11,22 @@ const user = {
   status: 'ACTIVE',
 } as UserContext;
 
-function makeGatewayService(provider: GatewayProviderAdapter) {
+function makeGatewayService(provider: GatewayProviderAdapter, allowedTools: string[] = [], allowedModels: string[] = ['managed-plan']) {
   const release = vi.fn(async () => undefined);
+  const quoteCredits = vi.fn(async () => 10);
   const service = createGatewayService({
     provider,
     creditsService: {
       resolveAccountId: vi.fn(async () => 'account_1'),
-      quoteCredits: vi.fn(async () => 10),
+      quoteCredits,
       hold: vi.fn(async () => 'hold_1'),
       release,
       settle: vi.fn(async () => undefined),
     } as never,
     featureFlagsService: {
       getFeatures: vi.fn(async () => ({
-        allowedModels: ['managed-plan'],
-        allowedTools: [],
+        allowedModels,
+        allowedTools,
         rateLimitPerMin: 60,
       })),
     } as never,
@@ -36,7 +37,7 @@ function makeGatewayService(provider: GatewayProviderAdapter) {
       ingest: vi.fn(async () => undefined),
     },
   });
-  return { service, release };
+  return { service, release, quoteCredits };
 }
 
 describe('gateway service streaming', () => {
@@ -69,5 +70,45 @@ describe('gateway service streaming', () => {
     );
 
     expect(release).toHaveBeenCalledWith('hold_1');
+  });
+
+  it('uses the curated Lite output budget for managed tool agents', async () => {
+    const complete = vi.fn(async () => ({ text: 'ok', provider: 'test', model: 'managed-plan', usage: { input_tokens: 1, output_tokens: 1 } }));
+    const provider: GatewayProviderAdapter = { complete };
+    const { service } = makeGatewayService(provider, ['read_file']);
+
+    await service.prepare(user, {
+      model: 'managed-plan',
+      stream: false,
+      messages: [{ role: 'user', content: 'read the file' }],
+      tools: [{ name: 'read_file' }],
+      max_tokens: 4096,
+    });
+
+    expect(complete).toHaveBeenCalledWith(expect.objectContaining({ maxTokens: 16_384 }));
+  });
+
+  it('keeps the manually selected Lite, Standard, or Pro profile for authorization, pricing, and runtime limits', async () => {
+    const complete = vi.fn(async ({ model }: { model: string }) => ({ text: 'ok', provider: 'test', model, usage: { input_tokens: 1, output_tokens: 1 } }));
+    const provider: GatewayProviderAdapter = { complete };
+    const profiles: Array<[string, number]> = [
+      ['google/gemini-3.5-flash', 16_384],
+      ['anthropic/claude-sonnet-4.6', 16_384],
+      ['anthropic/claude-opus-4.7', 32_768],
+    ];
+    const { service, quoteCredits } = makeGatewayService(provider, ['read_file'], profiles.map(([model]) => model));
+
+    for (const [model, maxTokens] of profiles) {
+      const result = await service.prepare(user, {
+        model,
+        stream: false,
+        messages: [{ role: 'user', content: 'inspect the file' }],
+        tools: [{ name: 'read_file' }],
+        max_tokens: 1024,
+      });
+      expect(complete).toHaveBeenLastCalledWith(expect.objectContaining({ model, maxTokens }));
+      await result.settle();
+      expect(quoteCredits).toHaveBeenLastCalledWith(model, 1, 1);
+    }
   });
 });
