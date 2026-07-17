@@ -73,8 +73,8 @@ const PRICING_CONFIG = [
 const ALL_MODELS = allowedModelsForTier('ENTERPRISE');
 
 const AGENT_PRESETS = [
-  { mode: 'reviewer', label: 'Reviewer', allowedTools: READ_TOOLS, allowedModels: allowedModelsForTier('FREE'), scope: 'global' },
-  { mode: 'planner', label: 'Planner', allowedTools: [], allowedModels: allowedModelsForTier('PRO'), scope: 'global' },
+  { mode: 'reviewer', label: 'Reviewer', allowedTools: READ_TOOLS, allowedModels: ALL_MODELS, scope: 'global' },
+  { mode: 'planner', label: 'Planner', allowedTools: [], allowedModels: ALL_MODELS, scope: 'global' },
   { mode: 'editor', label: 'Editor', allowedTools: ALL_TOOLS, allowedModels: ALL_MODELS, scope: 'global' },
 ];
 

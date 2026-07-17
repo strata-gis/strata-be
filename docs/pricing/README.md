@@ -64,10 +64,10 @@ di un credito: i pacchetti vendono 1000 crediti = €1, così il margine regge a
 `PricingConfig` (fallback ai default in codice se la tabella è vuota). Spec completa del modello
 prepagato: `Strata-docs/pricing-crediti-pacchetti.md`.
 
-Solo i modelli con `kind: 'openrouter'` nella allowlist curata vengono sincronizzati automaticamente;
-gli entry `kind: 'manual'` (`managed-plan`, `openrouter/auto`, `strata-embedding-384`) non hanno un
-prezzo upstream fisso e mantengono il valore impostato nel seed/catalogo finché non viene aggiornato
-manualmente.
+Solo i modelli con `kind: 'openrouter'` nella allowlist curata vengono sincronizzati automaticamente.
+Gli entry infrastrutturali `managed-plan` e `openrouter/auto` non sono mai fatturati direttamente:
+il gateway risolve il primo per tier e fattura il modello effettivamente servito. `strata-embedding-384`
+mantiene invece il valore manuale del seed/catalogo.
 
 ### Margine lordo su COGS AI (per scenario)
 
@@ -107,7 +107,7 @@ Note emerse dalla review della PR #3 (pricing sync):
 
 3. **Modelli legacy** — Preferenze salvate su id deprecati (`gpt-4o`, `claude-3-5-sonnet`, …) restituiscono `unknown_model` dal gateway. Il client desktop dovrebbe tornare a `managed-plan` quando il modello sparisce dal picker (follow-up lato client `strata/`).
 
-4. **`managed-plan` su FREE** — Il default managed (`anthropic/claude-sonnet-4.6`, categoria balanced) è disponibile anche su FREE. Il CSV menziona "FREE: fast models only" come linea guida economica, ma la configurazione attuale accetta il rischio COGS finché non si definisce un alias per-tier (es. FREE → fast, PRO → balanced).
+4. **Alias e fallback gestiti** — `managed-plan` risolve Lite su FREE, Standard su PRO e Pro su ULTRA/Enterprise. Il fallback Auto è limitato ai soli modelli curati accessibili al tier e il settlement usa il modello effettivamente servito; non usare `openrouter/auto` come modello selezionabile dal client.
 
 ## Owner
 

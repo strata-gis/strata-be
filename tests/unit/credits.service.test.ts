@@ -94,12 +94,12 @@ describe('credits.service', () => {
     expect(balance.available + balance.held).toBe(100 + ledgerSum());
   });
 
-  it('settle charges real usage even when it exceeds the original hold', async () => {
+  it('settle never charges beyond the original hold', async () => {
     const { service, balance, ledgerSum } = makeHarness({ available: 100, held: 0 });
     const holdId = await service.hold('acc1', 30, { refType: 'chat_request', refId: 'r2' });
 
     await service.settle(holdId, 45);
-    expect(balance).toEqual({ available: 55, held: 0 });
+    expect(balance).toEqual({ available: 70, held: 0 });
     expect(balance.available + balance.held).toBe(100 + ledgerSum());
   });
 

@@ -154,14 +154,24 @@ export function createCreditsService(deps: CreditsServiceDeps) {
         if (transitioned.count === 0) {
           return; // lost the race — already settled/released
         }
-        const charged = Math.max(0, Math.ceil(actualCredits));
+        const requestedCharge = Math.max(0, Math.ceil(actualCredits));
+        const charged = Math.min(hold.amount, requestedCharge);
+        if (requestedCharge > hold.amount) {
+          // This must be unreachable for gateway calls: the hold is calculated from a conservative
+          // upper bound. Keep balance accounting safe while exposing an operationally actionable
+          // immutable ledger signal if an upstream/provider contract ever violates that invariant.
+          process.emitWarning(
+            `Credit hold overage: hold=${hold.id} reserved=${hold.amount} requested=${requestedCharge}`,
+            { code: 'CREDIT_HOLD_OVERAGE' },
+          );
+        }
         await repo.adjustBalance(hold.accountId, hold.amount - charged, -hold.amount, tx);
         await repo.createLedgerEntry(
           {
             accountId: hold.accountId,
             type: 'DEBIT',
             amount: -charged,
-            reason: 'settle',
+            reason: requestedCharge > hold.amount ? 'settle_overage_unreconciled' : 'settle',
             refType: hold.refType,
             refId: hold.refId,
           },

@@ -5,10 +5,13 @@ import { isMutatingTool, normalizeAllowedTools } from '../../core/tools.js';
 import type { UserContext } from '../auth/auth.types.js';
 import type { FeatureFlagsService } from '../feature-flags/feature-flags.service.js';
 import type { AgentsRepository } from './agents.repository.js';
+import type { WorkspacesRepository } from '../workspaces/workspaces.repository.js';
+import { resolveManagedModelRoute } from '../gateway/gateway.model-routing.js';
 
 const MODES = ['reviewer', 'planner', 'editor'];
 const RUNTIME_MODES = ['ask', 'plan', 'ask_before_edits', 'auto_edit'];
-const TOOL_CATALOG_VERSION = 5;
+const TOOL_CATALOG_VERSION = 6;
+const AGENT_SESSION_TTL_MS = 2 * 60_000;
 
 function normalizeMode(mode?: string): string {
   if (mode === 'reviewer') return 'ask';
@@ -33,6 +36,10 @@ function toRun(row: {
   model: string | null;
   requestedTools: string[];
   approvedAt: Date | null;
+  clientSessionId: string | null;
+  expiresAt: Date | null;
+  completedAt: Date | null;
+  revokedAt: Date | null;
 }) {
   return {
     id: row.id,
@@ -42,11 +49,19 @@ function toRun(row: {
     model: row.model ?? undefined,
     requestedTools: row.requestedTools,
     approvedAt: row.approvedAt?.toISOString(),
+    clientSessionId: row.clientSessionId ?? undefined,
+    expiresAt: row.expiresAt?.toISOString(),
+    completedAt: row.completedAt?.toISOString(),
+    revokedAt: row.revokedAt?.toISOString(),
   };
 }
 
-export function createAgentsService(deps: { repo: AgentsRepository; featureFlagsService: FeatureFlagsService }) {
-  const { repo, featureFlagsService } = deps;
+export function createAgentsService(deps: {
+  repo: AgentsRepository;
+  featureFlagsService: FeatureFlagsService;
+  workspaces: Pick<WorkspacesRepository, 'findAccessibleWorkspace'>;
+}) {
+  const { repo, featureFlagsService, workspaces } = deps;
 
   function scopedPreset(
     preset: { mode: string; label: string; allowedTools: string[]; allowedModels: string[] },
@@ -56,7 +71,8 @@ export function createAgentsService(deps: { repo: AgentsRepository; featureFlags
       mode: preset.mode,
       label: preset.label,
       allowedTools: preset.mode === 'planner' ? [] : normalizeAllowedTools(preset.allowedTools).filter((tool) => features.allowedTools.includes(tool)),
-      allowedModels: preset.allowedModels.filter((model) => features.allowedModels.includes(model)),
+      // Model entitlement belongs to the account tier, never to the agent persona.
+      allowedModels: features.allowedModels,
     };
   }
 
@@ -109,24 +125,34 @@ export function createAgentsService(deps: { repo: AgentsRepository; featureFlags
 
     audit,
 
-    async createRun(user: UserContext, input: { mode: string; workspaceId?: string; model?: string; tools?: string[] }) {
+    async createRun(user: UserContext, input: { mode: string; workspaceId?: string; model?: string; tools?: string[]; clientSessionId?: string }) {
       const mode = normalizeMode(input.mode);
       if (!RUNTIME_MODES.includes(mode)) throw badRequest(`Unsupported agent mode: ${input.mode}`, 'agent_mode_invalid');
       const features = await featureFlagsService.getFeatures(user.tier);
       const requestedTools = [...new Set(input.tools ?? [])];
       const deniedTool = requestedTools.find((tool) => !features.allowedTools.includes(tool));
       if (deniedTool) throw forbidden(`Tool ${deniedTool} is not available for tier ${user.tier}`, 'tool_not_allowed');
-      if (input.model && !features.allowedModels.includes(input.model)) {
+      if (input.model && (!features.allowedModels.includes(input.model) || input.model === 'openrouter/auto')) {
         throw forbidden(`Model ${input.model} is not available for tier ${user.tier}`, 'model_not_allowed');
       }
       const status = runStatus(mode, requestedTools);
+      const mutating = requestedTools.some(isMutatingTool);
+      if (mode === 'ask_before_edits' && mutating && (!input.model || !input.clientSessionId)) {
+        throw badRequest('Ask-before-edits runs require model and clientSessionId', 'agent_run_binding_required');
+      }
+      if (input.workspaceId && !(await workspaces.findAccessibleWorkspace(user.id, user.email, input.workspaceId))) {
+        throw forbidden('Workspace is not accessible', 'workspace_forbidden');
+      }
+      const expiresAt = mode === 'ask_before_edits' && mutating ? new Date(Date.now() + AGENT_SESSION_TTL_MS) : undefined;
       const row = await repo.createRun({
         userId: user.id,
         workspaceId: input.workspaceId,
         mode,
         status,
-        model: input.model,
+        model: input.model ? resolveManagedModelRoute(user.tier, input.model).primaryModel : undefined,
         requestedTools,
+        clientSessionId: input.clientSessionId,
+        expiresAt,
         metadata: toJsonValue({ tier: user.tier }),
       });
       await audit(user, { type: 'agent_run_created', outcome: status, metadata: { mode, toolCount: requestedTools.length } })
@@ -134,21 +160,48 @@ export function createAgentsService(deps: { repo: AgentsRepository; featureFlags
       return toRun(row);
     },
 
-    async approveRun(user: UserContext, id: string) {
+    async approveRun(user: UserContext, id: string, clientSessionId: string) {
       const run = await repo.findRun(user.id, id);
       if (!run) throw notFound('Agent run not found', 'agent_run_not_found');
+      if (run.clientSessionId !== clientSessionId) throw forbidden('Agent run session does not match', 'agent_run_session_mismatch');
+      if (run.expiresAt && run.expiresAt <= new Date()) throw forbidden('Agent run has expired', 'agent_run_expired');
       if (run.status !== 'approval_required') return toRun(run);
-      const approved = await repo.updateRunStatus(id, 'approved', new Date());
+      const approved = await repo.updateRun(id, {
+        status: 'approved',
+        approvedAt: new Date(),
+        expiresAt: new Date(Date.now() + AGENT_SESSION_TTL_MS),
+      });
       await audit(user, { type: 'agent_run_approved', outcome: 'approved', metadata: { mode: run.mode } })
         .catch(() => undefined);
       return toRun(approved);
     },
 
-    async authorizeGatewayRequest(user: UserContext, input: { mode?: string; runId?: string; model: string; tools: string[] }) {
+    async completeRun(user: UserContext, id: string, clientSessionId: string) {
+      const run = await repo.findRun(user.id, id);
+      if (!run) throw notFound('Agent run not found', 'agent_run_not_found');
+      if (run.clientSessionId !== clientSessionId) throw forbidden('Agent run session does not match', 'agent_run_session_mismatch');
+      return toRun(await repo.updateRun(id, { status: 'completed', completedAt: new Date() }));
+    },
+
+    async heartbeatSession(user: UserContext, clientSessionId: string) {
+      const now = new Date();
+      const expiresAt = new Date(now.getTime() + AGENT_SESSION_TTL_MS);
+      await repo.extendSessionRuns(user.id, clientSessionId, now, expiresAt);
+      return { expiresAt: expiresAt.toISOString() };
+    },
+
+    async closeSession(user: UserContext, clientSessionId: string) {
+      await repo.revokeSessionRuns(user.id, clientSessionId, new Date());
+    },
+
+    async authorizeGatewayRequest(user: UserContext, input: { mode?: string; runId?: string; model: string; tools: string[]; clientSessionId?: string; workspaceId?: string }) {
       const mode = normalizeMode(input.mode);
       const mutating = input.tools.filter(isMutatingTool);
       const run = input.runId ? await repo.findRun(user.id, input.runId) : null;
       if (input.runId && !run) throw notFound('Agent run not found', 'agent_run_not_found');
+      if (mode === 'ask_before_edits' && mutating.length > 0 && (!run || run.mode !== 'ask_before_edits')) {
+        throw forbidden('Update Strata Desktop to approve this agent task', 'agent_client_upgrade_required');
+      }
       const effectiveMode = run?.mode ?? mode;
       if (run?.status === 'blocked') {
         await audit(user, { type: 'policy_denied', outcome: 'blocked', metadata: { mode: effectiveMode, reason: 'run_blocked' } });
@@ -165,6 +218,18 @@ export function createAgentsService(deps: { repo: AgentsRepository; featureFlags
       if (effectiveMode === 'ask_before_edits' && mutating.length > 0 && run?.status !== 'approved') {
         await audit(user, { type: 'approval_required', toolName: mutating[0], outcome: 'pending', metadata: { mode: effectiveMode } });
         throw forbidden('Approval is required before executing mutating tools', 'agent_approval_required');
+      }
+      if (effectiveMode === 'ask_before_edits' && mutating.length > 0) {
+        if (!run) throw forbidden('An approved agent run is required', 'agent_run_required');
+        if (!input.clientSessionId || run.clientSessionId !== input.clientSessionId) {
+          throw forbidden('Agent run session does not match', 'agent_run_session_mismatch');
+        }
+        if (!run.expiresAt || run.expiresAt <= new Date()) throw forbidden('Agent run has expired', 'agent_run_expired');
+        if (run.revokedAt || run.completedAt) throw forbidden('Agent run is no longer active', 'agent_run_inactive');
+        if (run.model !== input.model) throw forbidden('Agent run model does not match', 'agent_run_model_mismatch');
+        if ((run.workspaceId ?? undefined) !== input.workspaceId) throw forbidden('Agent run workspace does not match', 'agent_run_workspace_mismatch');
+        const outsideRun = input.tools.find((tool) => !run.requestedTools.includes(tool));
+        if (outsideRun) throw forbidden(`Tool ${outsideRun} was not approved for this task`, 'agent_run_tool_mismatch');
       }
       return { mode: effectiveMode, runId: run?.id };
     },

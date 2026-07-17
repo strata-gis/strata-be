@@ -11,7 +11,7 @@ const user = {
   status: 'ACTIVE',
 } as UserContext;
 
-function makeGatewayService(provider: GatewayProviderAdapter, allowedTools: string[] = [], allowedModels: string[] = ['managed-plan']) {
+function makeGatewayService(provider: GatewayProviderAdapter, allowedTools: string[] = [], allowedModels: string[] = ['managed-plan', 'google/gemini-3.5-flash']) {
   const release = vi.fn(async () => undefined);
   const quoteCredits = vi.fn(async () => 10);
   const service = createGatewayService({
@@ -72,7 +72,7 @@ describe('gateway service streaming', () => {
     expect(release).toHaveBeenCalledWith('hold_1');
   });
 
-  it('uses the curated Lite output budget for managed tool agents', async () => {
+  it('caps managed tool agents at the curated Lite output budget', async () => {
     const complete = vi.fn(async () => ({ text: 'ok', provider: 'test', model: 'managed-plan', usage: { input_tokens: 1, output_tokens: 1 } }));
     const provider: GatewayProviderAdapter = { complete };
     const { service } = makeGatewayService(provider, ['read_file']);
@@ -82,13 +82,13 @@ describe('gateway service streaming', () => {
       stream: false,
       messages: [{ role: 'user', content: 'read the file' }],
       tools: [{ name: 'read_file' }],
-      max_tokens: 4096,
+      max_tokens: 99_999,
     });
 
     expect(complete).toHaveBeenCalledWith(expect.objectContaining({ maxTokens: 16_384 }));
   });
 
-  it('keeps the manually selected Lite, Standard, or Pro profile for authorization, pricing, and runtime limits', async () => {
+  it('keeps manually selected Lite, Standard, and Pro profiles for authorization, pricing, and runtime ceilings', async () => {
     const complete = vi.fn(async ({ model }: { model: string }) => ({ text: 'ok', provider: 'test', model, usage: { input_tokens: 1, output_tokens: 1 } }));
     const provider: GatewayProviderAdapter = { complete };
     const profiles: Array<[string, number]> = [
@@ -106,7 +106,7 @@ describe('gateway service streaming', () => {
         tools: [{ name: 'read_file' }],
         max_tokens: 1024,
       });
-      expect(complete).toHaveBeenLastCalledWith(expect.objectContaining({ model, maxTokens }));
+      expect(complete).toHaveBeenLastCalledWith(expect.objectContaining({ model, maxTokens: 1024 }));
       await result.settle();
       expect(quoteCredits).toHaveBeenLastCalledWith(model, 1, 1);
     }

@@ -7,6 +7,8 @@ import {
   AgentRunBody,
   AgentRunParam,
   AgentRunResponse,
+  AgentSessionBody,
+  AgentSessionResponse,
   AgentsResponse,
   AuditBody,
   AuditResponse,
@@ -29,8 +31,23 @@ export function createAgentsRoutes(deps: { agentsService: AgentsService }): Fast
     }, async (request) => deps.agentsService.createRun(request.user, request.body));
     app.post('/agents/runs/:id/approve', {
       preHandler: app.authenticate,
-      schema: { tags: ['agents'], security: [{ bearerAuth: [] }], params: AgentRunParam, response: { 200: AgentRunResponse, ...errorResponses } },
-    }, async (request) => deps.agentsService.approveRun(request.user, request.params.id));
+      schema: { tags: ['agents'], security: [{ bearerAuth: [] }], params: AgentRunParam, body: AgentSessionBody, response: { 200: AgentRunResponse, ...errorResponses } },
+    }, async (request) => deps.agentsService.approveRun(request.user, request.params.id, request.body.clientSessionId));
+    app.post('/agents/runs/:id/complete', {
+      preHandler: app.authenticate,
+      schema: { tags: ['agents'], security: [{ bearerAuth: [] }], params: AgentRunParam, body: AgentSessionBody, response: { 200: AgentRunResponse, ...errorResponses } },
+    }, async (request) => deps.agentsService.completeRun(request.user, request.params.id, request.body.clientSessionId));
+    app.post('/agents/sessions/heartbeat', {
+      preHandler: app.authenticate,
+      schema: { tags: ['agents'], security: [{ bearerAuth: [] }], body: AgentSessionBody, response: { 200: AgentSessionResponse, ...errorResponses } },
+    }, async (request) => deps.agentsService.heartbeatSession(request.user, request.body.clientSessionId));
+    app.post('/agents/sessions/close', {
+      preHandler: app.authenticate,
+      schema: { tags: ['agents'], security: [{ bearerAuth: [] }], body: AgentSessionBody, response: { 204: { type: 'null' }, ...errorResponses } },
+    }, async (request, reply) => {
+      await deps.agentsService.closeSession(request.user, request.body.clientSessionId);
+      return reply.code(204).send(null);
+    });
     app.post('/audit', {
       preHandler: app.authenticate,
       schema: { tags: ['agents'], security: [{ bearerAuth: [] }], body: AuditBody, response: { 200: AuditResponse, ...errorResponses } },

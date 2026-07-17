@@ -1,33 +1,18 @@
-record_type,key,label,tier_or_model,price_usd_cents,monthly_credits,rate_limit_per_min,upstream_provider,upstream_model_id,upstream_usd_per_1m_input,upstream_usd_per_1m_output,credits_per_1k_input,credits_per_1k_output,markup_input_pct,markup_output_pct,flat_credits_per_call,allowed_models,notes
-meta,currency,Currency,,,,,,,,,,,,,,,USD — Stripe and catalog reference currency
-meta,target_gross_margin_pct,Target gross margin on AI COGS,,,,,,,,,,,,,,,58% — target before infra and support overhead
-meta,markup_multiplier,Markup multiplier,,,,,,,,,,,,,,,2.38 — equals 1 / (1 - 0.58); applied to upstream token cost
-meta,credit_reference_usd,Credit reference USD value,,,,,,,,,,,,,,,0.001785 — calibrated so anthropic/claude-sonnet-4.6 ($3/$15 per 1M) lands on 4/20 credits per 1k; see src/modules/pricing/pricing-converter.ts
-meta,typical_turn_input_tokens,Typical agent turn input tokens,,,,,,,,,,,,,,,8000 — GIS agent average session (scenarios)
-meta,typical_turn_output_tokens,Typical agent turn output tokens,,,,,,,,,,,,,,,1500 — GIS agent average session (scenarios)
-meta,avg_utilization_pct,Average credit utilization,,,,,,,,,,,,,,,20% — documented assumption for sustainable economics; not enforced in code
-meta,pricing_review_date,Pricing review date,,,,,,,,,,,,,,,2026-07-06 — next quarterly upstream price review due 2026-10; automated by the pricing-sync Cloud Task in between
-plan,free,Free,FREE,0,75000,20,,,,,,,,,,"managed-plan,openai/gpt-4o-mini,google/gemini-3.5-flash",Acquisition tier; all desktop tools; fast models only
-plan,pro,Pro,PRO,2000,750000,120,,,,,,,,,,"managed-plan,openai/gpt-4o-mini,google/gemini-3.5-flash,deepseek/deepseek-v4-flash,openrouter/auto,anthropic/claude-sonnet-4.6",20 USD/mo; all mutating tools; balanced-tier models unlocked
-plan,ultra,Ultra,ULTRA,5000,2500000,240,,,,,,,,,,"managed-plan,openai/gpt-4o-mini,google/gemini-3.5-flash,deepseek/deepseek-v4-flash,openrouter/auto,anthropic/claude-sonnet-4.6,anthropic/claude-opus-4.7,deepseek/deepseek-r1,qwen/qwen3-235b-a22b,moonshotai/kimi-k2,strata-embedding-384",50 USD/mo; premium-tier models + embeddings
-plan,enterprise,Enterprise,ENTERPRISE,0,0,600,,,,,,,,,,"managed-plan,openai/gpt-4o-mini,google/gemini-3.5-flash,deepseek/deepseek-v4-flash,openrouter/auto,anthropic/claude-sonnet-4.6,anthropic/claude-opus-4.7,deepseek/deepseek-r1,qwen/qwen3-235b-a22b,moonshotai/kimi-k2,strata-embedding-384",Sales-led; monthlyCredits=0 shows unlimited in UI; custom pooled credits via Organization.policy
-model,managed-plan,Strata Managed,managed-plan,,,,openrouter,anthropic/claude-sonnet-4.6,3.00,15.00,4,20,58.0,58.0,,,"Alias resolved via MANAGED_PLAN_UPSTREAM_MODEL; manual entry, pricing-sync skips it"
-model,gpt-4o-mini-or,GPT-4o mini,openai/gpt-4o-mini,,,,openrouter,openai/gpt-4o-mini,0.15,0.60,1,2,58.0,58.0,,,Fast/economical; primary driver of Free/Pro margin; synced from OpenRouter
-model,gemini-3.5-flash,Gemini 3.5 Flash,google/gemini-3.5-flash,,,,openrouter,google/gemini-3.5-flash,0.10,0.40,1,1,58.0,58.0,,,Fast/long-context alternative; synced from OpenRouter
-model,deepseek-v4-flash,DeepSeek V4 Flash,deepseek/deepseek-v4-flash,,,,openrouter,deepseek/deepseek-v4-flash,0.14,0.28,1,1,58.0,58.0,,,Ultra-economical; PRO+; synced from OpenRouter
-model,openrouter-auto,OpenRouter Auto,openrouter/auto,,,,openrouter,openrouter/auto,1.50,6.00,2,8,58.0,58.0,,,"Blended upstream cost estimate; manual entry, pricing-sync skips it (no single fixed OR price)"
-model,claude-sonnet-4.6-or,Claude Sonnet 4.6,anthropic/claude-sonnet-4.6,,,,openrouter,anthropic/claude-sonnet-4.6,3.00,15.00,4,20,58.0,58.0,,,Balanced / agent GIS default upstream; synced from OpenRouter
-model,claude-opus-4.7-or,Claude Opus 4.7,anthropic/claude-opus-4.7,,,,openrouter,anthropic/claude-opus-4.7,15.00,75.00,20,100,58.0,58.0,,,Premium reasoning; ULTRA+; synced from OpenRouter
-model,deepseek-r1-or,DeepSeek R1,deepseek/deepseek-r1,,,,openrouter,deepseek/deepseek-r1,0.55,2.19,1,3,58.0,58.0,,,Reasoning-economical alternative; ULTRA+; synced from OpenRouter
-model,qwen3-235b-or,Qwen3 235B,qwen/qwen3-235b-a22b,,,,openrouter,qwen/qwen3-235b-a22b,0.20,0.60,1,1,58.0,58.0,,,Premium alternative; ULTRA+; synced from OpenRouter
-model,kimi-k2-or,Kimi K2,moonshotai/kimi-k2,,,,openrouter,moonshotai/kimi-k2,0.15,2.50,1,3,58.0,58.0,,,Premium alternative; ULTRA+; synced from OpenRouter
-model,strata-embedding-384,Strata Embeddings 384,strata-embedding-384,,,,strata,text-embedding-3-small,0.02,0.00,1,0,95.0,0.0,,,"Cloud RAG index; output tokens always 0; manual entry, pricing-sync skips it"
-tool,web-search,Web search,web_search,,,,,,,,,,2,,,Flat per call; upstream ~0.005 USD
-tool,catalog-search,Catalog search,catalog_search,,,,,,,,,,1,,,Flat per call; upstream ~0.002 USD
-tool,web-fetch,Web fetch,web_fetch,,,,,,,,,,3,,,Flat per call; upstream ~0.008 USD
-scenario,pro-light,Pro light usage — mostly fast model (10%),PRO,2000,75000,,,,,,,,,,,,"credits_consumed=75000 (10% of grant); mix≈99% openai/gpt-4o-mini 1% managed-plan; turn=8k in 1.5k out; illustrative — see 'Manutenzione' caveat"
-scenario,pro-typical,Pro typical usage — mostly fast model (20%),PRO,2000,150000,,,,,,,,,,,,"credits_consumed=150000 (20% of grant); mix≈97% openai/gpt-4o-mini 3% managed-plan; turn=8k in 1.5k out; illustrative — see 'Manutenzione' caveat"
-scenario,pro-heavy,Pro heavy usage — frequent managed-plan (50%),PRO,2000,375000,,,,,,,,,,,,"credits_consumed=375000 (50% of grant); mix≈80% openai/gpt-4o-mini 20% managed-plan; turn=8k in 1.5k out; margin erodes fast once managed-plan share grows"
-scenario,pro-max,Pro max usage — 100% managed-plan (100%),PRO,2000,750000,,,,,,,,,,,,"credits_consumed=750000 (100% of grant); mix=100% managed-plan; ~12k turns; deep cap-loss — acceptable for rare power users, mitigated by rate limits and Ultra upsell"
-scenario,ultra-typical,Ultra typical usage — mixed fast/balanced (20%),ULTRA,5000,500000,,,,,,,,,,,,"credits_consumed=500000 (20% of grant); mix≈90% openai/gpt-4o-mini 10% managed-plan/premium; turn=8k in 1.5k out; illustrative — see 'Manutenzione' caveat"
-scenario,ultra-heavy,Ultra heavy usage — frequent premium models (50%),ULTRA,5000,1250000,,,,,,,,,,,,"credits_consumed=1250000 (50% of grant); mix≈60% openai/gpt-4o-mini 40% managed-plan/premium; monitor and rate-limit; most users stay well below 50%"
+record_type,key,label,tier_or_model,price_usd_cents,monthly_credits,rate_limit_per_min,upstream_provider,upstream_model_id,credits_per_1k_input,credits_per_1k_output,allowed_models,notes
+meta,currency,Currency,,,,,,,,,,USD — Stripe/catalog reference currency
+meta,markup_multiplier,Markup multiplier,,,,,,,,,,1.5 — runtime default; target gross margin ~33%
+meta,credit_reference_usd,Credit reference USD value,,,,,,,,,,0.00109 — runtime default, approximately €0.001 per credit
+meta,pricing_review_date,Pricing review date,,,,,,,,,,2026-07-17
+plan,free,Free,FREE,0,0,20,,,,,"managed-plan,google/gemini-3.5-flash",One-off signup starter is 1000 credits; all desktop tools remain available
+plan,pro,Pacchetto €20,PRO,2000,20000,120,,,,,"managed-plan,google/gemini-3.5-flash,anthropic/claude-sonnet-4.6,anthropic/claude-opus-4.7,openrouter/auto,strata-embedding-384",Prepaid pack; Pro can select Pro directly
+plan,ultra,Pacchetto €50,ULTRA,5000,50000,240,,,,,"managed-plan,google/gemini-3.5-flash,anthropic/claude-sonnet-4.6,anthropic/claude-opus-4.7,openrouter/auto,strata-embedding-384",Prepaid pack; alias resolves to Pro
+plan,enterprise,Enterprise,ENTERPRISE,0,0,600,,,,,"managed-plan,google/gemini-3.5-flash,anthropic/claude-sonnet-4.6,anthropic/claude-opus-4.7,openrouter/auto,strata-embedding-384",Sales-led; custom credits
+model,managed-plan,Strata Managed,managed-plan,,,,openrouter,tier-resolved,1,3,,FREE→Lite; PRO→Standard; ULTRA/Enterprise→Pro; never billed directly
+model,gemini-3.5-flash,Lite,google/gemini-3.5-flash,,,,openrouter,google/gemini-3.5-flash,1,1,,FREE+
+model,claude-sonnet-4.6,Standard,anthropic/claude-sonnet-4.6,,,,openrouter,anthropic/claude-sonnet-4.6,4,21,,PRO+
+model,claude-opus-4.7,Pro,anthropic/claude-opus-4.7,,,,openrouter,anthropic/claude-opus-4.7,21,103,,PRO+
+model,openrouter-auto,Auto,openrouter/auto,,,,openrouter,openrouter/auto,4,21,,Internal fallback only; candidates are restricted to the caller tier
+model,strata-embedding-384,Strata Embeddings 384,strata-embedding-384,,,,strata,text-embedding-3-small,1,0,,PRO+
+tool,web-search,Web search,web_search,,,,,,,2,,,Flat per call
+tool,catalog-search,Catalog search,catalog_search,,,,,,,1,,,Flat per call
+tool,web-fetch,Web fetch,web_fetch,,,,,,,3,,,Flat per call

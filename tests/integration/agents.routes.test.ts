@@ -64,7 +64,7 @@ describe('managed agent policies', () => {
 
     const agents = await app.inject({ method: 'GET', url: '/v1/agents', headers: auth() });
     expect(agents.statusCode).toBe(200);
-    expect(agents.json().toolCatalogVersion).toBe(5);
+    expect(agents.json().toolCatalogVersion).toBe(6);
     const reviewer = agents.json().items.find((item: { mode: string }) => item.mode === 'reviewer');
     expect(reviewer).toMatchObject({ label: 'Reviewer' });
     expect(reviewer.allowedTools).toContain('echo');
@@ -79,7 +79,7 @@ describe('managed agent policies', () => {
 
     const policy = await app.inject({ method: 'GET', url: '/v1/agents/policy', headers: auth() });
     expect(policy.statusCode).toBe(200);
-    expect(policy.json().toolCatalogVersion).toBe(5);
+    expect(policy.json().toolCatalogVersion).toBe(6);
     expect(policy.json().modes).toContain('ask_before_edits');
     expect(policy.json().allowedTools).toContain('run_python');
     expect(policy.json().allowedTools).toContain('propose_create_file');
@@ -130,6 +130,7 @@ describe('managed agent policies', () => {
   });
 
   it('enforces managed run modes and approval before mutating tools', async () => {
+    const clientSessionId = 'desktop-test-session';
     const ask = await app.inject({
       method: 'POST',
       url: '/v1/agents/runs',
@@ -152,7 +153,7 @@ describe('managed agent policies', () => {
       method: 'POST',
       url: '/v1/agents/runs',
       headers: auth(),
-      payload: { mode: 'ask_before_edits', model: 'managed-plan', tools: ['run_python'] },
+      payload: { mode: 'ask_before_edits', model: 'managed-plan', tools: ['run_python'], clientSessionId },
     });
     expect(pending.statusCode).toBe(200);
     expect(pending.json()).toMatchObject({ mode: 'ask_before_edits', status: 'approval_required' });
@@ -171,7 +172,7 @@ describe('managed agent policies', () => {
       method: 'POST',
       url: '/v1/agents/runs',
       headers: auth(),
-      payload: { mode: 'ask_before_edits', model: 'managed-plan', tools: ['run_python'] },
+      payload: { mode: 'ask_before_edits', model: 'managed-plan', tools: ['run_python'], clientSessionId },
     });
     expect(gatedRun.statusCode).toBe(200);
     expect(gatedRun.json()).toMatchObject({ mode: 'ask_before_edits', status: 'approval_required' });
@@ -184,6 +185,8 @@ describe('managed agent policies', () => {
         model: 'managed-plan',
         stream: false,
         agentRunId: gatedRun.json().id,
+        agent_mode: 'ask_before_edits',
+        agentClientSessionId: clientSessionId,
         tools: [{ name: 'run_python' }],
         messages: [{ role: 'user', content: 'edit project' }],
       },
@@ -195,6 +198,7 @@ describe('managed agent policies', () => {
       method: 'POST',
       url: `/v1/agents/runs/${gatedRun.json().id}/approve`,
       headers: auth(),
+      payload: { clientSessionId },
     });
     expect(approved.statusCode).toBe(200);
     expect(approved.json().status).toBe('approved');
@@ -207,10 +211,67 @@ describe('managed agent policies', () => {
         model: 'managed-plan',
         stream: false,
         agentRunId: gatedRun.json().id,
+        agent_mode: 'ask_before_edits',
+        agentClientSessionId: clientSessionId,
         tools: [{ name: 'run_python' }],
         messages: [{ role: 'user', content: 'edit project' }],
       },
     });
     expect(allowed.statusCode).toBe(200);
+
+    const heartbeat = await app.inject({
+      method: 'POST',
+      url: '/v1/agents/sessions/heartbeat',
+      headers: auth(),
+      payload: { clientSessionId },
+    });
+    expect(heartbeat.statusCode).toBe(200);
+    expect(heartbeat.json().expiresAt).toBeTypeOf('string');
+
+    const closed = await app.inject({
+      method: 'POST',
+      url: '/v1/agents/sessions/close',
+      headers: auth(),
+      payload: { clientSessionId },
+    });
+    expect(closed.statusCode).toBe(204);
+
+    const revoked = await app.inject({
+      method: 'POST',
+      url: '/ai/messages',
+      headers: auth(),
+      payload: {
+        model: 'managed-plan', stream: false, agent_mode: 'ask_before_edits',
+        agentRunId: gatedRun.json().id, agentClientSessionId: clientSessionId,
+        tools: [{ name: 'run_python' }], messages: [{ role: 'user', content: 'edit again' }],
+      },
+    });
+    expect(revoked.statusCode).toBe(403);
+
+    const legacy = await app.inject({
+      method: 'POST',
+      url: '/ai/messages',
+      headers: auth(),
+      payload: {
+        model: 'managed-plan', stream: false, agent_mode: 'ask_before_edits',
+        tools: [{ name: 'run_python' }], messages: [{ role: 'user', content: 'legacy client' }],
+      },
+    });
+    expect(legacy.statusCode).toBe(403);
+    expect(legacy.json().error).toBe('agent_client_upgrade_required');
+  });
+
+  it('rejects agent runs for inaccessible workspaces', async () => {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/agents/runs',
+      headers: auth(),
+      payload: {
+        mode: 'ask_before_edits', model: 'managed-plan', tools: ['run_python'],
+        clientSessionId: 'workspace-session', workspaceId: 'workspace_not_accessible',
+      },
+    });
+    expect(response.statusCode).toBe(403);
+    expect(response.json().error).toBe('workspace_forbidden');
   });
 });
