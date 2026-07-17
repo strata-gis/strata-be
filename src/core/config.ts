@@ -51,7 +51,6 @@ const EnvSchema = Type.Object({
   // is unrelated to the gateway — it is only used by the OpenAI embeddings provider below.
   OPENAI_API_KEY: Type.Optional(Type.String()),
   OPENROUTER_API_KEY: Type.Optional(Type.String()),
-  MANAGED_PLAN_UPSTREAM_MODEL: Type.Optional(Type.String()),
 
   // Managed context/search providers. Tests default to deterministic local adapters; production can
   // opt into upstream services without changing route contracts.
@@ -104,7 +103,6 @@ export function createConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     CREDITS_PURCHASE_URL: env.CREDITS_PURCHASE_URL,
     OPENAI_API_KEY: env.OPENAI_API_KEY,
     OPENROUTER_API_KEY: env.OPENROUTER_API_KEY,
-    MANAGED_PLAN_UPSTREAM_MODEL: env.MANAGED_PLAN_UPSTREAM_MODEL,
     EMBEDDINGS_PROVIDER: env.EMBEDDINGS_PROVIDER,
     EMBEDDINGS_MODEL: env.EMBEDDINGS_MODEL,
     EMBEDDINGS_DIMENSION: env.EMBEDDINGS_DIMENSION,

@@ -588,12 +588,18 @@ model AgentRun {
   model          String?
   requestedTools String[]  @default([])
   approvedAt     DateTime?
+  clientSessionId String?
+  expiresAt       DateTime?
+  completedAt     DateTime?
+  revokedAt       DateTime?
   metadata       Json?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([userId, createdAt])
+  @@index([userId, clientSessionId, status])
+  @@index([expiresAt])
   @@map("agent_runs")
 }
 

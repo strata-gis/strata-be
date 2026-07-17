@@ -14,6 +14,8 @@ export function createAgentsRepository(prisma: Database) {
       status: string;
       model?: string;
       requestedTools: string[];
+      clientSessionId?: string;
+      expiresAt?: Date;
       metadata?: Prisma.InputJsonValue;
     }) {
       return prisma.agentRun.create({ data: input });
@@ -23,8 +25,22 @@ export function createAgentsRepository(prisma: Database) {
       return prisma.agentRun.findFirst({ where: { id, userId } });
     },
 
-    updateRunStatus(id: string, status: string, approvedAt?: Date) {
-      return prisma.agentRun.update({ where: { id }, data: { status, approvedAt } });
+    updateRun(id: string, data: { status?: string; approvedAt?: Date; expiresAt?: Date; completedAt?: Date; revokedAt?: Date }) {
+      return prisma.agentRun.update({ where: { id }, data });
+    },
+
+    extendSessionRuns(userId: string, clientSessionId: string, now: Date, expiresAt: Date) {
+      return prisma.agentRun.updateMany({
+        where: { userId, clientSessionId, status: { in: ['approval_required', 'approved'] }, expiresAt: { gt: now } },
+        data: { expiresAt },
+      });
+    },
+
+    revokeSessionRuns(userId: string, clientSessionId: string, now: Date) {
+      return prisma.agentRun.updateMany({
+        where: { userId, clientSessionId, status: { in: ['approval_required', 'approved'] } },
+        data: { status: 'revoked', revokedAt: now },
+      });
     },
 
     createAuditEvent(input: {

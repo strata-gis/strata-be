@@ -24,13 +24,13 @@ const fakeProvider: GatewayProviderAdapter = {
     return {
       text: `Adapter response for ${input.messages.at(-1)?.content ?? ''}`,
       provider: 'fake-provider',
-      model: `fake-${input.model}`,
+      model: input.model,
       usage: { input_tokens: 8, output_tokens: 13 },
     };
   },
   async *stream(input) {
     providerCalls.push({ model: input.model, maxTokens: input.maxTokens });
-    const base = { provider: 'fake-provider', model: `fake-${input.model}` };
+    const base = { provider: 'fake-provider', model: input.model };
     // Anthropic-style tool_use SSE sequence, mirroring openRouterStream's shape.
     if (String(input.messages.at(-1)?.content ?? '').includes('with tools')) {
       yield { ...base, raw: { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'toolu_1', name: 'web_search' } } };
@@ -101,7 +101,7 @@ describe('B2 managed gateway + catalog + events', () => {
     expect(chat.body).toContain('content_block_delta');
     expect(chat.body).toContain('Adapter response for Summarize layers');
     expect(chat.body).toContain('message_delta');
-    expect(providerCalls.at(-1)).toMatchObject({ model: 'managed-plan' });
+    expect(providerCalls.at(-1)).toMatchObject({ model: 'google/gemini-3.5-flash' });
     const after = await credits.getBalance(userId);
     expect(after.available).toBeLessThan(before.available);
 
@@ -109,7 +109,7 @@ describe('B2 managed gateway + catalog + events', () => {
       where: { userId, type: 'chat_request' },
       orderBy: { createdAt: 'desc' },
     });
-    expect(event).toMatchObject({ provider: 'fake-provider', model: 'managed-plan', tokens: 21 });
+    expect(event).toMatchObject({ provider: 'fake-provider', model: 'google/gemini-3.5-flash', tokens: 21 });
     expect(JSON.stringify(event?.metadata)).not.toContain('Summarize layers');
   });
 
@@ -150,7 +150,7 @@ describe('B2 managed gateway + catalog + events', () => {
 
   it('rate limits the managed gateway with the tier plan bucket', async () => {
     await prisma.plan.update({ where: { tier: 'FREE' }, data: { rateLimitPerMin: 1 } });
-    await prisma.rateLimitBucket.deleteMany({ where: { key: { startsWith: `gateway:${userId}:` } } });
+    await prisma.rateLimitBucket.deleteMany({ where: { key: `gateway:${userId}` } });
 
     const first = await app.inject({
       method: 'POST',
@@ -168,6 +168,8 @@ describe('B2 managed gateway + catalog + events', () => {
     });
     expect(second.statusCode).toBe(429);
     expect(second.json().error).toBe('rate_limited');
+    await prisma.plan.update({ where: { tier: 'FREE' }, data: { rateLimitPerMin: 20 } });
+    await prisma.rateLimitBucket.deleteMany({ where: { key: `gateway:${userId}` } });
   });
 
   it('accepts metadata-only events and rejects content-bearing events', async () => {

@@ -8,6 +8,8 @@ export type { ProviderContentBlock, ProviderMessage } from './gateway.openai-for
 
 export interface ProviderCompletionInput {
   model: string;
+  /** Exact OpenRouter models permitted if the primary needs a managed fallback. */
+  fallbackModels?: string[];
   messages: ProviderMessage[];
   system?: string;
   tools?: unknown[];
@@ -45,12 +47,10 @@ export interface GatewayProviderAdapter {
 
 // The managed gateway routes every upstream request through OpenRouter — a single provider gives
 // one catalog, one pricing source (pricing-sync), and one tool-calling contract to maintain.
-type ProviderConfig = Pick<AppConfig, 'OPENROUTER_API_KEY' | 'MANAGED_PLAN_UPSTREAM_MODEL' | 'isProduction'>;
+type ProviderConfig = Pick<AppConfig, 'OPENROUTER_API_KEY' | 'isProduction'>;
 
 const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
-// managed-plan is the legacy default model that installed clients still send. It routes to Lite
-// (not a premium model) so a FREE account can never reach Standard/Pro-tier models through it.
-const DEFAULT_MANAGED_MODEL = 'google/gemini-3.5-flash';
+const AUTO_ROUTER_MODEL = 'openrouter/auto';
 
 function estimateTokens(text: string): number {
   return Math.max(1, Math.ceil(text.length / 4));
@@ -64,10 +64,6 @@ function lastUserMessage(messages: ProviderMessage[]): string {
 function estimateInputTokens(input: ProviderCompletionInput): number {
   const messagesTokens = input.messages.reduce((sum, message) => sum + estimateTokens(contentText(message.content)), 0);
   return messagesTokens + (input.system ? estimateTokens(input.system) : 0);
-}
-
-function upstreamModel(config: ProviderConfig, inputModel: string): string {
-  return inputModel === 'managed-plan' ? config.MANAGED_PLAN_UPSTREAM_MODEL || DEFAULT_MANAGED_MODEL : inputModel;
 }
 
 function hasTools(input: ProviderCompletionInput): boolean {
@@ -120,10 +116,22 @@ interface OpenRouterUsage {
 }
 
 interface OpenRouterCompletionResponse {
+  model?: string;
   choices?: Array<{
     message?: { content?: string | null; tool_calls?: Array<{ id?: string; function?: { name?: string; arguments?: string } }> };
   }>;
   usage?: OpenRouterUsage;
+}
+
+function openRouterRoute(input: ProviderCompletionInput): Record<string, unknown> {
+  const allowedModels = [...new Set(input.fallbackModels ?? [])].filter(Boolean);
+  if (allowedModels.length <= 1 || !allowedModels.some((model) => model !== input.model)) {
+    return { model: input.model };
+  }
+  return {
+    models: [input.model, AUTO_ROUTER_MODEL],
+    plugins: [{ id: 'auto-router', allowed_models: allowedModels }],
+  };
 }
 
 function usageFromOpenRouter(usage: OpenRouterUsage | undefined, input: ProviderCompletionInput, outputText = ''): ProviderUsage {
@@ -145,14 +153,14 @@ function promptCacheControl(model: string): { type: 'ephemeral' } | undefined {
 }
 
 async function openRouterCompletion(config: ProviderConfig, input: ProviderCompletionInput): Promise<ProviderCompletion> {
-  const model = upstreamModel(config, input.model);
+  const model = input.model;
   const tools = hasTools(input) ? toOpenAiTools(input.tools!) : undefined;
   const cacheControl = promptCacheControl(model);
   const response = await fetch(OPENROUTER_URL, {
     method: 'POST',
     headers: { authorization: `Bearer ${config.OPENROUTER_API_KEY}`, 'content-type': 'application/json' },
     body: JSON.stringify({
-      model,
+      ...openRouterRoute(input),
       messages: toOpenAiMessages(input),
       ...(tools ? { tools } : {}),
       ...(input.maxTokens ? { max_tokens: input.maxTokens } : {}),
@@ -163,21 +171,22 @@ async function openRouterCompletion(config: ProviderConfig, input: ProviderCompl
   const data = await parseJsonResponse<OpenRouterCompletionResponse>(response, 'openrouter');
   const message = data.choices?.[0]?.message;
   const usage = usageFromOpenRouter(data.usage, input, message?.content ?? '');
+  const servedModel = data.model || model;
   if (message?.tool_calls && message.tool_calls.length > 0) {
-    return { text: message.content ?? '', provider: 'openrouter', model, usage, raw: toolCallsToRawMessage(message.tool_calls, usage) };
+    return { text: message.content ?? '', provider: 'openrouter', model: servedModel, usage, raw: toolCallsToRawMessage(message.tool_calls, usage) };
   }
-  return { text: message?.content ?? '', provider: 'openrouter', model, usage };
+  return { text: message?.content ?? '', provider: 'openrouter', model: servedModel, usage };
 }
 
 async function* openRouterStream(config: ProviderConfig, input: ProviderCompletionInput): AsyncIterable<ProviderStreamEvent> {
-  const model = upstreamModel(config, input.model);
+  const model = input.model;
   const tools = hasTools(input) ? toOpenAiTools(input.tools!) : undefined;
   const cacheControl = promptCacheControl(model);
   const response = await fetch(OPENROUTER_URL, {
     method: 'POST',
     headers: { authorization: `Bearer ${config.OPENROUTER_API_KEY}`, 'content-type': 'application/json' },
     body: JSON.stringify({
-      model,
+      ...openRouterRoute(input),
       stream: true,
       stream_options: { include_usage: true },
       messages: toOpenAiMessages(input),
@@ -195,17 +204,20 @@ async function* openRouterStream(config: ProviderConfig, input: ProviderCompleti
   // OpenAI-style streaming sends tool_calls incrementally (by index); accumulate until usage arrives.
   const toolCallsByIndex = new Map<number, { id?: string; function?: { name?: string; arguments?: string } }>();
   let sawToolCalls = false;
+  let servedModel = model;
 
   for await (const data of readSseData(response.body)) {
     if (data === '[DONE]') break;
     const event = JSON.parse(data) as {
+      model?: string;
       choices?: Array<{
         delta?: { content?: string; tool_calls?: Array<{ index?: number; id?: string; function?: { name?: string; arguments?: string } }> };
       }>;
       usage?: OpenRouterUsage;
     };
+    if (event.model) servedModel = event.model;
     const delta = event.choices?.[0]?.delta;
-    if (delta?.content) yield { text: delta.content, provider: 'openrouter', model };
+    if (delta?.content) yield { text: delta.content, provider: 'openrouter', model: servedModel };
     for (const callDelta of delta?.tool_calls ?? []) {
       sawToolCalls = true;
       const index = callDelta.index ?? 0;
@@ -221,10 +233,10 @@ async function* openRouterStream(config: ProviderConfig, input: ProviderCompleti
       const usage = usageFromOpenRouter(event.usage, input);
       if (sawToolCalls) {
         for (const sseEvent of toolCallsToSseEvents([...toolCallsByIndex.values()], usage)) {
-          yield { raw: sseEvent, provider: 'openrouter', model, usage };
+          yield { raw: sseEvent, provider: 'openrouter', model: servedModel, usage };
         }
       } else {
-        yield { provider: 'openrouter', model, usage };
+        yield { provider: 'openrouter', model: servedModel, usage };
       }
     }
   }

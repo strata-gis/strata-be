@@ -160,11 +160,12 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
   const featureFlagsService = createFeatureFlagsService({ repo: createFeatureFlagsRepository(prisma) });
   const modelsService = createModelsService({ repo: createModelsRepository(prisma) });
   const eventsService = createEventsService({ repo: createEventsRepository(prisma) });
+  const workspacesRepository = createWorkspacesRepository(prisma);
   const agentsService = createAgentsService({
     repo: createAgentsRepository(prisma),
     featureFlagsService,
+    workspaces: workspacesRepository,
   });
-  const workspacesRepository = createWorkspacesRepository(prisma);
   const workspacesService = createWorkspacesService({ repo: workspacesRepository });
   const chatService = createChatService({ repo: createChatRepository(prisma), workspaces: workspacesRepository });
   const gatewayService = createGatewayService({

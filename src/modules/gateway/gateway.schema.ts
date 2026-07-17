@@ -10,13 +10,14 @@ export const GatewayMessage = Type.Object({
 export const GatewayBody = Type.Object({
   model: Type.String({ default: 'managed-plan' }),
   stream: Type.Boolean({ default: true }),
-  system: Type.Optional(Type.String()),
-  messages: Type.Array(GatewayMessage, { minItems: 1 }),
+  system: Type.Optional(Type.String({ maxLength: 131_072 })),
+  messages: Type.Array(GatewayMessage, { minItems: 1, maxItems: 128 }),
   tools: Type.Optional(Type.Array(Type.Unknown())),
-  max_tokens: Type.Optional(Type.Integer()),
+  max_tokens: Type.Optional(Type.Integer({ minimum: 1, maximum: 32_768 })),
   agent_mode: Type.Optional(Type.String()),
   agentMode: Type.Optional(Type.String()),
   agentRunId: Type.Optional(Type.String()),
+  agentClientSessionId: Type.Optional(Type.String({ minLength: 1, maxLength: 128, pattern: '^[A-Za-z0-9._:-]+$' })),
   workspaceId: Type.Optional(Type.String()),
   sessionId: Type.Optional(Type.String()),
   // OpenRouter uses this to keep a multi-turn agent on one backend. It is

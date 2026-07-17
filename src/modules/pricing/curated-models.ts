@@ -16,7 +16,7 @@ export interface CuratedModel {
   category: ModelCategory;
   tierMin: Tier;
   capabilities: string[];
-  /** Defaults used only for interactive tool agents, never for simple chat. */
+  /** Hard server-side output ceiling for all managed requests. */
   agentMaxTokens?: number;
   agentToolRounds?: number;
 }
@@ -25,10 +25,8 @@ const TIER_ORDER: Tier[] = ['FREE', 'PRO', 'ULTRA', 'ENTERPRISE'];
 
 /**
  * Three user-facing chat models — Lite (fast/cheap), Standard (balanced), Pro (frontier) — plus the
- * infrastructure aliases (`managed-plan` default, `openrouter/auto` as the Pro fallback router, and
- * the embedding model). Lite is available on FREE with the signup starter credits; Standard and Pro
- * unlock on the first credit purchase (account bumped FREE → PRO). No ULTRA-gated models: any paid
- * account reaches every chat model, it just spends more credits on the pricier ones.
+ * infrastructure aliases (`managed-plan` tier resolver, `openrouter/auto` routing primitive, and
+ * the embedding model). Lite is available on FREE; Standard and Pro unlock on PRO and above.
  */
 export const CURATED_MODELS: CuratedModel[] = [
   {
@@ -72,7 +70,7 @@ export const CURATED_MODELS: CuratedModel[] = [
     agentToolRounds: 10,
   },
   {
-    // Fallback router for the Pro tier when the primary frontier model is unavailable.
+    // Internal routing primitive; never selected by the desktop picker.
     modelId: 'openrouter/auto',
     label: 'Auto',
     kind: 'manual',
@@ -94,4 +92,26 @@ export const CURATED_MODELS: CuratedModel[] = [
 export function allowedModelsForTier(tier: Tier): string[] {
   const tierRank = TIER_ORDER.indexOf(tier);
   return CURATED_MODELS.filter((model) => TIER_ORDER.indexOf(model.tierMin) <= tierRank).map((model) => model.modelId);
+}
+
+/** User-selectable OpenRouter chat models for a tier, excluding aliases and embeddings. */
+export function curatedChatModelsForTier(tier: Tier): string[] {
+  const tierRank = TIER_ORDER.indexOf(tier);
+  return CURATED_MODELS.filter(
+    (model) =>
+      model.kind === 'openrouter' &&
+      model.capabilities.includes('chat') &&
+      TIER_ORDER.indexOf(model.tierMin) <= tierRank,
+  ).map((model) => model.modelId);
+}
+
+/** The managed alias is deliberately tier-sensitive and cannot be overridden by environment. */
+export function managedPlanModelForTier(tier: Tier): string {
+  if (tier === 'FREE') return 'google/gemini-3.5-flash';
+  if (tier === 'PRO') return 'anthropic/claude-sonnet-4.6';
+  return 'anthropic/claude-opus-4.7';
+}
+
+export function maxOutputTokensForModel(modelId: string): number | undefined {
+  return CURATED_MODELS.find((model) => model.modelId === modelId)?.agentMaxTokens;
 }

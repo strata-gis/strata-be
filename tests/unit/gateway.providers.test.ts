@@ -4,7 +4,6 @@ import { createManagedProviderAdapter } from '../../src/modules/gateway/gateway.
 
 const baseConfig = {
   OPENROUTER_API_KEY: undefined,
-  MANAGED_PLAN_UPSTREAM_MODEL: undefined,
   isProduction: false,
 };
 
@@ -50,7 +49,7 @@ describe('managed gateway provider adapter', () => {
     expect(() => adapter.stream?.(input())).toThrow(/Managed AI upstream is not configured/);
   });
 
-  it('routes every completion through OpenRouter, resolving the managed-plan alias', async () => {
+  it('routes an already-resolved managed completion through OpenRouter', async () => {
     const fetchMock = vi.fn(async () =>
       new Response(
         JSON.stringify({
@@ -65,10 +64,9 @@ describe('managed gateway provider adapter', () => {
     const adapter = createManagedProviderAdapter({
       ...baseConfig,
       OPENROUTER_API_KEY: 'sk-or-test',
-      MANAGED_PLAN_UPSTREAM_MODEL: 'anthropic/claude-sonnet-4.6',
     });
 
-    const completion = await adapter.complete(input());
+    const completion = await adapter.complete(input('anthropic/claude-sonnet-4.6'));
 
     expect(completion).toMatchObject({
       provider: 'openrouter',
@@ -103,6 +101,29 @@ describe('managed gateway provider adapter', () => {
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(JSON.parse(init.body as string)).toMatchObject({ session_id: 'strata:test:chat', cache_control: { type: 'ephemeral' } });
     expect(new Headers(init.headers).has('X-OpenRouter-Cache')).toBe(false);
+  });
+
+  it('restricts managed fallback candidates and returns the actual served model', async () => {
+    const fetchMock = vi.fn(async () =>
+      new Response(
+        JSON.stringify({ model: 'anthropic/claude-opus-4.7', choices: [{ message: { content: 'fallback answer' } }], usage: { prompt_tokens: 2, completion_tokens: 3 } }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const adapter = createManagedProviderAdapter({ ...baseConfig, OPENROUTER_API_KEY: 'sk-or-test' });
+
+    const completion = await adapter.complete({
+      ...input('anthropic/claude-sonnet-4.6'),
+      fallbackModels: ['google/gemini-3.5-flash', 'anthropic/claude-sonnet-4.6', 'anthropic/claude-opus-4.7'],
+    });
+
+    expect(completion.model).toBe('anthropic/claude-opus-4.7');
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(init.body as string)).toMatchObject({
+      models: ['anthropic/claude-sonnet-4.6', 'openrouter/auto'],
+      plugins: [{ id: 'auto-router', allowed_models: ['google/gemini-3.5-flash', 'anthropic/claude-sonnet-4.6', 'anthropic/claude-opus-4.7'] }],
+    });
   });
 
   it('streams a real completion for a directly named OpenRouter model', async () => {

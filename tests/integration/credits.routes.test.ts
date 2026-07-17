@@ -110,7 +110,7 @@ describe('credits balance + ledger', () => {
     );
   });
 
-  it('settles real usage above the original hold without breaking ledger reconciliation', async () => {
+  it('caps overage settlement at the reserved hold without breaking ledger reconciliation', async () => {
     const user = await createAccount('credits-overage@example.com');
     await credits.grant({ accountId: user.accountId, amount: 100, reason: 'test' });
     const holdId = await credits.hold(user.accountId, 30, { refType: 'chat_request', refId: 'overage-1' });
@@ -118,7 +118,7 @@ describe('credits balance + ledger', () => {
     await credits.settle(holdId, 45);
 
     const balance = await credits.getBalance(user.userId);
-    expect(balance).toMatchObject({ available: 55, held: 0, tier: 'FREE' });
+    expect(balance).toMatchObject({ available: 70, held: 0, tier: 'FREE' });
     expect(balance.available + balance.held).toBe(await ledgerSum(user.accountId));
   });
 

@@ -34,6 +34,7 @@ export const AgentRunBody = Type.Object({
   workspaceId: Type.Optional(Type.String()),
   model: Type.Optional(Type.String()),
   tools: Type.Optional(Type.Array(Type.String())),
+  clientSessionId: Type.Optional(Type.String({ minLength: 1, maxLength: 128, pattern: '^[A-Za-z0-9._:-]+$' })),
 });
 
 export const AgentRunParam = Type.Object({ id: Type.String() });
@@ -46,7 +47,17 @@ export const AgentRunResponse = Type.Object({
   model: Type.Optional(Type.String()),
   requestedTools: Type.Array(Type.String()),
   approvedAt: Type.Optional(Type.String()),
+  clientSessionId: Type.Optional(Type.String()),
+  expiresAt: Type.Optional(Type.String()),
+  completedAt: Type.Optional(Type.String()),
+  revokedAt: Type.Optional(Type.String()),
 });
+
+export const AgentSessionBody = Type.Object({
+  clientSessionId: Type.String({ minLength: 1, maxLength: 128, pattern: '^[A-Za-z0-9._:-]+$' }),
+});
+
+export const AgentSessionResponse = Type.Object({ expiresAt: Type.String() });
 
 export const AuditBody = Type.Object({
   type: Type.String(),
