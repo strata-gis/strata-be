@@ -28,6 +28,7 @@
    - [B7 — GIS Workers & Public API — 30%](#b7--gis-workers--public-api--30)
    - [B8 — Data Hub — 0%](#b8--data-hub--0)
    - [B9 — MCP Gateway — 0%](#b9--mcp-gateway--0)
+   - [B10 — Research Service: knowledge pack verticali — 0%](#b10--research-service-knowledge-pack-verticali--0)
 6. [Concerns trasversali](#6-concerns-trasversali)
 7. [Mappa aree richieste → fasi](#7-mappa-aree-richieste--fasi)
 8. [Sequenza sprint](#8-sequenza-sprint)
@@ -109,6 +110,7 @@ Il client **ha già** il seam "managed": `Provider::Plan` in `strata/src/app/ai/
 | B7 — GIS Workers & Public API | 30% | QGIS headless reale (oggi stub), cloud agent loop, scheduled runs |
 | B8 — Data Hub | 0% | tutto il dominio datahub (bisogno n.1 utenti, need: 15) |
 | B9 — MCP Gateway | 0% | host MCP nel gateway TS per tool di terzi (analisi lug 2026) |
+| B10 — Research Service | 0% | modulo research: backend della Sezione 15 desktop (AI-VKP) |
 
 ## Architettura moduli esistente
 
@@ -582,6 +584,33 @@ Backlog `WRK-00x` allineato agli item GIS Workers della roadmap desktop.
 
 ---
 
+## B10 — Research Service: knowledge pack verticali — 0%
+
+> Orizzonte: medio · Backend della **Sezione 15 desktop (AI-VKP)** in `strata/ROADMAP.md` · Job asincrono: scholar search → fetch → distillazione LLM → ingest nel RAG di workspace. **Opt-in, mai automatico** all'avvio progetto. Origine: test NBS lug 2026 — il metodo "letteratura prima, codice dopo" validato a mano da Massimo (conoscenza distillata dagli 8 PDF → formule Landsat C2L2 corrette al primo colpo).
+
+- [ ] Modulo `src/modules/research/` (routes/schema/service/repository)
+- [ ] Modelli Prisma (RES)
+  - [ ] `ResearchRun` — workspaceId, vertical, status `queued|running|completed|failed`, query, result Json, creditHoldId (pattern `GisWorkerRun`)
+  - [ ] `ResearchSource` — doi/url, title, year, license, oaStatus
+- [ ] Scholar search
+  - [ ] Nuovo provider con allowlist accademica (OpenAlex, Crossref, Semantic Scholar, arXiv/DOAJ) — l'allowlist attuale di `search.service.ts` è solo geo-istituzionale
+  - [ ] Filtro anno configurabile (default ultimi 5 anni) **senza escludere le referenze canoniche** citate dai paper recenti
+- [ ] Retrieval full-text: riuso `fetch` (Jina Reader) con fetch multipli oltre il cap ~32k char; estrazione PDF dedicata solo se necessaria (dipendenza extra → approvazione esplicita, `CLAUDE.md`)
+- [ ] Distillazione via gateway LLM (chiavi server-side): output markdown skill con **citazione per ogni affermazione** + sezione "range di validità" delle soglie
+- [ ] Ingest: riuso `POST /v1/index/:ws/context` con nuovo `sourceType: article` (oggi `layer|pdf|image|rule|skill`); `contentOptIn` obbligatorio già enforced
+- [ ] Cloud Task **`research-run`**: nuova entry `TaskKind`/`TASK_PATHS` + handler `/internal/tasks/research-run`; pattern hold-prima-dell'enqueue → settle/release nel task handler (già usato da `index-embedding`)
+- [ ] Crediti e tier-gating: `ToolPrice` `deep_research` a consumo stimato (decine di fetch + distillazione ≠ 1 credito flat); in `allowedTools` da Pro
+- [ ] Endpoint: `POST /v1/research/runs` (crea + enqueue), `GET /v1/research/runs/:id` (polling, pattern GisRun), `GET /v1/research/runs/:id/result` (markdown bozza + fonti)
+- [ ] Privacy e licenze
+  - [ ] Solo fonti OA con license + attribution in ogni risposta (pattern B8)
+  - [ ] La verticale scelta dall'utente è l'unica keyword inviata — mai nomi layer/file del progetto negli analytics events
+- [ ] Acceptance (RES-00x)
+  - [ ] Run "verde urbano" → bozza con fonti citate e license valide per ogni soglia/formula
+  - [ ] Crediti insufficienti → 402; tier Free → 403
+  - [ ] Run identico (stesso vertical + workspace) → dedup idempotente, nessun doppio addebito
+
+---
+
 ## 6. Concerns trasversali
 
 Validi per **tutte** le fasi; non sono una fase a sé.
@@ -666,7 +695,7 @@ Validi per **tutte** le fasi; non sono una fase a sé.
 | **P2** | B4 Cloud RAG (reindex, IndexJob, embedding reale) | Feature Pro, sync team |
 | **P2** | B3 orgId + tier-gating session sync | Multi-tenant team-ready |
 | **P2** | Osservabilità (OTel + Langfuse) + evals promptfoo CI | Rende misurabile la qualità dell'agente prima di scalare |
-| **P3** | B5 policy org, B6 Enterprise, B7 Workers/API, B9 MCP Gateway | Team/Enterprise (Fasi desktop 7–8) + estendibilità tool terzi |
+| **P3** | B5 policy org, B6 Enterprise, B7 Workers/API, B9 MCP Gateway, B10 Research Service | Team/Enterprise (Fasi desktop 7–8) + estendibilità tool terzi + backend AI-VKP (Sezione 15 desktop) |
 
 ## Q3 2026 — B8 Data Hub + gap B4
 
@@ -685,10 +714,11 @@ Validi per **tutte** le fasi; non sono una fase a sé.
 ## Q1 2027 — B7 worker reale + inizio B6
 
 - [ ] Sprint 9–10 — B7 QGIS headless container + artifact bundle; cloud agent loop base
-- [ ] Sprint 11–12 — B6 SSO stub → SAML callback; pooled credits wired; primo pilota team; **B9 MCP host v1** (SDK TS, allowlist curata, policy per-tier)
+- [ ] Sprint 11–12 — B6 SSO stub → SAML callback; pooled credits wired; primo pilota team; **B9 MCP host v1** (SDK TS, allowlist curata, policy per-tier); **B10 Research Service v1** (scholar search + `research-run` + ToolPrice)
 
 **Anti-scope (non fare ora)**
 - SSO enterprise completo, chat API pubblica completa, **index cloud con geometrie** (mai di default), marketplace
+- **Ricerca scientifica automatica all'avvio progetto**: B10 è solo opt-in on-demand (card/comando esplicito), mai trigger automatico
 - **BYOK resta sempre gratis**: nessun gate sul core GIS, nessun account obbligatorio per usare Strata
 
 > *"Strata non è ChatGPT sulla mappa — è un assistente GIS che ti porta dal dato grezzo al layer pronto."* Il backend monetizza i **servizi** attorno a questo, non il software.
