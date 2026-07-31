@@ -191,6 +191,32 @@ In produzione il database è **Supabase PostgreSQL**; i job asincroni girano su 
 
 ---
 
+## Deploy su Cloud Run
+
+Servizio `strata-be`, progetto `strata-dev-qgis`, region `europe-west1`.
+
+URL pubblico desktop/web:
+
+`https://strata-be-372580174147.europe-west1.run.app`
+
+Dopo ogni deploy (o aggiornamento del servizio), mantenere **almeno un'istanza calda** così il login desktop non incappa nel cold start (timeout Qt → «Operation canceled»):
+
+```bash
+gcloud run services update strata-be \
+  --project strata-dev-qgis \
+  --region europe-west1 \
+  --min-instances=1 \
+  --cpu-boost
+```
+
+Note:
+
+- `--min-instances=1` evita scale-to-zero; `--cpu-boost` accelera lo startup delle revisioni nuove.
+- Il client desktop usa `…/ai/messages` come Plan endpoint e autentica su `/v1/auth/login` + `/v1/auth/token` sulla stessa origin.
+- Health: `GET /health` e `GET /health/ready`.
+
+---
+
 ## Documentazione
 
 | Documento | Contenuto |
