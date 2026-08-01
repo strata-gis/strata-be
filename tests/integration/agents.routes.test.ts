@@ -271,7 +271,7 @@ describe('managed agent policies', () => {
         clientSessionId: 'workspace-session', workspaceId: 'workspace_not_accessible',
       },
     });
-    expect(response.statusCode).toBe(403);
-    expect(response.json().error).toBe('workspace_forbidden');
+    expect(response.statusCode).toBe(404);
+    expect(response.json().error).toBe('workspace_not_found');
   });
 });

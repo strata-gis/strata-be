@@ -11,6 +11,9 @@ import { resolveManagedModelRoute, type ManagedModelRoute } from './gateway.mode
 import type { GatewayProviderAdapter, ProviderCompletion, ProviderContentBlock, ProviderStreamEvent } from './gateway.providers.js';
 import { normalizeGatewayMessages } from './gateway.history.js';
 import { createGatewayTelemetry } from './gateway.telemetry.js';
+import { validateGatewayImages } from './gateway.images.js';
+import type { WorkspaceAuthorizer } from '../workspaces/workspaces.authorizer.js';
+import { isMutatingTool } from '../../core/tools.js';
 
 export interface GatewayInput {
   model: string;
@@ -73,7 +76,7 @@ function hasRemoteUrl(value: unknown, key = ''): boolean {
 function serializedInputBytes(input: GatewayInput): number {
   const bytes = Buffer.byteLength(JSON.stringify({ system: input.system, messages: input.messages, tools: input.tools }), 'utf8');
   // Leave headroom for OpenRouter's message/tool wrappers and tokenizer edge cases while keeping
-  // the reservation deterministic and bounded by Fastify's 256 KiB body limit.
+  // the reservation deterministic within the managed gateway's 8 MiB request cap.
   return bytes * 2 + 4096;
 }
 
@@ -90,8 +93,9 @@ export function createGatewayService(deps: {
   auditService?: Pick<AgentsService, 'audit' | 'authorizeGatewayRequest'>;
   chatService?: Pick<ChatService, 'recordGatewayTurn' | 'recordErrorTurn'>;
   provider: GatewayProviderAdapter;
+  authorizeWorkspace: WorkspaceAuthorizer;
 }) {
-  const { creditsService, featureFlagsService, rateLimitRepository, eventsService, auditService, chatService, provider } = deps;
+  const { creditsService, featureFlagsService, rateLimitRepository, eventsService, auditService, chatService, provider, authorizeWorkspace } = deps;
   const telemetry = createGatewayTelemetry({ eventsService, chatService });
 
   async function auditDenied(user: UserContext, metadata: Record<string, unknown>, tool?: string): Promise<void> {
@@ -101,6 +105,12 @@ export function createGatewayService(deps: {
   }
 
   async function startRequest(user: UserContext, input: GatewayInput) {
+    const tools = requestedTools(input.tools);
+    if (input.workspaceId) {
+      const persistsSession = Boolean(input.sessionId && input.persist !== false);
+      await authorizeWorkspace(user, input.workspaceId, persistsSession || tools.some(isMutatingTool) ? 'write' : 'read');
+    }
+    validateGatewayImages(input.messages);
     const requestedModel = input.model || 'managed-plan';
     const features = await featureFlagsService.getFeatures(user.tier);
     if (!features.allowedModels.includes(requestedModel) || requestedModel === 'openrouter/auto') {
@@ -114,7 +124,6 @@ export function createGatewayService(deps: {
     if (hasRemoteUrl(input.messages) || hasRemoteUrl(input.tools) || hasRemoteUrl(input.system)) {
       throw badRequest('Managed requests cannot contain remote URLs', 'remote_content_not_allowed');
     }
-    const tools = requestedTools(input.tools);
     const deniedTools = tools.filter((tool) => !features.allowedTools.includes(tool));
     if (deniedTools.length > 0) {
       await auditDenied(user, { model: requestedModel, tier: user.tier, deniedTools }, deniedTools[0]);

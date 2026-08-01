@@ -5,7 +5,7 @@ import { isMutatingTool, normalizeAllowedTools } from '../../core/tools.js';
 import type { UserContext } from '../auth/auth.types.js';
 import type { FeatureFlagsService } from '../feature-flags/feature-flags.service.js';
 import type { AgentsRepository } from './agents.repository.js';
-import type { WorkspacesRepository } from '../workspaces/workspaces.repository.js';
+import type { WorkspaceAuthorizer } from '../workspaces/workspaces.authorizer.js';
 import { resolveManagedModelRoute } from '../gateway/gateway.model-routing.js';
 
 const MODES = ['reviewer', 'planner', 'editor'];
@@ -59,9 +59,9 @@ function toRun(row: {
 export function createAgentsService(deps: {
   repo: AgentsRepository;
   featureFlagsService: FeatureFlagsService;
-  workspaces: Pick<WorkspacesRepository, 'findAccessibleWorkspace'>;
+  authorize: WorkspaceAuthorizer;
 }) {
-  const { repo, featureFlagsService, workspaces } = deps;
+  const { repo, featureFlagsService, authorize } = deps;
 
   function scopedPreset(
     preset: { mode: string; label: string; allowedTools: string[]; allowedModels: string[] },
@@ -140,9 +140,7 @@ export function createAgentsService(deps: {
       if (mode === 'ask_before_edits' && mutating && (!input.model || !input.clientSessionId)) {
         throw badRequest('Ask-before-edits runs require model and clientSessionId', 'agent_run_binding_required');
       }
-      if (input.workspaceId && !(await workspaces.findAccessibleWorkspace(user.id, user.email, input.workspaceId))) {
-        throw forbidden('Workspace is not accessible', 'workspace_forbidden');
-      }
+      if (input.workspaceId) await authorize(user, input.workspaceId, mutating ? 'write' : 'read');
       const expiresAt = mode === 'ask_before_edits' && mutating ? new Date(Date.now() + AGENT_SESSION_TTL_MS) : undefined;
       const row = await repo.createRun({
         userId: user.id,
@@ -197,6 +195,7 @@ export function createAgentsService(deps: {
     async authorizeGatewayRequest(user: UserContext, input: { mode?: string; runId?: string; model: string; tools: string[]; clientSessionId?: string; workspaceId?: string }) {
       const mode = normalizeMode(input.mode);
       const mutating = input.tools.filter(isMutatingTool);
+      if (input.workspaceId) await authorize(user, input.workspaceId, mutating.length > 0 ? 'write' : 'read');
       const run = input.runId ? await repo.findRun(user.id, input.runId) : null;
       if (input.runId && !run) throw notFound('Agent run not found', 'agent_run_not_found');
       if (mode === 'ask_before_edits' && mutating.length > 0 && (!run || run.mode !== 'ask_before_edits')) {

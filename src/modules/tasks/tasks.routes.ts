@@ -4,7 +4,7 @@ import { Type } from 'typebox';
 import { unauthorized } from '../../core/errors.js';
 import type { AppConfig } from '../../core/config.js';
 import type { BillingEventProcessor } from '../billing/billing.webhook.js';
-import type { BillingWebhookTask, GisRunTask, IndexEmbeddingTask } from '../../core/tasks.js';
+import type { BillingWebhookTask, GisRunTask, IndexEmbeddingTask, IndexPurgeTask } from '../../core/tasks.js';
 import type { CreditsGrantRunner } from '../credits/credits-grant.js';
 import type { PricingSyncService } from '../pricing/pricing-sync.service.js';
 
@@ -33,6 +33,7 @@ export function createTaskRoutes(deps: {
   processBillingEvent: BillingEventProcessor;
   runCreditsGrant: CreditsGrantRunner;
   processIndexEmbedding: (task: IndexEmbeddingTask) => Promise<void>;
+  processIndexPurge: (task: IndexPurgeTask) => Promise<void>;
   processGisRun: (task: GisRunTask) => Promise<void>;
   runPricingSync: PricingSyncService['run'];
 }): FastifyPluginAsync {
@@ -90,6 +91,24 @@ export function createTaskRoutes(deps: {
       },
       async (request) => {
         await deps.processIndexEmbedding(request.body as unknown as IndexEmbeddingTask);
+        return { ok: true };
+      },
+    );
+
+    app.post(
+      '/index-purge',
+      {
+        preHandler: taskAuth,
+        config: { rateLimit: false },
+        schema: {
+          tags: ['internal'],
+          summary: 'Purge an indexed file or tombstoned workspace',
+          body: UnknownTaskBody,
+          response: { 200: TaskOkResponse },
+        },
+      },
+      async (request) => {
+        await deps.processIndexPurge(request.body as unknown as IndexPurgeTask);
         return { ok: true };
       },
     );

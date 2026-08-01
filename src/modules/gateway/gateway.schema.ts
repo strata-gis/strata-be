@@ -24,6 +24,9 @@ export const GatewayBody = Type.Object({
   // intentionally separate from the optional cloud-persistence sessionId.
   session_id: Type.Optional(Type.String({ minLength: 1, maxLength: 256, pattern: '^[A-Za-z0-9._:-]+$' })),
   persist: Type.Optional(Type.Boolean()),
+}, {
+  additionalProperties: false,
+  description: 'Managed chat request. Body max 8 MiB; at most 4 normalized JPEG/PNG/WebP base64 images, 1.5 MiB each and 5 MiB total. Remote image URLs are forbidden.',
 });
 
 export const GatewayResponse = Type.Unknown();

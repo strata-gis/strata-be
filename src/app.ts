@@ -52,10 +52,14 @@ import { createEventsService } from './modules/events/events.service.js';
 import { createWorkspacesRepository } from './modules/workspaces/workspaces.repository.js';
 import { createWorkspacesRoutes } from './modules/workspaces/workspaces.routes.js';
 import { createWorkspacesService } from './modules/workspaces/workspaces.service.js';
+import { createWorkspaceAuthorizer } from './modules/workspaces/workspaces.authorizer.js';
 import { createIndexRepository } from './modules/index/index.repository.js';
 import { createIndexRoutes } from './modules/index/index.routes.js';
 import { createIndexService } from './modules/index/index.service.js';
 import { createEmbeddingProvider } from './modules/index/embedding.provider.js';
+import { createChromaClient } from './modules/index/chroma.client.js';
+import { createChromaVectorStore } from './modules/index/chroma-vector-store.js';
+import { createPgvectorStore } from './modules/index/pgvector-store.js';
 import { createInstructionsRepository } from './modules/instructions/instructions.repository.js';
 import { createInstructionsRoutes } from './modules/instructions/instructions.routes.js';
 import { createInstructionsService } from './modules/instructions/instructions.service.js';
@@ -161,13 +165,32 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
   const modelsService = createModelsService({ repo: createModelsRepository(prisma) });
   const eventsService = createEventsService({ repo: createEventsRepository(prisma) });
   const workspacesRepository = createWorkspacesRepository(prisma);
+  const authorizeWorkspace = createWorkspaceAuthorizer({ repo: workspacesRepository });
+  const taskQueue = deps.taskQueue ?? createTaskQueue(config);
+  const indexRepository = createIndexRepository(prisma);
+  const chromaClient = createChromaClient(config);
+  const chromaStore = createChromaVectorStore(chromaClient);
+  const vectorStore = config.INDEX_VECTOR_STORE === 'chroma' ? chromaStore : createPgvectorStore(indexRepository);
+  const indexService = createIndexService({
+    repo: indexRepository,
+    creditsService,
+    taskQueue,
+    embeddingProvider: createEmbeddingProvider(config),
+    authorize: authorizeWorkspace,
+    vectorStore,
+    chromaStore,
+  });
   const agentsService = createAgentsService({
     repo: createAgentsRepository(prisma),
     featureFlagsService,
-    workspaces: workspacesRepository,
+    authorize: authorizeWorkspace,
   });
-  const workspacesService = createWorkspacesService({ repo: workspacesRepository });
-  const chatService = createChatService({ repo: createChatRepository(prisma), workspaces: workspacesRepository });
+  const workspacesService = createWorkspacesService({
+    repo: workspacesRepository,
+    authorize: authorizeWorkspace,
+    requestDeletion: indexService.requestWorkspaceDeletion,
+  });
+  const chatService = createChatService({ repo: createChatRepository(prisma), authorize: authorizeWorkspace });
   const gatewayService = createGatewayService({
     creditsService,
     featureFlagsService,
@@ -176,17 +199,11 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
     auditService: agentsService,
     chatService,
     provider: deps.gatewayProviderAdapter ?? createManagedProviderAdapter(config),
+    authorizeWorkspace,
   });
   const instructionsService = createInstructionsService({
     repo: createInstructionsRepository(prisma),
-    workspaces: workspacesRepository,
-  });
-  const taskQueue = deps.taskQueue ?? createTaskQueue(config);
-  const indexService = createIndexService({
-    repo: createIndexRepository(prisma),
-    creditsService,
-    taskQueue,
-    embeddingProvider: createEmbeddingProvider(config),
+    authorize: authorizeWorkspace,
   });
   const searchService = createSearchService({
     provider: createWebSearchProvider(config),
@@ -225,7 +242,7 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
 
   app.decorate('authenticate', createAuthGuard(authService));
 
-  await app.register(createHealthRoutes({ prisma, config }));
+  await app.register(createHealthRoutes({ prisma, config, chromaClient }));
   await app.register(createAuthRoutes({ authService }), { prefix: '/v1/auth' });
   await app.register(createOAuthRoutes({ oauthService }), { prefix: '/v1/auth/oauth' });
   await app.register(createAccountRoutes({ accountService }), { prefix: '/v1/account' });
@@ -250,6 +267,7 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
       processBillingEvent,
       runCreditsGrant,
       processIndexEmbedding: indexService.processEmbeddingTask,
+      processIndexPurge: indexService.processPurgeTask,
       processGisRun: publicApiService.processGisRun,
       runPricingSync: pricingSyncService.run,
     }),

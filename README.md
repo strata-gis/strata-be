@@ -17,13 +17,15 @@ flowchart LR
   Desktop["Strata Desktop\n(GPL, gratuito)"]
   Backend["Strata Cloud\n(questo repo)"]
   Providers["Provider LLM\nOpenAI · Anthropic · OpenRouter"]
-  DB[("PostgreSQL\n+ pgvector")]
+  DB[("PostgreSQL\nregistry + pgvector rollback")]
+  Chroma[("ChromaDB\nworkspace vectors")]
   Tasks["Google Cloud Tasks"]
 
   Desktop -->|"Bearer token · chat SSE"| Backend
   Desktop -->|"embeddings · search · workspace"| Backend
   Backend --> Providers
   Backend --> DB
+  Backend --> Chroma
   Backend --> Tasks
 ```
 
@@ -52,7 +54,9 @@ flowchart LR
 ### Workspace e indice cloud
 - Workspace identificati da fingerprint progetto (`sha1` della root)
 - Embeddings gestiti a 384 dimensioni, **metadata-first** (niente geometrie grezze di default)
-- Ricerca semantica con pgvector, allineata al tool desktop `search_workspace`
+- Knowledge Base con registry Postgres, job asincroni e Chroma isolato per collection `ws_<workspaceId>`
+- Ricerca semantica compatibile con `search_workspace`; rollback tramite `INDEX_VECTOR_STORE=pgvector`
+- Ruoli `owner`, `member`, `viewer` applicati centralmente prima di ogni accesso allo store
 - Web search (Brave in produzione, adapter deterministico in locale/test)
 
 ### Agenti e policy
@@ -71,7 +75,7 @@ flowchart LR
 - Superficie REST documentata sotto `/v1`
 
 ### Piattaforma
-- Health check su `/health/ready` (database + task queue)
+- Health check su `/health/ready` (database + task queue + Chroma quando attivo)
 - Documentazione interattiva su `/docs`
 - Job asincroni con **Google Cloud Tasks** (adapter in-process in dev/CI)
 - Eventi analytics strutturati — solo metadata, mai contenuto di prompt/risposte
@@ -85,7 +89,7 @@ flowchart LR
 | HTTP | [Fastify](https://fastify.dev/) 5 |
 | Linguaggio | TypeScript (strict) |
 | ORM | [Prisma](https://www.prisma.io/) 7 + PostgreSQL |
-| Vettori | [pgvector](https://github.com/pgvector/pgvector) |
+| Vettori | [Chroma](https://www.trychroma.com/) 1.5.3 + pgvector per rollback |
 | API docs | `@fastify/swagger` + Swagger UI |
 | Validazione | TypeBox / JSON Schema |
 | Job | Google Cloud Tasks |
@@ -101,7 +105,7 @@ Richiede **Node.js ≥ 22**.
 ### Prerequisiti
 
 - Node.js 22+
-- Docker (Postgres locale)
+- Docker (Postgres e Chroma locali)
 
 ### 1. Dipendenze
 
@@ -120,7 +124,7 @@ cp .env.example .env
 ### 3. Database
 
 ```bash
-npm run db:up          # Postgres pgvector su localhost:35432
+npm run db:up          # Postgres :35432 + Chroma :38000
 npm run migrate:dev    # prima installazione schema
 npm run db:seed        # catalogo tier, prezzi modelli, preset agenti
 ```
@@ -153,7 +157,24 @@ npm run db:seed:test
 npm run test:integration
 ```
 
-Su ogni push e PR verso `main`, [`.github/workflows/ci.yml`](.github/workflows/ci.yml) esegue typecheck, unit test, integration test (Postgres in service container) e build di produzione.
+Su ogni push e PR verso `main`, [`.github/workflows/ci.yml`](.github/workflows/ci.yml) esegue typecheck, unit test, integration test (Postgres + Chroma reali) e build di produzione.
+
+## Cutover Chroma e rollback
+
+`INDEX_VECTOR_STORE` seleziona un solo adapter: non viene eseguito dual-write continuo. In produzione la variabile è obbligatoria. Chroma deve essere raggiungibile su rete privata o tramite proxy autenticato; `CHROMA_AUTH_TOKEN`, quando presente, viene inviato esclusivamente come `x-chroma-token`.
+
+Procedura di rollout:
+
+```bash
+# 1. Deploy con INDEX_VECTOR_STORE=pgvector e Chroma già pronto/readiness verde
+npm run index:backfill -- --dry-run
+npm run index:backfill
+
+# 2. Imposta INDEX_VECTOR_STORE=chroma, poi ripeti per coprire la finestra di cutover
+npm run index:backfill
+```
+
+Il backfill è idempotente, non apre nuovi hold e normalizza i vecchi `IndexChunk` in file sintetici. Il rollback consiste nel ripristinare `INDEX_VECTOR_STORE=pgvector`. Gli endpoint KB accettano testo già estratto e richiedono `contentOptIn: true` per ogni ingest; non accettano blob, path assoluti, geometrie, WKT o URI datasource.
 
 ---
 

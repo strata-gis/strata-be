@@ -60,6 +60,9 @@ const EnvSchema = Type.Object({
   ),
   EMBEDDINGS_MODEL: Type.String({ default: 'text-embedding-3-small' }),
   EMBEDDINGS_DIMENSION: Type.Integer({ default: 384, minimum: 1, maximum: 4096 }),
+  CHROMA_URL: Type.String({ default: 'http://localhost:38000', minLength: 1 }),
+  CHROMA_AUTH_TOKEN: Type.Optional(Type.String({ minLength: 1 })),
+  INDEX_VECTOR_STORE: Type.Union([Type.Literal('chroma'), Type.Literal('pgvector')], { default: 'chroma' }),
   WEB_SEARCH_PROVIDER: Type.Union([Type.Literal('local-test'), Type.Literal('brave'), Type.Literal('serper')], { default: 'local-test' }),
   BRAVE_SEARCH_API_KEY: Type.Optional(Type.String()),
   SERPER_API_KEY: Type.Optional(Type.String()),
@@ -106,6 +109,9 @@ export function createConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     EMBEDDINGS_PROVIDER: env.EMBEDDINGS_PROVIDER,
     EMBEDDINGS_MODEL: env.EMBEDDINGS_MODEL,
     EMBEDDINGS_DIMENSION: env.EMBEDDINGS_DIMENSION,
+    CHROMA_URL: env.CHROMA_URL,
+    CHROMA_AUTH_TOKEN: env.CHROMA_AUTH_TOKEN,
+    INDEX_VECTOR_STORE: env.INDEX_VECTOR_STORE,
     WEB_SEARCH_PROVIDER: env.WEB_SEARCH_PROVIDER,
     BRAVE_SEARCH_API_KEY: env.BRAVE_SEARCH_API_KEY,
     SERPER_API_KEY: env.SERPER_API_KEY,
@@ -132,6 +138,15 @@ export function createConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   }
   if (parsed.EMBEDDINGS_PROVIDER === 'openrouter' && !parsed.OPENROUTER_API_KEY) {
     throw new Error('Invalid environment configuration:\n  /OPENROUTER_API_KEY: required when EMBEDDINGS_PROVIDER=openrouter');
+  }
+  if (parsed.NODE_ENV === 'production' && env.INDEX_VECTOR_STORE === undefined) {
+    throw new Error('Invalid environment configuration:\n  /INDEX_VECTOR_STORE: must be explicit in production');
+  }
+  try {
+    const chromaUrl = new URL(parsed.CHROMA_URL);
+    if (chromaUrl.protocol !== 'http:' && chromaUrl.protocol !== 'https:') throw new Error('unsupported protocol');
+  } catch {
+    throw new Error('Invalid environment configuration:\n  /CHROMA_URL: must be an absolute http(s) URL');
   }
   if (parsed.WEB_SEARCH_PROVIDER === 'brave' && !parsed.BRAVE_SEARCH_API_KEY) {
     throw new Error('Invalid environment configuration:\n  /BRAVE_SEARCH_API_KEY: required when WEB_SEARCH_PROVIDER=brave');

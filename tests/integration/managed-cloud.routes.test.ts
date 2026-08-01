@@ -301,7 +301,7 @@ describe('B3/B4 workspaces and cloud index', () => {
       method: 'POST',
       url: `/v1/index/${workspaceId}/chunks`,
       headers: auth(),
-      payload: { chunks: [{ sourceType: 'layer', layerId: 'roads', chunkIndex: 0, text: 'roads metadata' }] },
+      payload: { contentOptIn: true, chunks: [{ sourceType: 'layer', layerId: 'roads', chunkIndex: 0, text: 'roads metadata' }] },
     });
     expect(chunk.statusCode).toBe(200);
     expect(chunk.json()).toMatchObject({ upserted: 0, queued: 1 });
@@ -324,9 +324,10 @@ describe('B3/B4 workspaces and cloud index', () => {
       method: 'POST',
       url: `/v1/index/${workspaceId}/chunks`,
       headers: auth(),
-      payload: { chunks: [{ sourceType: 'layer', geometry: 'POINT(0 0)' }] },
+      payload: { contentOptIn: true, chunks: [{ sourceType: 'layer', text: 'bad geometry payload', geometry: 'POINT(0 0)' }] },
     });
-    expect(forbidden.statusCode).toBe(400);
+    expect(forbidden.statusCode).toBe(422);
+    expect(forbidden.json().error).toBe('index_payload_forbidden');
   });
 
   it('indexes opted-in PDF, image, rules, and skills context without sensitive GIS payloads', async () => {
@@ -363,7 +364,197 @@ describe('B3/B4 workspaces and cloud index', () => {
       headers: auth(),
       payload: { contentOptIn: true, items: [{ sourceType: 'pdf', text: 'bad', coordinates: [1, 2] }] },
     });
-    expect(rejected.statusCode).toBe(400);
+    expect(rejected.statusCode).toBe(422);
+  });
+
+  it('enforces KB roles, stable opt-in errors, workspace isolation, and selective purge', async () => {
+    const register = async (email: string) => {
+      const result = await app.inject({
+        method: 'POST',
+        url: '/v1/auth/register',
+        payload: { email, password: 'supersecret123' },
+      });
+      expect(result.statusCode).toBe(201);
+      return result.json().accessToken as string;
+    };
+    const memberToken = await register('index-member@example.com');
+    const viewerToken = await register('index-viewer@example.com');
+    const strangerToken = await register('index-stranger@example.com');
+
+    for (const [email, role] of [
+      ['index-member@example.com', 'member'],
+      ['index-viewer@example.com', 'viewer'],
+    ] as const) {
+      const added = await app.inject({
+        method: 'POST',
+        url: `/v1/workspaces/${workspaceId}/members`,
+        headers: auth(),
+        payload: { email, role },
+      });
+      expect(added.statusCode).toBe(200);
+    }
+
+    const ownerFile = await app.inject({
+      method: 'POST',
+      url: `/v1/index/${workspaceId}/files`,
+      headers: auth(),
+      payload: {
+        title: 'Owner notes',
+        path: 'notes/owner.md',
+        mimeType: 'text/markdown',
+        sourceType: 'file',
+        text: 'owner-only-zoning-marker',
+        contentOptIn: true,
+      },
+    });
+    expect(ownerFile.statusCode).toBe(202);
+
+    const memberFile = await app.inject({
+      method: 'POST',
+      url: `/v1/index/${workspaceId}/files/from-chat`,
+      headers: { authorization: `Bearer ${memberToken}` },
+      payload: {
+        title: 'Promoted chat note',
+        path: 'promoted.csv',
+        mimeType: 'text/csv',
+        sourceType: 'file',
+        text: 'member-promoted-parcel-marker',
+        contentOptIn: true,
+        chatSessionId: 'desktop-session',
+        chatMessageId: 'desktop-message',
+      },
+    });
+    expect(memberFile.statusCode).toBe(202);
+    expect(memberFile.json().file.source).toBe('chat_promote');
+
+    const viewerWrite = await app.inject({
+      method: 'POST',
+      url: `/v1/index/${workspaceId}/files`,
+      headers: { authorization: `Bearer ${viewerToken}` },
+      payload: {
+        title: 'Forbidden',
+        mimeType: 'text/plain',
+        sourceType: 'file',
+        text: 'viewer must not write',
+        contentOptIn: true,
+      },
+    });
+    expect(viewerWrite.statusCode).toBe(403);
+    expect(viewerWrite.json().error).toBe('workspace_permission_denied');
+
+    const missingOptIn = await app.inject({
+      method: 'POST',
+      url: `/v1/index/${workspaceId}/files`,
+      headers: auth(),
+      payload: {
+        title: 'No consent',
+        mimeType: 'text/plain',
+        sourceType: 'file',
+        text: 'must be rejected',
+        contentOptIn: false,
+      },
+    });
+    expect(missingOptIn.statusCode).toBe(422);
+    expect(missingOptIn.json().error).toBe('content_opt_in_required');
+
+    const unsafePath = await app.inject({
+      method: 'POST',
+      url: `/v1/index/${workspaceId}/files/from-chat`,
+      headers: auth(),
+      payload: {
+        title: 'Unsafe path',
+        path: '/Users/private/source.md',
+        mimeType: 'text/markdown',
+        sourceType: 'file',
+        text: 'must be rejected',
+        contentOptIn: true,
+      },
+    });
+    expect(unsafePath.statusCode).toBe(422);
+    expect(unsafePath.json().error).toBe('index_path_forbidden');
+
+    await taskQueue.drain(app);
+
+    const viewerList = await app.inject({
+      method: 'GET',
+      url: `/v1/index/${workspaceId}/files`,
+      headers: { authorization: `Bearer ${viewerToken}` },
+    });
+    expect(viewerList.statusCode).toBe(200);
+    expect(viewerList.json().items.map((file: { id: string }) => file.id)).toEqual(
+      expect.arrayContaining([ownerFile.json().file.id, memberFile.json().file.id]),
+    );
+    expect(viewerList.json().items.map((file: { status: string }) => file.status)).not.toContain('pending');
+
+    const viewerSearch = await app.inject({
+      method: 'POST',
+      url: `/v1/index/${workspaceId}/search`,
+      headers: { authorization: `Bearer ${viewerToken}` },
+      payload: { query: 'member promoted parcel', limit: 10 },
+    });
+    expect(viewerSearch.statusCode).toBe(200);
+    expect(viewerSearch.json().items.map((item: { file_id: string }) => item.file_id)).toContain(memberFile.json().file.id);
+
+    const strangerRead = await app.inject({
+      method: 'GET',
+      url: `/v1/index/${workspaceId}/status`,
+      headers: { authorization: `Bearer ${strangerToken}` },
+    });
+    expect(strangerRead.statusCode).toBe(404);
+
+    const viewerDelete = await app.inject({
+      method: 'DELETE',
+      url: `/v1/index/${workspaceId}/files/${ownerFile.json().file.id}`,
+      headers: { authorization: `Bearer ${viewerToken}` },
+    });
+    expect(viewerDelete.statusCode).toBe(403);
+
+    const memberDelete = await app.inject({
+      method: 'DELETE',
+      url: `/v1/index/${workspaceId}/files/${ownerFile.json().file.id}`,
+      headers: { authorization: `Bearer ${memberToken}` },
+    });
+    expect(memberDelete.statusCode).toBe(202);
+    await taskQueue.drain(app);
+
+    const afterDelete = await app.inject({
+      method: 'POST',
+      url: `/v1/index/${workspaceId}/search`,
+      headers: { authorization: `Bearer ${viewerToken}` },
+      payload: { query: 'owner zoning marker', limit: 50 },
+    });
+    expect(afterDelete.statusCode).toBe(200);
+    expect(afterDelete.json().items.map((item: { file_id: string }) => item.file_id)).not.toContain(ownerFile.json().file.id);
+    expect(afterDelete.json().items.map((item: { file_id: string }) => item.file_id)).toContain(memberFile.json().file.id);
+  });
+
+  it('tombstones a workspace before asynchronously purging it', async () => {
+    const created = await app.inject({
+      method: 'POST',
+      url: '/v1/workspaces',
+      headers: auth(),
+      payload: { fingerprint: 'purge-workspace', name: 'Workspace to purge' },
+    });
+    expect(created.statusCode).toBe(200);
+    const purgeWorkspaceId = created.json().id as string;
+
+    const accepted = await app.inject({
+      method: 'DELETE',
+      url: `/v1/workspaces/${purgeWorkspaceId}`,
+      headers: auth(),
+    });
+    expect(accepted.statusCode).toBe(202);
+    expect(accepted.json().status).toBe('deleting');
+
+    const tombstoned = await app.inject({
+      method: 'GET',
+      url: `/v1/workspaces/${purgeWorkspaceId}`,
+      headers: auth(),
+    });
+    expect(tombstoned.statusCode).toBe(404);
+
+    await taskQueue.drain(app);
+    await expect(prisma.workspace.findUnique({ where: { id: purgeWorkspaceId } })).resolves.toBeNull();
   });
 });
 

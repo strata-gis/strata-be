@@ -37,7 +37,7 @@ export function createGatewayRoutes(deps: { gatewayService: GatewayService }): F
       '/ai/messages',
       {
         preHandler: app.authenticate,
-        bodyLimit: 256 * 1024,
+        bodyLimit: 8 * 1024 * 1024,
         schema: {
           tags: ['gateway'],
           summary: 'Managed SimpleFormat chat endpoint for Strata Desktop',

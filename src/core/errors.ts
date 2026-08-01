@@ -64,6 +64,12 @@ export const notFound = (message = 'Not found', code = 'not_found'): AppError =>
 export const conflict = (message = 'Conflict', code = 'conflict'): AppError =>
   createAppError({ code, statusCode: 409, message });
 
+export const payloadTooLarge = (message = 'Payload too large', code = 'payload_too_large'): AppError =>
+  createAppError({ code, statusCode: 413, message });
+
+export const unprocessable = (message = 'Unprocessable content', code = 'unprocessable_content'): AppError =>
+  createAppError({ code, statusCode: 422, message });
+
 export const tooManyRequests = (message = 'Too many requests', code = 'rate_limited'): AppError =>
   createAppError({ code, statusCode: 429, message });
 

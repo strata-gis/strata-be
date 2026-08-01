@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createChatService } from '../../src/modules/chat/chat.service.js';
 import type { ChatRepository } from '../../src/modules/chat/chat.repository.js';
-import type { WorkspacesRepository } from '../../src/modules/workspaces/workspaces.repository.js';
+import type { WorkspaceAuthorizer } from '../../src/modules/workspaces/workspaces.authorizer.js';
 import type { UserContext } from '../../src/modules/auth/auth.types.js';
 
 const proUser: UserContext = {
@@ -47,9 +47,10 @@ function createRepo(overrides: Partial<ChatRepository> = {}): ChatRepository {
   };
 }
 
-function createWorkspaces(): Pick<WorkspacesRepository, 'findAccessibleWorkspace'> {
-  return {
-    findAccessibleWorkspace: vi.fn().mockResolvedValue({
+function createAuthorize(): WorkspaceAuthorizer {
+  return vi.fn().mockResolvedValue({
+    role: 'owner',
+    workspace: {
       id: 'ws-internal',
       ownerId: 'user-1',
       fingerprint: 'fp',
@@ -57,13 +58,15 @@ function createWorkspaces(): Pick<WorkspacesRepository, 'findAccessibleWorkspace
       settings: null,
       createdAt: new Date(),
       updatedAt: new Date(),
-    }),
-  };
+      members: [],
+      deletionRequestedAt: null,
+    },
+  });
 }
 
 describe('chat.service', () => {
   it('rejects message sync for FREE tier', async () => {
-    const service = createChatService({ repo: createRepo(), workspaces: createWorkspaces() });
+    const service = createChatService({ repo: createRepo(), authorize: createAuthorize() });
     await expect(
       service.putMessages(freeUser, 'ws-internal', 'chat-1', [
         { id: 'm1', sequence: 0, role: 'user', source: 'client' },
@@ -72,7 +75,7 @@ describe('chat.service', () => {
   });
 
   it('rejects content without contentOptIn', async () => {
-    const service = createChatService({ repo: createRepo(), workspaces: createWorkspaces() });
+    const service = createChatService({ repo: createRepo(), authorize: createAuthorize() });
     await expect(
       service.putMessages(proUser, 'ws-internal', 'chat-1', [
         { id: 'm1', sequence: 0, role: 'user', source: 'client', content: 'secret prompt' },
@@ -106,7 +109,7 @@ describe('chat.service', () => {
         },
       ]),
     });
-    const service = createChatService({ repo, workspaces: createWorkspaces() });
+    const service = createChatService({ repo, authorize: createAuthorize() });
     const result = await service.putMessages(proUser, 'ws-internal', 'chat-1', [
       { id: 'm1', sequence: 0, role: 'user', source: 'client' },
     ]);
@@ -117,7 +120,7 @@ describe('chat.service', () => {
 
   it('whitelists toolCalls fields before persisting', async () => {
     const repo = createRepo();
-    const service = createChatService({ repo, workspaces: createWorkspaces() });
+    const service = createChatService({ repo, authorize: createAuthorize() });
     await service.putMessages(proUser, 'ws-internal', 'chat-1', [
       {
         id: 'm1',
@@ -133,7 +136,7 @@ describe('chat.service', () => {
 
   it('writes nothing when any message in the batch is invalid', async () => {
     const repo = createRepo();
-    const service = createChatService({ repo, workspaces: createWorkspaces() });
+    const service = createChatService({ repo, authorize: createAuthorize() });
     await expect(
       service.putMessages(proUser, 'ws-internal', 'chat-1', [
         { id: 'm1', sequence: 0, role: 'user', source: 'client' },
@@ -150,7 +153,7 @@ describe('chat.service', () => {
         { externalId: 'm1', sequence: 7 },
       ]),
     });
-    const service = createChatService({ repo, workspaces: createWorkspaces() });
+    const service = createChatService({ repo, authorize: createAuthorize() });
     await expect(
       service.putMessages(proUser, 'ws-internal', 'chat-1', [
         { id: 'm1', sequence: 0, role: 'user', source: 'client' },

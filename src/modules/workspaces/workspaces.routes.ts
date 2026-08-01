@@ -13,6 +13,7 @@ import {
   WorkspaceParams,
   WorkspacePatchBody,
   WorkspaceResponse,
+  WorkspaceDeleteResponse,
   WorkspacesResponse,
 } from './workspaces.schema.js';
 
@@ -35,6 +36,10 @@ export function createWorkspacesRoutes(deps: { workspacesService: WorkspacesServ
       preHandler: app.authenticate,
       schema: { tags: ['workspaces'], security: [{ bearerAuth: [] }], params: WorkspaceParams, body: WorkspacePatchBody, response: { 200: WorkspaceResponse, ...errorResponses } },
     }, async (request) => deps.workspacesService.patch(request.user, request.params.id, request.body));
+    app.delete('/workspaces/:id', {
+      preHandler: app.authenticate,
+      schema: { tags: ['workspaces'], security: [{ bearerAuth: [] }], params: WorkspaceParams, response: { 202: WorkspaceDeleteResponse, ...errorResponses } },
+    }, async (request, reply) => reply.code(202).send(await deps.workspacesService.delete(request.user, request.params.id)));
     app.get('/workspaces/:id/members', {
       preHandler: app.authenticate,
       schema: { tags: ['workspaces'], security: [{ bearerAuth: [] }], params: WorkspaceParams, response: { 200: WorkspaceMembersResponse, ...errorResponses } },
