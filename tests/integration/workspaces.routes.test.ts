@@ -84,7 +84,7 @@ describe('workspaces sharing and metadata sync', () => {
       headers: auth(member.token),
       payload: { name: 'Member rename' },
     });
-    expect(memberPatch.statusCode).toBe(404);
+    expect(memberPatch.statusCode).toBe(403);
 
     const sync = await app.inject({
       method: 'PUT',

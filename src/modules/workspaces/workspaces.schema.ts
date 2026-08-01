@@ -22,7 +22,7 @@ export const WorkspaceResponse = Type.Object({
   fingerprint: Type.String(),
   name: Type.String(),
   settings: Type.Optional(Type.Unknown()),
-  role: Type.Union([Type.Literal('owner'), Type.Literal('member')]),
+  role: Type.Union([Type.Literal('owner'), Type.Literal('member'), Type.Literal('viewer')]),
   createdAt: Type.String(),
   updatedAt: Type.String(),
 });
@@ -47,6 +47,7 @@ export const WorkspaceMemberResponse = Type.Object({
 
 export const WorkspaceMembersResponse = Type.Object({ items: Type.Array(WorkspaceMemberResponse) });
 export const WorkspaceRemoveMemberResponse = Type.Object({ success: Type.Boolean() });
+export const WorkspaceDeleteResponse = Type.Object({ status: Type.Literal('deleting'), jobId: Type.String() });
 
 export const SessionBody = Type.Object({
   id: Type.String(),

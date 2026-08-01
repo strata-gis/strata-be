@@ -14,8 +14,10 @@ export function createWorkspacesRepository(prisma: Database) {
     listWorkspaces(userId: string, email: string) {
       return prisma.workspace.findMany({
         where: {
+          deletionRequestedAt: null,
           OR: [{ ownerId: userId }, { members: { some: { OR: [{ userId }, { email }] } } }],
         },
+        include: { members: { where: { OR: [{ userId }, { email }] } } },
         orderBy: { updatedAt: 'desc' },
       });
     },
@@ -28,8 +30,10 @@ export function createWorkspacesRepository(prisma: Database) {
       return prisma.workspace.findFirst({
         where: {
           id,
+          deletionRequestedAt: null,
           OR: [{ ownerId: userId }, { members: { some: { OR: [{ userId }, { email }] } } }],
         },
+        include: { members: { where: { OR: [{ userId }, { email }] } } },
       });
     },
 
@@ -42,14 +46,12 @@ export function createWorkspacesRepository(prisma: Database) {
     },
 
     async upsertMember(input: { workspaceId: string; email: string; userId?: string | null; role: string }) {
-      const existing = await prisma.workspaceMember.findFirst({
-        where: { workspaceId: input.workspaceId, email: input.email },
-      });
       const data = { email: input.email, userId: input.userId ?? null, role: input.role };
-      if (existing) {
-        return prisma.workspaceMember.update({ where: { id: existing.id }, data });
-      }
-      return prisma.workspaceMember.create({ data: { workspaceId: input.workspaceId, ...data } });
+      return prisma.workspaceMember.upsert({
+        where: { workspaceId_email: { workspaceId: input.workspaceId, email: input.email } },
+        create: { workspaceId: input.workspaceId, ...data },
+        update: data,
+      });
     },
 
     listMembers(workspaceId: string) {
@@ -58,6 +60,10 @@ export function createWorkspacesRepository(prisma: Database) {
 
     removeMember(workspaceId: string, memberId: string) {
       return prisma.workspaceMember.deleteMany({ where: { workspaceId, id: memberId } });
+    },
+
+    markDeletionRequested(id: string) {
+      return prisma.workspace.update({ where: { id }, data: { deletionRequestedAt: new Date() } });
     },
 
     upsertSession(input: {

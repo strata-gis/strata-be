@@ -17,5 +17,19 @@ services:
       timeout: 5s
       retries: 10
 
+  chroma:
+    image: chromadb/chroma:1.5.3
+    container_name: strata-chroma
+    ports:
+      - "38000:8000"
+    volumes:
+      - strata-chroma-data:/data
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8000 && printf 'GET /api/v2/heartbeat HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 && grep -q '200 OK' <&3"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
 volumes:
   strata-pg-data:
+  strata-chroma-data:

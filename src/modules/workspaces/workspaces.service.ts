@@ -3,6 +3,17 @@ import { toJsonValue } from '../../core/json.js';
 import { hasForbiddenContent } from '../../core/privacy.js';
 import type { UserContext } from '../auth/auth.types.js';
 import type { WorkspacesRepository } from './workspaces.repository.js';
+import type { WorkspaceAuthorizer, WorkspaceRole } from './workspaces.authorizer.js';
+
+interface WorkspaceView {
+  id: string;
+  fingerprint: string;
+  name: string;
+  settings?: unknown;
+  role: WorkspaceRole;
+  createdAt: string;
+  updatedAt: string;
+}
 
 function toWorkspace(row: {
   id: string;
@@ -12,13 +23,15 @@ function toWorkspace(row: {
   settings: unknown;
   createdAt: Date;
   updatedAt: Date;
-}, userId: string) {
+  members?: Array<{ role: string }>;
+}, userId: string): WorkspaceView {
+  const membershipRole = row.members?.[0]?.role;
   return {
     id: row.id,
     fingerprint: row.fingerprint,
     name: row.name,
     settings: row.settings ?? undefined,
-    role: row.ownerId === userId ? ('owner' as const) : ('member' as const),
+    role: row.ownerId === userId ? 'owner' : membershipRole === 'viewer' ? 'viewer' : 'member',
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -52,19 +65,15 @@ function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
 }
 
-export function createWorkspacesService(deps: { repo: WorkspacesRepository }) {
-  const { repo } = deps;
-
-  async function requireOwnedWorkspace(user: UserContext, id: string) {
-    const workspace = await repo.findOwnedWorkspace(user.id, id);
-    if (!workspace) throw notFound('Workspace not found', 'workspace_not_found');
-    return workspace;
-  }
+export function createWorkspacesService(deps: {
+  repo: WorkspacesRepository;
+  authorize: WorkspaceAuthorizer;
+  requestDeletion: (input: { workspaceId: string; requesterId: string; requesterEmail: string }) => Promise<{ jobId: string }>;
+}) {
+  const { repo, authorize } = deps;
 
   async function requireAccessibleWorkspace(user: UserContext, id: string) {
-    const workspace = await repo.findAccessibleWorkspace(user.id, user.email, id);
-    if (!workspace) throw notFound('Workspace not found', 'workspace_not_found');
-    return workspace;
+    return (await authorize(user, id, 'read')).workspace;
   }
 
   async function listSessions(user: UserContext, id: string) {
@@ -102,11 +111,14 @@ export function createWorkspacesService(deps: { repo: WorkspacesRepository }) {
     },
 
     async patch(user: UserContext, id: string, input: { name?: string; settings?: Record<string, unknown> }) {
-      await requireOwnedWorkspace(user, id);
+      const current = (await authorize(user, id, 'manage')).workspace;
+      const currentSettings = current.settings && typeof current.settings === 'object' && !Array.isArray(current.settings)
+        ? current.settings as Record<string, unknown>
+        : {};
       return toWorkspace(
         await repo.updateWorkspace(user.id, id, {
           name: input.name,
-          settings: input.settings ? toJsonValue(input.settings) : undefined,
+          settings: input.settings ? toJsonValue({ ...currentSettings, ...input.settings }) : undefined,
         }),
         user.id,
       );
@@ -116,7 +128,7 @@ export function createWorkspacesService(deps: { repo: WorkspacesRepository }) {
       if (sessions.some(hasForbiddenSessionContent)) {
         throw badRequest('Session sync must be metadata-only', 'session_content_forbidden');
       }
-      const workspace = await requireAccessibleWorkspace(user, id);
+      const workspace = (await authorize(user, id, 'write')).workspace;
       for (const session of sessions) {
         await repo.upsertSession({
           workspaceId: workspace.id,
@@ -137,7 +149,7 @@ export function createWorkspacesService(deps: { repo: WorkspacesRepository }) {
     },
 
     async addMember(user: UserContext, id: string, input: { email: string; role?: string }) {
-      const workspace = await requireOwnedWorkspace(user, id);
+      const workspace = (await authorize(user, id, 'manage')).workspace;
       const email = normalizeEmail(input.email);
       if (email === user.email) {
         throw badRequest('Owner is already a workspace member', 'workspace_member_self');
@@ -153,12 +165,22 @@ export function createWorkspacesService(deps: { repo: WorkspacesRepository }) {
     },
 
     async removeMember(user: UserContext, id: string, memberId: string) {
-      const workspace = await requireOwnedWorkspace(user, id);
+      const workspace = (await authorize(user, id, 'manage')).workspace;
       const deleted = await repo.removeMember(workspace.id, memberId);
       if (deleted.count === 0) {
         throw notFound('Workspace member not found', 'workspace_member_not_found');
       }
       return { success: true };
+    },
+
+    async delete(user: UserContext, id: string) {
+      const workspace = (await authorize(user, id, 'manage')).workspace;
+      const { jobId } = await deps.requestDeletion({
+        workspaceId: workspace.id,
+        requesterId: user.id,
+        requesterEmail: user.email,
+      });
+      return { status: 'deleting' as const, jobId };
     },
 
     listSessions,

@@ -14,6 +14,7 @@ const user = {
 function makeGatewayService(provider: GatewayProviderAdapter, allowedTools: string[] = [], allowedModels: string[] = ['managed-plan', 'google/gemini-3.5-flash']) {
   const release = vi.fn(async () => undefined);
   const quoteCredits = vi.fn(async () => 10);
+  const authorizeWorkspace = vi.fn(async () => ({ role: 'owner', workspace: { id: 'ws_1' } })) as never;
   const service = createGatewayService({
     provider,
     creditsService: {
@@ -36,8 +37,9 @@ function makeGatewayService(provider: GatewayProviderAdapter, allowedTools: stri
     eventsService: {
       ingest: vi.fn(async () => undefined),
     },
+    authorizeWorkspace,
   });
-  return { service, release, quoteCredits };
+  return { service, release, quoteCredits, authorizeWorkspace };
 }
 
 describe('gateway service streaming', () => {
@@ -110,5 +112,52 @@ describe('gateway service streaming', () => {
       await result.settle();
       expect(quoteCredits).toHaveBeenLastCalledWith(model, 1, 1);
     }
+  });
+
+  it('authorizes a persisted workspace before consulting policy or calling the provider', async () => {
+    const complete = vi.fn(async () => ({ text: 'ok', provider: 'test', model: 'managed-plan', usage: { input_tokens: 1, output_tokens: 1 } }));
+    const { service, authorizeWorkspace } = makeGatewayService({ complete });
+    await service.prepare(user, {
+      model: 'managed-plan',
+      stream: false,
+      workspaceId: 'ws_1',
+      sessionId: 'session_1',
+      messages: [{ role: 'user', content: 'hello' }],
+    });
+    expect(authorizeWorkspace).toHaveBeenCalledWith(user, 'ws_1', 'write');
+    expect(authorizeWorkspace.mock.invocationCallOrder[0]).toBeLessThan(complete.mock.invocationCallOrder[0]);
+  });
+
+  it('accepts normalized image input and rejects malformed or oversized images before the provider', async () => {
+    const complete = vi.fn(async () => ({ text: 'ok', provider: 'test', model: 'managed-plan', usage: { input_tokens: 1, output_tokens: 1 } }));
+    const { service } = makeGatewayService({ complete });
+    const accepted = await service.prepare(user, {
+      model: 'managed-plan',
+      stream: false,
+      messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAAA' } }] }],
+    });
+    expect(complete).toHaveBeenCalledTimes(1);
+    await accepted.release();
+
+    await expect(service.prepare(user, {
+      model: 'managed-plan',
+      stream: false,
+      messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/gif', data: 'AAAA' } }] }],
+    })).rejects.toMatchObject({ statusCode: 422, code: 'image_mime_invalid' });
+
+    const oversized = Buffer.alloc(1_500 * 1024 + 1).toString('base64');
+    await expect(service.prepare(user, {
+      model: 'managed-plan',
+      stream: false,
+      messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: oversized } }] }],
+    })).rejects.toMatchObject({ statusCode: 413, code: 'image_too_large' });
+
+    const image = { type: 'image', source: { type: 'base64', media_type: 'image/webp', data: 'AAAA' } };
+    await expect(service.prepare(user, {
+      model: 'managed-plan',
+      stream: false,
+      messages: [{ role: 'user', content: [image, image, image, image, image] }],
+    })).rejects.toMatchObject({ statusCode: 413, code: 'too_many_images' });
+    expect(complete).toHaveBeenCalledTimes(1);
   });
 });

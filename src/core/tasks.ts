@@ -10,10 +10,11 @@ export interface BillingWebhookTask {
 
 export type CreditsGrantTask = Record<string, never>;
 export interface IndexEmbeddingTask {
-  workspaceId: string;
-  chunks: Array<Record<string, unknown>>;
-  holdId: string;
-  actualCredits: number;
+  jobId: string;
+}
+
+export interface IndexPurgeTask {
+  jobId: string;
 }
 
 export interface GisRunTask {
@@ -22,12 +23,13 @@ export interface GisRunTask {
 
 export type PricingSyncTask = Record<string, never>;
 
-export type TaskKind = 'billing-webhook' | 'credits-grant' | 'index-embedding' | 'gis-run' | 'pricing-sync';
+export type TaskKind = 'billing-webhook' | 'credits-grant' | 'index-embedding' | 'index-purge' | 'gis-run' | 'pricing-sync';
 
 export type TaskPayloadByKind = {
   'billing-webhook': BillingWebhookTask;
   'credits-grant': CreditsGrantTask;
   'index-embedding': IndexEmbeddingTask;
+  'index-purge': IndexPurgeTask;
   'gis-run': GisRunTask;
   'pricing-sync': PricingSyncTask;
 };
@@ -52,6 +54,7 @@ const TASK_PATHS: Record<TaskKind, string> = {
   'billing-webhook': '/internal/tasks/billing-webhook',
   'credits-grant': '/internal/tasks/credits-grant',
   'index-embedding': '/internal/tasks/index-embedding',
+  'index-purge': '/internal/tasks/index-purge',
   'gis-run': '/internal/tasks/gis-run',
   'pricing-sync': '/internal/tasks/pricing-sync',
 };

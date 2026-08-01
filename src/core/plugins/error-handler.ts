@@ -29,6 +29,14 @@ export function registerErrorHandler(app: FastifyInstance): void {
 
     const fastifyError = error as FastifyError;
 
+    if (fastifyError.code === 'FST_ERR_CTP_BODY_TOO_LARGE') {
+      return reply.code(413).send({
+        error: 'payload_too_large',
+        message: 'Request payload exceeds the 8 MiB limit',
+        statusCode: 413,
+      });
+    }
+
     if (fastifyError.validation) {
       return reply.code(400).send({
         error: 'validation_error',

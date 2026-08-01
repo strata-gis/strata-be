@@ -48,6 +48,7 @@ model User {
   auditEvents     AuditEvent[]
   gisWorkerRuns   GisWorkerRun[]
   agentRuns       AgentRun[]
+  indexedFiles    IndexedFile[]   @relation("IndexedFileUploader")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -406,18 +407,21 @@ model Event {
 }
 
 model Workspace {
-  id          String @id @default(cuid())
-  ownerId     String
-  owner       User   @relation(fields: [ownerId], references: [id], onDelete: Cascade)
-  fingerprint String
-  name        String
-  settings    Json?
+  id                  String    @id @default(cuid())
+  ownerId             String
+  owner               User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  fingerprint         String
+  name                String
+  settings            Json?
+  deletionRequestedAt DateTime?
 
-  sessions ChatSession[]
-  chunks   IndexChunk[]
-  members  WorkspaceMember[]
-  rules    AgentRule[]
-  skills   AgentSkill[]
+  sessions     ChatSession[]
+  chunks       IndexChunk[]
+  members      WorkspaceMember[]
+  rules        AgentRule[]
+  skills       AgentSkill[]
+  indexedFiles IndexedFile[]
+  indexJobs    IndexJob[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -438,6 +442,7 @@ model WorkspaceMember {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  @@unique([workspaceId, email])
   @@index([workspaceId])
   @@map("workspace_members")
 }
@@ -462,13 +467,13 @@ model ChatSession {
 }
 
 model ChatMessage {
-  id            String      @id @default(cuid())
-  sessionId     String
-  session       ChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
-  externalId    String
-  sequence      Int
-  role          String
-  source        String
+  id         String      @id @default(cuid())
+  sessionId  String
+  session    ChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  externalId String
+  sequence   Int
+  role       String
+  source     String
 
   model         String?
   provider      String?
@@ -482,7 +487,7 @@ model ChatMessage {
   errorCode     String?
   latencyMs     Int?
   toolCalls     Json?
-  content       String?     @db.Text
+  content       String? @db.Text
   contentBlocks Json?
 
   createdAt DateTime @default(now())
@@ -511,13 +516,95 @@ model IndexChunk {
   /// pgvector column for cosine search — written via raw SQL in index.repository
   embeddingVector    Unsupported("vector(384)")?
   metadata           Json?
+  indexedFileId      String?
+  indexedFile        IndexedFile?                @relation(fields: [indexedFileId], references: [id], onDelete: SetNull)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@unique([workspaceId, contentHash])
   @@index([workspaceId, sourceType])
+  @@index([indexedFileId])
   @@map("index_chunks")
+}
+
+enum IndexedFileSource {
+  knowledge
+  chat_promote
+}
+
+enum IndexedFileStatus {
+  pending
+  running
+  done
+  failed
+  deleting
+}
+
+enum IndexJobType {
+  embedding
+  purge_file
+  purge_workspace
+}
+
+enum IndexJobStatus {
+  pending
+  running
+  done
+  failed
+}
+
+model IndexedFile {
+  id            String            @id @default(cuid())
+  workspaceId   String
+  workspace     Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  title         String
+  path          String?
+  mimeType      String
+  sourceType    String
+  source        IndexedFileSource @default(knowledge)
+  contentHash   String
+  uploaderId    String?
+  uploader      User?             @relation("IndexedFileUploader", fields: [uploaderId], references: [id], onDelete: SetNull)
+  uploaderEmail String?
+  contentOptIn  Boolean
+  status        IndexedFileStatus @default(pending)
+  chatSessionId String?
+  chatMessageId String?
+  chunks        IndexChunk[]
+  jobs          IndexJob[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([workspaceId, contentHash, source])
+  @@index([workspaceId, status])
+  @@map("indexed_files")
+}
+
+model IndexJob {
+  id             String         @id @default(cuid())
+  workspaceId    String
+  workspace      Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  fileId         String?
+  file           IndexedFile?   @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  type           IndexJobType
+  status         IndexJobStatus @default(pending)
+  requesterId    String?
+  requesterEmail String?
+  holdId         String?
+  credits        Int?
+  payload        Json?
+  error          String?
+  startedAt      DateTime?
+  finishedAt     DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([workspaceId, status])
+  @@index([fileId, createdAt])
+  @@map("index_jobs")
 }
 
 /// Cursor-style agent rule: markdown body always injected (alwaysApply) or referenced
@@ -579,20 +666,20 @@ model AgentPreset {
 }
 
 model AgentRun {
-  id             String    @id @default(cuid())
-  userId         String
-  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  workspaceId    String?
-  mode           String
-  status         String
-  model          String?
-  requestedTools String[]  @default([])
-  approvedAt     DateTime?
+  id              String    @id @default(cuid())
+  userId          String
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspaceId     String?
+  mode            String
+  status          String
+  model           String?
+  requestedTools  String[]  @default([])
+  approvedAt      DateTime?
   clientSessionId String?
   expiresAt       DateTime?
   completedAt     DateTime?
   revokedAt       DateTime?
-  metadata       Json?
+  metadata        Json?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

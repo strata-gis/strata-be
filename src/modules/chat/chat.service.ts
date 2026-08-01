@@ -5,7 +5,7 @@ import { toJsonValue } from '../../core/json.js';
 import { hasForbiddenGisContent } from '../../core/privacy.js';
 import { classifyToolCalls } from '../../core/tools.js';
 import type { UserContext } from '../auth/auth.types.js';
-import type { WorkspacesRepository } from '../workspaces/workspaces.repository.js';
+import type { WorkspaceAuthorizer, WorkspaceCapability } from '../workspaces/workspaces.authorizer.js';
 import { contentText, extractToolCallsFromRaw, sanitizeToolCalls, toMessageResponse, type ChatMessageInput } from './chat.mappers.js';
 import type { ChatMessageRow, ChatRepository } from './chat.repository.js';
 
@@ -19,12 +19,11 @@ function assertChatSyncTier(tier: Tier): void {
   }
 }
 
-export function createChatService(deps: { repo: ChatRepository; workspaces: Pick<WorkspacesRepository, 'findAccessibleWorkspace'> }) {
-  const { repo, workspaces } = deps;
+export function createChatService(deps: { repo: ChatRepository; authorize: WorkspaceAuthorizer }) {
+  const { repo, authorize } = deps;
 
-  async function requireSession(user: UserContext, workspaceId: string, sessionExternalId: string) {
-    const workspace = await workspaces.findAccessibleWorkspace(user.id, user.email, workspaceId);
-    if (!workspace) throw notFound('Workspace not found', 'workspace_not_found');
+  async function requireSession(user: UserContext, workspaceId: string, sessionExternalId: string, capability: WorkspaceCapability) {
+    const workspace = (await authorize(user, workspaceId, capability)).workspace;
     const session = await repo.findSessionByExternalId(workspace.id, sessionExternalId);
     if (!session) throw notFound('Chat session not found', 'chat_session_not_found');
     return { workspace, session };
@@ -92,7 +91,7 @@ export function createChatService(deps: { repo: ChatRepository; workspaces: Pick
     query: { afterSequence?: number; limit?: number },
   ) {
     assertChatSyncTier(user.tier);
-    const { session } = await requireSession(user, workspaceId, sessionExternalId);
+    const { session } = await requireSession(user, workspaceId, sessionExternalId, 'read');
     const afterSequence = query.afterSequence ?? -1;
     const limit = query.limit ?? 50;
     const rows = await repo.listMessages(session.id, afterSequence, limit);
@@ -104,7 +103,7 @@ export function createChatService(deps: { repo: ChatRepository; workspaces: Pick
   return {
     async putMessages(user: UserContext, workspaceId: string, sessionExternalId: string, messages: ChatMessageInput[]) {
       assertChatSyncTier(user.tier);
-      const { session } = await requireSession(user, workspaceId, sessionExternalId);
+      const { session } = await requireSession(user, workspaceId, sessionExternalId, 'write');
       await assertBatchConsistent(session.id, session, messages);
       await repo.upsertMessagesAtomic(session.id, messages.map((message) => buildMessageRow(session.id, session, message)));
       return listMessagesInternal(user, workspaceId, sessionExternalId, { afterSequence: -1, limit: 200 });
@@ -128,7 +127,7 @@ export function createChatService(deps: { repo: ChatRepository; workspaces: Pick
       },
     ): Promise<void> {
       if (!CHAT_SYNC_TIERS.has(user.tier)) return;
-      const workspace = await workspaces.findAccessibleWorkspace(user.id, user.email, input.workspaceId);
+      const workspace = (await authorize(user, input.workspaceId, 'write').catch(() => null))?.workspace;
       if (!workspace) return;
       let session = await repo.findSessionByExternalId(workspace.id, input.sessionId);
       if (!session) {
@@ -186,7 +185,7 @@ export function createChatService(deps: { repo: ChatRepository; workspaces: Pick
       },
     ): Promise<void> {
       if (!CHAT_SYNC_TIERS.has(user.tier)) return;
-      const workspace = await workspaces.findAccessibleWorkspace(user.id, user.email, input.workspaceId);
+      const workspace = (await authorize(user, input.workspaceId, 'write').catch(() => null))?.workspace;
       if (!workspace) return;
       let session = await repo.findSessionByExternalId(workspace.id, input.sessionId);
       if (!session) {
