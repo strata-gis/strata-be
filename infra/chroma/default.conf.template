@@ -1,0 +1,22 @@
+server {
+  listen 8080;
+  server_name _;
+  client_max_body_size 40m;
+
+  location = /healthz {
+    default_type text/plain;
+    return 200 "ok\n";
+  }
+
+  location / {
+    if ($http_x_chroma_token != "${CHROMA_AUTH_TOKEN}") {
+      return 401;
+    }
+
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_pass http://127.0.0.1:8000;
+  }
+}
