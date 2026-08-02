@@ -31,6 +31,7 @@
     "db:seed:ci": "tsx prisma/seed.ts",
     "db:seed:gallery": "dotenv -e .env -- tsx prisma/seed-gallery.ts",
     "db:seed:gallery:ci": "tsx prisma/seed-gallery.ts",
+    "gallery:sync-skills": "tsx scripts/sync-gallery-skills-from-datasets.ts",
     "index:backfill": "dotenv -e .env -- tsx src/backfill-index.ts",
     "index:backfill:test": "dotenv -e .env.test -- tsx src/backfill-index.ts",
     "test": "npm run test:unit && npm run test:integration",

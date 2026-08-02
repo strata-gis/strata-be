@@ -33,11 +33,15 @@ describe('gallery service and staff guard', () => {
   });
 
   it('rejects non-allowlisted licenses and regular users while allowing staff/admin', async () => {
-    const repo = { findSkill: vi.fn().mockResolvedValue(null) } as unknown as GalleryRepository;
+    const repo = { findSkill: vi.fn().mockResolvedValue(null), createSkill: vi.fn().mockImplementation(async (input) => ({ ...row, ...input })) } as unknown as GalleryRepository;
     await expect(createGalleryService({ repo }).createSkill({
       slug: 'x', name: 'X', description: 'X', content: 'X', category: 'x', tags: [], source,
       license: 'ARR', attribution: 'X',
     })).rejects.toMatchObject({ statusCode: 422, code: 'gallery_license_not_allowed' });
+    await expect(createGalleryService({ repo }).createSkill({
+      slug: 'mit-skill', name: 'MIT Skill', description: 'Open skill', content: 'Body', category: 'architecture',
+      tags: ['mit'], source, license: 'MIT', attribution: 'Copyright (c) 2026 Abhinav Bhardwaj. MIT.',
+    })).resolves.toMatchObject({ type: 'skill', license: 'MIT' });
     const guard = createRequireStaff();
     await expect(guard({ user: { role: 'USER' } } as never, {} as never)).rejects.toMatchObject({ statusCode: 403, code: 'staff_role_required' });
     await expect(guard({ user: { role: 'STAFF' } } as never, {} as never)).resolves.toBeUndefined();

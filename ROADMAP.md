@@ -632,7 +632,7 @@ Backlog `WRK-00x` allineato agli item GIS Workers della roadmap desktop.
 - [x] CRUD staff `POST/PATCH/DELETE /v1/gallery/skills|rules`
   - [x] `User.role = USER|STAFF|ADMIN`, esposto da `/v1/auth/me` ma letto dal database e non inserito nel JWT; guard `requireStaff`
 - [x] Seed idempotente da `strata/docs/gallery/**/*.md`, verifica manifest/hash e disabilita solo seed rimossi; CI/deploy usa sparse checkout e lock del manifest canonico
-- [x] Import staff manuale da fonte esterna (paper/blog/GitHub): il backend non scarica/distilla URL; richiede provenance completa e applica allowlist licenze OA (`CC-BY-4.0` iniziale)
+- [x] Import staff manuale da fonte esterna (paper/blog/GitHub): il backend non scarica/distilla URL; richiede provenance completa e applica allowlist licenze OA (`CC-BY-4.0`, `MIT`)
 - [x] Consumo `strata-fe`: pagina `app/(console)/gallery/`, filtri/detail via BFF e azione "copia in un mio workspace" senza overwrite dello slug
 - [ ] Consumo desktop (v-future): client read-only `fetch /v1/gallery/*` + import via `writeRuleMarkdown`/`writeSkillMarkdown` (riusa workspace-trust/approval) — fuori dalla v1
 - [x] Privacy e licenze: `license` + `attribution` in ogni risposta; niente contenuto prompt negli analytics

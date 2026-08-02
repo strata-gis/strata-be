@@ -11,7 +11,7 @@ import type {
   GallerySource,
 } from './gallery.schema.js';
 
-const ALLOWED_LICENSES = new Set(['CC-BY-4.0']);
+const ALLOWED_LICENSES = new Set(['CC-BY-4.0', 'MIT']);
 const contentHash = (content: string): string => createHash('sha256').update(content, 'utf8').digest('hex');
 const normalizeCategory = (value: string): string => value.trim().toLowerCase();
 const normalizeTags = (values: string[]): string[] => [...new Set(values.map((value) => value.trim().toLowerCase()).filter(Boolean))];
