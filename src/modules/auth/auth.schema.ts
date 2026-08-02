@@ -102,6 +102,7 @@ export const MeResponse = Type.Object(
     email: Type.String(),
     tier: TierSchema,
     status: Type.Union([Type.Literal('ACTIVE'), Type.Literal('SUSPENDED')]),
+    role: Type.Union([Type.Literal('USER'), Type.Literal('STAFF'), Type.Literal('ADMIN')]),
   },
   { $id: 'MeResponse' },
 );

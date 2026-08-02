@@ -63,6 +63,10 @@ import { createPgvectorStore } from './modules/index/pgvector-store.js';
 import { createInstructionsRepository } from './modules/instructions/instructions.repository.js';
 import { createInstructionsRoutes } from './modules/instructions/instructions.routes.js';
 import { createInstructionsService } from './modules/instructions/instructions.service.js';
+import { createGalleryRepository } from './modules/gallery/gallery.repository.js';
+import { createGalleryRoutes } from './modules/gallery/gallery.routes.js';
+import { createGalleryService } from './modules/gallery/gallery.service.js';
+import { createRequireStaff } from './modules/gallery/gallery.guard.js';
 import { createAgentsRepository } from './modules/agents/agents.repository.js';
 import { createAgentsRoutes } from './modules/agents/agents.routes.js';
 import { createAgentsService } from './modules/agents/agents.service.js';
@@ -205,6 +209,7 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
     repo: createInstructionsRepository(prisma),
     authorize: authorizeWorkspace,
   });
+  const galleryService = createGalleryService({ repo: createGalleryRepository(prisma) });
   const searchService = createSearchService({
     provider: createWebSearchProvider(config),
     featureFlagsService,
@@ -255,6 +260,7 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(createWorkspacesRoutes({ workspacesService }), { prefix: '/v1' });
   await app.register(createChatRoutes({ chatService }), { prefix: '/v1' });
   await app.register(createInstructionsRoutes({ instructionsService }), { prefix: '/v1' });
+  await app.register(createGalleryRoutes({ galleryService, requireStaff: createRequireStaff() }), { prefix: '/v1' });
   await app.register(createIndexRoutes({ indexService }), { prefix: '/v1' });
   await app.register(createAgentsRoutes({ agentsService }), { prefix: '/v1' });
   await app.register(createSearchRoutes({ searchService }), { prefix: '/v1' });

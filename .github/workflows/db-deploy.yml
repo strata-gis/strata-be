@@ -56,6 +56,24 @@ jobs:
 
       - run: npm ci
 
+      - id: gallery-lock
+        name: Read gallery lock
+        run: |
+          node -e 'const lock=require("./gallery-content.lock.json"); for (const [key,value] of Object.entries(lock)) process.stdout.write(`${key}=${value}\n`)' >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ steps.gallery-lock.outputs.repository }}
+          ref: ${{ steps.gallery-lock.outputs.ref }}
+          path: gallery-source
+          sparse-checkout: ${{ steps.gallery-lock.outputs.contentPath }}
+
+      - name: Verify pinned gallery manifest
+        env:
+          EXPECTED_SHA: ${{ steps.gallery-lock.outputs.manifestSha256 }}
+          CONTENT_PATH: ${{ steps.gallery-lock.outputs.contentPath }}
+        run: echo "$EXPECTED_SHA  gallery-source/$CONTENT_PATH/manifest.json" | sha256sum --check --strict
+
       - name: Generate Prisma client
         run: npx prisma generate
 
@@ -66,5 +84,10 @@ jobs:
 
       - name: Seed catalog
         run: npx tsx prisma/seed.ts
+        env:
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+
+      - name: Seed public gallery
+        run: npm run db:seed:gallery:ci -- --content-dir "$GITHUB_WORKSPACE/gallery-source/${{ steps.gallery-lock.outputs.contentPath }}"
         env:
           DIRECT_URL: ${{ secrets.DIRECT_URL }}

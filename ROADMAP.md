@@ -29,6 +29,7 @@
    - [B8 — Data Hub — 0%](#b8--data-hub--0)
    - [B9 — MCP Gateway — 0%](#b9--mcp-gateway--0)
    - [B10 — Research Service: knowledge pack verticali — 0%](#b10--research-service-knowledge-pack-verticali--0)
+   - [B11 — Gallery & Public Skills — 100%](#b11--gallery--public-skills--100)
 6. [Concerns trasversali](#6-concerns-trasversali)
 7. [Mappa aree richieste → fasi](#7-mappa-aree-richieste--fasi)
 8. [Sequenza sprint](#8-sequenza-sprint)
@@ -111,6 +112,7 @@ Il client **ha già** il seam "managed": `Provider::Plan` in `strata/src/app/ai/
 | B8 — Data Hub | 0% | tutto il dominio datahub (bisogno n.1 utenti, need: 15) |
 | B9 — MCP Gateway | 0% | host MCP nel gateway TS per tool di terzi (analisi lug 2026) |
 | B10 — Research Service | 0% | modulo research: backend della Sezione 15 desktop (AI-VKP) |
+| B11 — Gallery & Public Skills | 100% | catalogo pubblico curato, seed canonico e UI strata-fe completati |
 
 ## Architettura moduli esistente
 
@@ -329,6 +331,8 @@ Google Cloud Tasks — stato handler:
   - [x] `PUT/GET /v1/workspaces/:id/sessions/:sessionId/messages` (`src/modules/chat/`)
 - [x] Agent rules/skills cloud (extra)
   - [x] CRUD `/v1/workspaces/:id/rules|skills` (`src/modules/instructions/`)
+  - [x] UI di gestione rules/skills per workspace in **strata-fe** (page SC + Panel client + route BFF): Markdown completo autoritativo, owner/member write, viewer read-only, slug immutabile e normalizzazione legacy; round-trip desktop esplicito
+
 - [ ] Tier-gating Pro/Team per session sync — non enforced nel service (accesso owner/member)
 - [ ] Acceptance (WS-00x)
   - [x] Registrazione workspace per fingerprint; progetti distinti → workspace distinti
@@ -611,6 +615,35 @@ Backlog `WRK-00x` allineato agli item GIS Workers della roadmap desktop.
 
 ---
 
+## B11 — Gallery & Public Skills — 100%
+
+> Orizzonte: medio · Catalogo **pubblico curato** di skill/rules per la [gallery desktop/landing](../strata/ROADMAP.md) (Fase 0 + Fase 10) e la pagina gallery in **strata-fe** · Solo staff-curated in v1 (utenti creano solo private via modulo `instructions`), incluse skill **distillate da fonti esterne** (paper/blog/GitHub) con rimando alla fonte. Origine: richiesta utente lug 2026 (es. paper arXiv sul riconoscimento alberi → skill con link + licenza).
+
+**Decisione architetturale**: NON aggiungere `visibility` ai modelli `AgentRule`/`AgentSkill` (romperebbe `workspaceId` NOT NULL + `@@unique([workspaceId,slug])` e mischierebbe un contratto pubblico read-only con la CRUD workspace che il desktop già sincronizza). Il pubblico curato vive in **modello e modulo separati**.
+
+- [x] Modulo `src/modules/gallery/` (functional style, ≤300 righe/file, Route→Service→Repository)
+- [x] Modelli Prisma nuovi (GAL), non scoped a workspace: `GallerySkill` e `GalleryRule` separati; `type` non persistito, derivato nelle risposte
+  - [x] Campi comuni: `id`, slug univoco, name/description, Markdown completo, category/tags, source/licenza/attribution/trust, enabled, timestamp, `contentHash`, `seedPath`; `GalleryRule` aggiunge `globs` e `alwaysApply`
+  - [x] Provenienza tipizzata: `source Json` (`kind: paper|blog|github|dataset`, URL HTTPS, `doi?`, `title`, `author?`, `year?`), `license`, `attribution`, `trustLevel`
+  - [x] Migrazione additiva `20260802120000_add_gallery_public_skills`
+- [x] Endpoint pubblici non-auth
+  - [x] `GET /v1/gallery/skills|rules` e dettaglio per slug, filtro `category`/`q`, summary senza content ed esclusione disabled
+  - [x] Swagger schema su ogni endpoint (contratto client)
+- [x] CRUD staff `POST/PATCH/DELETE /v1/gallery/skills|rules`
+  - [x] `User.role = USER|STAFF|ADMIN`, esposto da `/v1/auth/me` ma letto dal database e non inserito nel JWT; guard `requireStaff`
+- [x] Seed idempotente da `strata/docs/gallery/**/*.md`, verifica manifest/hash e disabilita solo seed rimossi; CI/deploy usa sparse checkout e lock del manifest canonico
+- [x] Import staff manuale da fonte esterna (paper/blog/GitHub): il backend non scarica/distilla URL; richiede provenance completa e applica allowlist licenze OA (`CC-BY-4.0` iniziale)
+- [x] Consumo `strata-fe`: pagina `app/(console)/gallery/`, filtri/detail via BFF e azione "copia in un mio workspace" senza overwrite dello slug
+- [ ] Consumo desktop (v-future): client read-only `fetch /v1/gallery/*` + import via `writeRuleMarkdown`/`writeSkillMarkdown` (riusa workspace-trust/approval) — fuori dalla v1
+- [x] Privacy e licenze: `license` + `attribution` in ogni risposta; niente contenuto prompt negli analytics
+- [x] Acceptance (GAL-00x)
+  - [x] `GET /v1/gallery/skills|rules` senza auth → curate con `source`/`license` valorizzati
+  - [x] CRUD protetta da guard staff → 403 per USER e accesso per STAFF/ADMIN
+  - [x] Skill da paper OA espone DOI/URL, licenza e attribution verificati
+  - [x] strata-fe: "copia in workspace" crea rule/skill via `instructions`; smoke desktop verifica POST→fetch/match→PATCH senza slug
+
+---
+
 ## 6. Concerns trasversali
 
 Validi per **tutte** le fasi; non sono una fase a sé.
@@ -695,7 +728,8 @@ Validi per **tutte** le fasi; non sono una fase a sé.
 | **P2** | B4 Cloud RAG (reindex, IndexJob, embedding reale) | Feature Pro, sync team |
 | **P2** | B3 orgId + tier-gating session sync | Multi-tenant team-ready |
 | **P2** | Osservabilità (OTel + Langfuse) + evals promptfoo CI | Rende misurabile la qualità dell'agente prima di scalare |
-| **P3** | B5 policy org, B6 Enterprise, B7 Workers/API, B9 MCP Gateway, B10 Research Service | Team/Enterprise (Fasi desktop 7–8) + estendibilità tool terzi + backend AI-VKP (Sezione 15 desktop) |
+| **P3** | B5 policy org, B6 Enterprise, B7 Workers/API, B9 MCP Gateway, B10 Research Service, B11 Gallery & Public Skills | Team/Enterprise (Fasi desktop 7–8) + estendibilità tool terzi + backend AI-VKP (Sezione 15 desktop) + catalogo pubblico curato |
+| **P2 (strata-fe)** | UI gestione rules/skills per workspace (B3) | Backend già pronto; sblocca l'uso utente delle skill private senza lavoro server |
 
 ## Q3 2026 — B8 Data Hub + gap B4
 
@@ -714,11 +748,14 @@ Validi per **tutte** le fasi; non sono una fase a sé.
 ## Q1 2027 — B7 worker reale + inizio B6
 
 - [ ] Sprint 9–10 — B7 QGIS headless container + artifact bundle; cloud agent loop base
-- [ ] Sprint 11–12 — B6 SSO stub → SAML callback; pooled credits wired; primo pilota team; **B9 MCP host v1** (SDK TS, allowlist curata, policy per-tier); **B10 Research Service v1** (scholar search + `research-run` + ToolPrice)
+- [ ] Sprint 11–12 — B6 SSO stub → SAML callback; pooled credits wired; primo pilota team; **B9 MCP host v1** (SDK TS, allowlist curata, policy per-tier); **B10 Research Service v1** (scholar search + `research-run` + ToolPrice); **B11 Gallery v1** (modulo `gallery/` + modelli curati + endpoint pubblici + guard staff + seed da `docs/gallery/`)
+
+> Nota: la UI strata-fe di gestione rules/skills per workspace (B3) è indipendente dal backend (già pronto) e può partire **subito**, prima di questi sprint.
 
 **Anti-scope (non fare ora)**
 - SSO enterprise completo, chat API pubblica completa, **index cloud con geometrie** (mai di default), marketplace
 - **Ricerca scientifica automatica all'avvio progetto**: B10 è solo opt-in on-demand (card/comando esplicito), mai trigger automatico
+- **Gallery pubblica user-generated**: in v1 la gallery pubblica è **solo staff-curated**; niente pubblicazione utente né coda di moderazione (le skill utente restano private nel workspace)
 - **BYOK resta sempre gratis**: nessun gate sul core GIS, nessun account obbligatorio per usare Strata
 
 > *"Strata non è ChatGPT sulla mappa — è un assistente GIS che ti porta dal dato grezzo al layer pronto."* Il backend monetizza i **servizi** attorno a questo, non il software.

@@ -20,6 +20,27 @@ env:
   CI: true
 
 jobs:
+  gallery-contract:
+    name: Gallery content contract
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - id: gallery-lock
+        name: Read gallery lock
+        run: |
+          node -e 'const lock=require("./gallery-content.lock.json"); for (const [key,value] of Object.entries(lock)) process.stdout.write(`${key}=${value}\n`)' >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ steps.gallery-lock.outputs.repository }}
+          ref: ${{ steps.gallery-lock.outputs.ref }}
+          path: gallery-source
+          sparse-checkout: ${{ steps.gallery-lock.outputs.contentPath }}
+      - name: Verify pinned manifest
+        env:
+          EXPECTED_SHA: ${{ steps.gallery-lock.outputs.manifestSha256 }}
+          CONTENT_PATH: ${{ steps.gallery-lock.outputs.contentPath }}
+        run: echo "$EXPECTED_SHA  gallery-source/$CONTENT_PATH/manifest.json" | sha256sum --check --strict
+
   typecheck:
     name: Typecheck
     runs-on: ubuntu-latest
@@ -100,6 +121,7 @@ jobs:
     name: Build
     runs-on: ubuntu-latest
     needs:
+      - gallery-contract
       - typecheck
       - unit
       - integration

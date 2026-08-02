@@ -35,6 +35,7 @@ function userContextFromKey(record: NonNullable<Awaited<ReturnType<PublicApiRepo
     email: record.user.email,
     tier: record.user.account?.tier ?? 'FREE',
     status: record.user.status,
+    role: record.user.role,
   };
 }
 

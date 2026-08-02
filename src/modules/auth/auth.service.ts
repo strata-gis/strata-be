@@ -29,6 +29,7 @@ const toUserContext = (user: UserWithAccount): UserContext => ({
   email: user.email,
   tier: user.account?.tier ?? 'FREE',
   status: user.status,
+  role: user.role,
 });
 
 const dateOrNull = (value: Date | null): string | null => (value ? value.toISOString() : null);

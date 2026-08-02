@@ -1,4 +1,4 @@
-import type { Tier, UserStatus } from '../../generated/prisma/index.js';
+import type { Tier, UserRole, UserStatus } from '../../generated/prisma/index.js';
 
 /** The authenticated principal attached to each request after the auth guard runs. */
 export interface UserContext {
@@ -6,6 +6,7 @@ export interface UserContext {
   email: string;
   tier: Tier;
   status: UserStatus;
+  role: UserRole;
 }
 
 /** JWT access-token claims. `sub` is the user id. */

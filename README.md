@@ -58,6 +58,12 @@ flowchart LR
 - Ricerca semantica compatibile con `search_workspace`; rollback tramite `INDEX_VECTOR_STORE=pgvector`
 - Ruoli `owner`, `member`, `viewer` applicati centralmente prima di ogni accesso allo store
 - Web search (Brave in produzione, adapter deterministico in locale/test)
+- Rules & Skills private per workspace, con CRUD owner/member e viewer read-only
+
+### Gallery pubblica
+- `GallerySkill` e `GalleryRule` curati, con provenance, licenza, attribution e hash del Markdown
+- lettura anonima degli elementi enabled; mutazioni riservate a `STAFF` e `ADMIN`
+- seed idempotente da `docs/gallery` del repository desktop, verificato dal manifest bloccato in `gallery-content.lock.json`
 
 ### Agenti e policy
 - Preset server-side (`reviewer`, `planner`, `editor`)
@@ -127,6 +133,7 @@ cp .env.example .env
 npm run db:up          # Postgres :35432 + Chroma :38000
 npm run migrate:dev    # prima installazione schema
 npm run db:seed        # catalogo tier, prezzi modelli, preset agenti
+npm run db:seed:gallery -- --content-dir ../strata/docs/gallery
 ```
 
 ### 4. Server
@@ -191,6 +198,7 @@ prisma/
   schema.prisma          schema database
   migrations/            migrazioni versionate
   seed.ts                catalogo tier (upsert idempotente)
+  seed-gallery.ts        gallery canonica (upsert + disable dei seed rimossi)
 tests/
   unit/                  service con Prisma mockato
   integration/           app completa + Postgres reale

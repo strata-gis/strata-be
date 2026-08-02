@@ -26,6 +26,17 @@ enum UserStatus {
   SUSPENDED
 }
 
+enum UserRole {
+  USER
+  STAFF
+  ADMIN
+}
+
+enum GalleryTrustLevel {
+  CURATED
+  VERIFIED
+}
+
 enum OAuthProvider {
   GOOGLE
   APPLE
@@ -37,6 +48,7 @@ model User {
   email        String     @unique
   passwordHash String?
   status       UserStatus @default(ACTIVE)
+  role         UserRole   @default(USER)
 
   account         Account?
   sessions        Session[]
@@ -649,6 +661,58 @@ model AgentSkill {
   @@unique([workspaceId, slug])
   @@index([workspaceId])
   @@map("agent_skills")
+}
+
+/// Staff-curated public skill. It is intentionally not scoped to a workspace:
+/// users copy it into AgentSkill before editing or syncing it with the desktop.
+model GallerySkill {
+  id          String            @id @default(cuid())
+  slug        String            @unique
+  name        String
+  description String
+  content     String            @db.Text
+  category    String
+  tags        String[]          @default([])
+  source      Json
+  license     String
+  attribution String
+  trustLevel  GalleryTrustLevel @default(CURATED)
+  enabled     Boolean           @default(true)
+  contentHash String
+  seedPath    String?           @unique
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([enabled, category])
+  @@map("gallery_skills")
+}
+
+/// Staff-curated public rule. Rule-only matching fields stay typed instead of
+/// being hidden in content JSON or optional columns on a shared gallery model.
+model GalleryRule {
+  id          String            @id @default(cuid())
+  slug        String            @unique
+  name        String
+  description String
+  content     String            @db.Text
+  category    String
+  tags        String[]          @default([])
+  globs       String[]          @default([])
+  alwaysApply Boolean           @default(true)
+  source      Json
+  license     String
+  attribution String
+  trustLevel  GalleryTrustLevel @default(CURATED)
+  enabled     Boolean           @default(true)
+  contentHash String
+  seedPath    String?           @unique
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([enabled, category])
+  @@map("gallery_rules")
 }
 
 model AgentPreset {
