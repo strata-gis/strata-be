@@ -2,6 +2,7 @@ import { createPrisma } from '../src/core/prisma.js';
 import { ALL_TOOL_IDS, READ_ONLY_TOOL_IDS } from '../src/core/tools.js';
 import { allowedModelsForTier, CURATED_MODELS } from '../src/modules/pricing/curated-models.js';
 import { DEFAULT_PRICING_CONSTANTS } from '../src/modules/pricing/pricing-converter.js';
+import { loadRegistryCsv } from '../src/modules/datahub/registry.js';
 
 /**
  * Seeds the tier catalog (`Plan`), the curated model catalog (`ModelPrice`), tool flat rates
@@ -16,13 +17,14 @@ import { DEFAULT_PRICING_CONSTANTS } from '../src/modules/pricing/pricing-conver
  */
 const READ_TOOLS = [...READ_ONLY_TOOL_IDS];
 const ALL_TOOLS = [...ALL_TOOL_IDS];
+const FREE_TOOLS = ALL_TOOLS.filter((tool) => tool !== 'datahub_extract');
 
 // Prepaid credit packs, not subscriptions: priceCents is the one-off purchase price, monthlyCredits
 // is the credits it grants at the €0.001/credit peg (creditsForCents). FREE grants nothing monthly —
 // new accounts get the one-off signup starter instead. PRO=€20 pack, ULTRA=€50 pack; buying either
 // unlocks Standard/Pro models. ENTERPRISE is "contact us" (not purchasable via checkout).
 const PLANS = [
-  { tier: 'FREE' as const, name: 'Free', priceCents: 0, monthlyCredits: 0, rateLimitPerMin: 20, allowedModels: allowedModelsForTier('FREE'), allowedTools: ALL_TOOLS },
+  { tier: 'FREE' as const, name: 'Free', priceCents: 0, monthlyCredits: 0, rateLimitPerMin: 20, allowedModels: allowedModelsForTier('FREE'), allowedTools: FREE_TOOLS },
   { tier: 'PRO' as const, name: 'Pacchetto €20', priceCents: 2000, monthlyCredits: 20_000, rateLimitPerMin: 120, allowedModels: allowedModelsForTier('PRO'), allowedTools: ALL_TOOLS },
   { tier: 'ULTRA' as const, name: 'Pacchetto €50', priceCents: 5000, monthlyCredits: 50_000, rateLimitPerMin: 240, allowedModels: allowedModelsForTier('ULTRA'), allowedTools: ALL_TOOLS },
   { tier: 'ENTERPRISE' as const, name: 'Enterprise', priceCents: 0, monthlyCredits: 0, rateLimitPerMin: 600, allowedModels: allowedModelsForTier('ENTERPRISE'), allowedTools: ALL_TOOLS },
@@ -63,6 +65,7 @@ const TOOL_PRICES = [
   { toolName: 'web_search', credits: 2 },
   { toolName: 'catalog_search', credits: 1 },
   { toolName: 'web_fetch', credits: 3 },
+  { toolName: 'datahub_extract', credits: 1 },
 ];
 
 const PRICING_CONFIG = [
@@ -130,8 +133,24 @@ async function main(): Promise<void> {
         await prisma.agentPreset.create({ data: { mode, scope, ...rest } });
       }
     }
+    const registryRows = await loadRegistryCsv(new URL('../docs/datahub/sources-registry.csv', import.meta.url));
+    for (const row of registryRows) {
+      const { protocol, url, version, ...sourceData } = row;
+      const source = await prisma.dataSource.upsert({
+        where: { slug: row.slug },
+        create: sourceData,
+        update: sourceData,
+      });
+      await prisma.dataSourceEndpoint.upsert({
+        where: {
+          dataSourceId_protocol_url: { dataSourceId: source.id, protocol, url },
+        },
+        create: { dataSourceId: source.id, protocol, url, version },
+        update: { version },
+      });
+    }
     process.stdout.write(
-      `[seed] upserted ${PLANS.length} plans, ${MODEL_PRICES.length} model prices, ${TOOL_PRICES.length} tool prices, ${AGENT_PRESETS.length} agent presets\n`,
+      `[seed] upserted ${PLANS.length} plans, ${MODEL_PRICES.length} model prices, ${TOOL_PRICES.length} tool prices, ${AGENT_PRESETS.length} agent presets, ${registryRows.length} data sources\n`,
     );
   } finally {
     await prisma.$disconnect();

@@ -1,0 +1,31 @@
+{
+  "scope": "datahub-schema,datahub-api",
+  "mvpFormat": "GeoJSON",
+  "algorithms": {
+    "registryCsvParsing": ["tests/unit/datahub.registry.test.ts"],
+    "registryFirstSearchRankingAndFallback": ["tests/unit/datahub.service.test.ts", "tests/integration/datahub.routes.test.ts"],
+    "bboxValidation": ["tests/unit/datahub.wfs.test.ts"],
+    "wfsPaging": ["tests/unit/datahub.wfs.test.ts"],
+    "deterministicFakeWfs": ["tests/unit/datahub.wfs.test.ts", "tests/integration/datahub.routes.test.ts"],
+    "extractCreditEstimationAndSettlement": ["tests/unit/datahub.service.test.ts", "tests/integration/datahub.routes.test.ts"],
+    "localArtifactSigningAndPathSafety": ["tests/unit/datahub.storage.test.ts"],
+    "asyncTaskLifecycle": ["tests/integration/datahub.routes.test.ts"]
+  },
+  "connectors": {
+    "WFS": "implemented",
+    "WMS": "registry/search only",
+    "ATOM": "registry/search only",
+    "HTTP": "registry/search only",
+    "CKAN": "registry/search only",
+    "CSW": "registry/search only",
+    "STAC": "registry/search only",
+    "OGC_API_RECORDS": "registry/search only"
+  },
+  "outOfScope": [
+    "DataSubscription",
+    "scheduled refresh",
+    "STAC scene search",
+    "GeoPackage conversion",
+    "host-specific client logic"
+  ]
+}

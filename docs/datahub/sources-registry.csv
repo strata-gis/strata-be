@@ -1,0 +1,28 @@
+slug,name,kind,territory,license,attribution,trustLevel,enabled,protocol,url,version
+regione-abruzzo,Geoportale Regione Abruzzo,regional_geoportal,Abruzzo,IODL-2.0,Regione Abruzzo,OFFICIAL,true,WFS,https://geoportale.regione.abruzzo.it/arcgis/services,2.0.0
+regione-basilicata,Geoportale Regione Basilicata,regional_geoportal,Basilicata,IODL-2.0,Regione Basilicata,OFFICIAL,true,WFS,https://rsdi.regione.basilicata.it/geoserver/ows,2.0.0
+regione-calabria,Geoportale Regione Calabria,regional_geoportal,Calabria,IODL-2.0,Regione Calabria,OFFICIAL,true,WFS,https://geoportale.regione.calabria.it/geoserver/ows,2.0.0
+regione-campania,Geoportale Regione Campania,regional_geoportal,Campania,IODL-2.0,Regione Campania,OFFICIAL,true,WFS,https://sit2.regione.campania.it/geoserver/ows,2.0.0
+regione-emilia-romagna,Geoportale Regione Emilia-Romagna,regional_geoportal,Emilia-Romagna,CC-BY-4.0,Regione Emilia-Romagna,OFFICIAL,true,WFS,https://servizigis.regione.emilia-romagna.it/wfs,2.0.0
+regione-friuli-venezia-giulia,IRDAT Regione Friuli Venezia Giulia,regional_geoportal,Friuli Venezia Giulia,IODL-2.0,Regione Autonoma Friuli Venezia Giulia,OFFICIAL,true,WFS,https://serviziogc.regione.fvg.it/geoserver/ows,2.0.0
+regione-lazio,Geoportale Regione Lazio,regional_geoportal,Lazio,IODL-2.0,Regione Lazio,OFFICIAL,true,WFS,https://geoportale.regione.lazio.it/geoserver/ows,2.0.0
+regione-liguria,Geoportale Regione Liguria,regional_geoportal,Liguria,IODL-2.0,Regione Liguria,OFFICIAL,true,WFS,https://geoservizi.regione.liguria.it/geoserver/ows,2.0.0
+regione-lombardia,Geoportale Regione Lombardia,regional_geoportal,Lombardia,IODL-2.0,Regione Lombardia,OFFICIAL,true,WFS,https://www.geoportale.regione.lombardia.it/geoserver/ows,2.0.0
+regione-marche,Geoportale Regione Marche,regional_geoportal,Marche,IODL-2.0,Regione Marche,OFFICIAL,true,WFS,https://ctr.regione.marche.it/geoserver/ows,2.0.0
+regione-molise,Geoportale Regione Molise,regional_geoportal,Molise,IODL-2.0,Regione Molise,OFFICIAL,true,WFS,https://geoportale.regione.molise.it/geoserver/ows,2.0.0
+regione-piemonte,Geoportale Regione Piemonte,regional_geoportal,Piemonte,CC-BY-4.0,Regione Piemonte,OFFICIAL,true,WFS,https://geomap.reteunitaria.piemonte.it/ws/taims/rp-01/wfsg01/wfs,2.0.0
+regione-puglia,SIT Puglia,regional_geoportal,Puglia,IODL-2.0,Regione Puglia,OFFICIAL,true,WFS,https://webapps.sit.puglia.it/arcgis/services,2.0.0
+regione-sardegna,Sardegna Geoportale,regional_geoportal,Sardegna,IODL-2.0,Regione Autonoma della Sardegna,OFFICIAL,true,WFS,https://webgis.regione.sardegna.it/geoserver/ows,2.0.0
+regione-sicilia,SITR Regione Siciliana,regional_geoportal,Sicilia,IODL-2.0,Regione Siciliana,OFFICIAL,true,WFS,https://map.sitr.regione.sicilia.it/geoserver/ows,2.0.0
+regione-toscana,GEOscopio Regione Toscana,regional_geoportal,Toscana,CC-BY-4.0,Regione Toscana,OFFICIAL,true,WFS,https://www502.regione.toscana.it/geoscopio/wfs,2.0.0
+regione-trentino-alto-adige,Geoportale Trentino Alto Adige,regional_geoportal,Trentino-Alto Adige,CC-BY-4.0,Regione Autonoma Trentino-Alto Adige,OFFICIAL,true,WFS,https://siat.provincia.tn.it/geoserver/ows,2.0.0
+regione-umbria,Geoportale Regione Umbria,regional_geoportal,Umbria,IODL-2.0,Regione Umbria,OFFICIAL,true,WFS,https://geoportale.regione.umbria.it/geoserver/ows,2.0.0
+regione-valle-aosta,Geoportale SCT Valle d'Aosta,regional_geoportal,Valle d'Aosta,IODL-2.0,Regione Autonoma Valle d'Aosta,OFFICIAL,true,WFS,https://geoportale.regione.vda.it/geoserver/ows,2.0.0
+regione-veneto,Geoportale Regione Veneto,regional_geoportal,Veneto,IODL-2.0,Regione Veneto,OFFICIAL,true,WFS,https://idt2.regione.veneto.it/geoserver/ows,2.0.0
+agenzia-entrate-catasto,Agenzia delle Entrate Cartografia Catastale,cadastre,Italia,CC-BY-4.0,Agenzia delle Entrate,OFFICIAL,true,WMS,https://wms.cartografia.agenziaentrate.gov.it/inspire/wms/ows01.php,1.3.0
+agenzia-entrate-catasto,Agenzia delle Entrate Cartografia Catastale,cadastre,Italia,CC-BY-4.0,Agenzia delle Entrate,OFFICIAL,true,WFS,https://wfs.cartografia.agenziaentrate.gov.it/inspire/wfs/owfs01.php,2.0.0
+istat,ISTAT Basi territoriali,national_statistics,Italia,CC-BY-4.0,ISTAT,OFFICIAL,true,WFS,https://gisportal.istat.it/server/services,2.0.0
+copernicus-data-space,Copernicus Data Space Ecosystem,satellite,Europe,Copernicus data licence,European Union Copernicus programme,OFFICIAL,true,STAC,https://stac.dataspace.copernicus.eu/v1,1.0.0
+dati-gov-it,dati.gov.it,national_catalog,Italia,CC-BY-4.0,Agenzia per l'Italia Digitale,OFFICIAL,true,CKAN,https://www.dati.gov.it/opendata/api/3,3
+geodati-gov-it,RNDT geodati.gov.it,national_catalog,Italia,IODL-2.0,Agenzia per l'Italia Digitale,OFFICIAL,true,CSW,https://geodati.gov.it/RNDT/csw,2.0.2
+data-europa-eu,European Data Portal,european_catalog,Europe,CC-BY-4.0,European Union,OFFICIAL,true,CKAN,https://data.europa.eu/api/hub/search,3

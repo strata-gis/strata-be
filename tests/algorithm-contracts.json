@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "contracts": [
+    {
+      "algorithmId": "datahub.registry_first_ranking.v1",
+      "unitFile": "tests/unit/datahub.service.test.ts",
+      "unitTest": "returns registry results first and uses fallback only for remaining capacity",
+      "integrationFile": "tests/integration/datahub.routes.test.ts",
+      "integrationTest": "searches the curated registry before web fallback",
+      "expected": "Curated registry records rank before web fallback results."
+    },
+    {
+      "algorithmId": "datahub.wfs_bbox_paging.v1",
+      "unitFile": "tests/unit/datahub.wfs.test.ts",
+      "unitTest": "pages standard WFS 2 GetFeature requests until a short page",
+      "integrationFile": "tests/integration/datahub.routes.test.ts",
+      "integrationTest": "queues and processes a deterministic WFS GeoJSON extraction",
+      "expected": "WFS pages are merged into one bounded GeoJSON artifact."
+    },
+    {
+      "algorithmId": "datahub.artifact_integrity.v1",
+      "unitFile": "tests/unit/datahub.storage.test.ts",
+      "unitTest": "writes, reads, and signs an artifact without exposing its filesystem path",
+      "integrationFile": "tests/integration/datahub.routes.test.ts",
+      "integrationTest": "queues and processes a deterministic WFS GeoJSON extraction",
+      "expected": "Stored artifacts expose a short-lived URL and a reproducible SHA-256."
+    },
+    {
+      "algorithmId": "datahub.extract_credit_lifecycle.v1",
+      "unitFile": "tests/unit/datahub.service.test.ts",
+      "unitTest": "enforces plan gating before reserving extraction credits",
+      "integrationFile": "tests/integration/datahub.routes.test.ts",
+      "integrationTest": "queues and processes a deterministic WFS GeoJSON extraction",
+      "expected": "Extraction is gated and its hold is settled or released exactly once."
+    },
+    {
+      "algorithmId": "datahub.registry_parser.v1",
+      "unitFile": "tests/unit/datahub.registry.test.ts",
+      "unitTest": "rejects invalid enums and malformed rows",
+      "integrationFile": "tests/integration/datahub.routes.test.ts",
+      "integrationTest": "searches the curated registry before web fallback",
+      "expected": "Only valid typed registry rows can become searchable sources."
+    }
+  ]
+}

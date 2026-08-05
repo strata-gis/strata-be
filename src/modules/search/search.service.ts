@@ -12,12 +12,41 @@ import type { WebSearchProvider } from './search.provider.js';
 const DEFAULT_WEB_SEARCH_CREDITS = 2;
 const DEFAULT_CATALOG_SEARCH_CREDITS = 1;
 
+export interface CatalogSearchItemResult {
+  title: string;
+  url: string;
+  snippet: string;
+  sourceHost: string;
+  trustLevel: 'official' | 'known_catalog' | 'unknown';
+  format?: string;
+  license?: string;
+  attribution?: string;
+  serviceUri?: string;
+  sourceId?: string;
+  endpointId?: string;
+  catalogRecordId?: string;
+  typeName?: string;
+  registryFirst?: boolean;
+  reason: string;
+  publishedAt?: string;
+}
+
+export interface CatalogSearchResult {
+  tool: 'catalog_search';
+  items: CatalogSearchItemResult[];
+  creditsCharged: number;
+}
+
 export function createSearchService(deps: {
   provider: WebSearchProvider;
   featureFlagsService: FeatureFlagsService;
   creditsService: CreditsService;
   eventsService: EventsService;
   pricingRepo: Pick<PricingRepository, 'findToolPrice'>;
+  dataHubSearch?: (
+    user: UserContext,
+    input: { query: string; limit?: number; trustedOnly?: boolean },
+  ) => Promise<CatalogSearchResult>;
 }) {
   const { provider, featureFlagsService, creditsService, eventsService, pricingRepo } = deps;
 
@@ -114,6 +143,9 @@ export function createSearchService(deps: {
     },
 
     async catalogSearch(user: UserContext, input: { query: string; limit?: number; trustedOnly?: boolean }) {
+      if (deps.dataHubSearch) {
+        return deps.dataHubSearch(user, input);
+      }
       const features = await featureFlagsService.getFeatures(user.tier);
       if (!features.allowedTools.includes('catalog_search')) {
         throw forbidden(`Tool catalog_search is not available for tier ${user.tier}`, 'tool_not_allowed');

@@ -22,8 +22,19 @@ export interface GisRunTask {
 }
 
 export type PricingSyncTask = Record<string, never>;
+export interface DataHubExtractTask {
+  jobId: string;
+  typeName: string;
+}
 
-export type TaskKind = 'billing-webhook' | 'credits-grant' | 'index-embedding' | 'index-purge' | 'gis-run' | 'pricing-sync';
+export type TaskKind =
+  | 'billing-webhook'
+  | 'credits-grant'
+  | 'index-embedding'
+  | 'index-purge'
+  | 'gis-run'
+  | 'pricing-sync'
+  | 'datahub-extract';
 
 export type TaskPayloadByKind = {
   'billing-webhook': BillingWebhookTask;
@@ -32,6 +43,7 @@ export type TaskPayloadByKind = {
   'index-purge': IndexPurgeTask;
   'gis-run': GisRunTask;
   'pricing-sync': PricingSyncTask;
+  'datahub-extract': DataHubExtractTask;
 };
 
 export interface EnqueueTaskInput<K extends TaskKind = TaskKind> {
@@ -57,6 +69,7 @@ const TASK_PATHS: Record<TaskKind, string> = {
   'index-purge': '/internal/tasks/index-purge',
   'gis-run': '/internal/tasks/gis-run',
   'pricing-sync': '/internal/tasks/pricing-sync',
+  'datahub-extract': '/internal/tasks/datahub-extract',
 };
 
 function taskPath(kind: TaskKind): string {

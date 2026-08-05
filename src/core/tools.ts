@@ -44,6 +44,7 @@ export const MUTATING_TOOL_IDS = [
   'download_file',
   'reindex_workspace',
   'reindex_layers',
+  'datahub_extract',
 ] as const;
 
 export const ALL_TOOL_IDS = [...READ_ONLY_TOOL_IDS, ...MUTATING_TOOL_IDS] as const;

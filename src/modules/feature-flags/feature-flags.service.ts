@@ -49,6 +49,11 @@ export function createFeatureFlagsService(deps: { repo: FeatureFlagsRepository }
       const plan = await requirePlan(tier);
       return plan.allowedModels.includes(modelId);
     },
+
+    async isToolAllowedForTier(tier: Tier, toolId: string): Promise<boolean> {
+      const plan = await requirePlan(tier);
+      return normalizeAllowedTools(plan.allowedTools).includes(toolId);
+    },
   };
 }
 

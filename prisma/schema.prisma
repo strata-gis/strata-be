@@ -42,6 +42,46 @@ enum OAuthProvider {
   APPLE
 }
 
+enum DataSourceTrustLevel {
+  OFFICIAL
+  CURATED
+  COMMUNITY
+}
+
+enum DataEndpointProtocol {
+  WFS
+  WMS
+  ATOM
+  HTTP
+  CKAN
+  CSW
+  STAC
+  OGC_API_RECORDS
+}
+
+enum DataEndpointHealth {
+  UNKNOWN
+  HEALTHY
+  DEGRADED
+  UNAVAILABLE
+}
+
+enum DataJobKind {
+  AOI_EXTRACT
+  REFRESH
+}
+
+enum DataJobStatus {
+  QUEUED
+  RUNNING
+  SUCCEEDED
+  FAILED
+}
+
+enum DataArtifactFormat {
+  GEOJSON
+}
+
 /// A registered user. Password is optional to allow OAuth-only accounts (B0.2).
 model User {
   id           String     @id @default(cuid())
@@ -61,6 +101,8 @@ model User {
   gisWorkerRuns   GisWorkerRun[]
   agentRuns       AgentRun[]
   indexedFiles    IndexedFile[]   @relation("IndexedFileUploader")
+  dataJobs        DataJob[]
+  downloadArtifacts DownloadArtifact[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -339,12 +381,141 @@ model CreditHold {
   refType       String?
   refId         String?
   settledTokens Int?
+  dataJobs      DataJob[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([accountId, status])
   @@map("credit_holds")
+}
+
+// ── B8 — Data Hub ────────────────────────────────────────────────────────────
+
+model DataSource {
+  id          String               @id @default(cuid())
+  slug        String               @unique
+  name        String
+  kind        String
+  territory   String
+  license     String
+  attribution String
+  trustLevel  DataSourceTrustLevel @default(CURATED)
+  enabled     Boolean              @default(true)
+
+  endpoints     DataSourceEndpoint[]
+  catalogRecords CatalogRecord[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([enabled, trustLevel])
+  @@index([territory])
+  @@map("data_sources")
+}
+
+model DataSourceEndpoint {
+  id            String             @id @default(cuid())
+  dataSourceId  String
+  dataSource    DataSource         @relation(fields: [dataSourceId], references: [id], onDelete: Cascade)
+  protocol      DataEndpointProtocol
+  url           String
+  version       String?
+  healthStatus  DataEndpointHealth @default(UNKNOWN)
+  lastCheckedAt DateTime?
+
+  catalogRecords CatalogRecord[]
+  dataJobs       DataJob[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([dataSourceId, protocol, url])
+  @@index([protocol, healthStatus])
+  @@map("data_source_endpoints")
+}
+
+model CatalogRecord {
+  id                   String              @id @default(cuid())
+  dataSourceId         String
+  dataSource           DataSource          @relation(fields: [dataSourceId], references: [id], onDelete: Cascade)
+  dataSourceEndpointId String?
+  dataSourceEndpoint   DataSourceEndpoint? @relation(fields: [dataSourceEndpointId], references: [id], onDelete: SetNull)
+  externalId           String
+  title                String
+  description          String?             @db.Text
+  keywords             String[]            @default([])
+  format               String?
+  serviceUri           String?
+  downloadUrl          String?
+  bbox                  Json?
+  metadata              Json?
+  harvestedAt          DateTime            @default(now())
+  expiresAt             DateTime?
+
+  dataJobs DataJob[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([dataSourceId, externalId])
+  @@index([dataSourceId, title])
+  @@index([expiresAt])
+  @@map("catalog_records")
+}
+
+model DataJob {
+  id                   String             @id @default(cuid())
+  userId               String
+  user                 User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  catalogRecordId      String?
+  catalogRecord        CatalogRecord?     @relation(fields: [catalogRecordId], references: [id], onDelete: SetNull)
+  dataSourceEndpointId String
+  dataSourceEndpoint   DataSourceEndpoint @relation(fields: [dataSourceEndpointId], references: [id], onDelete: Restrict)
+  kind                 DataJobKind
+  status               DataJobStatus      @default(QUEUED)
+  format               DataArtifactFormat @default(GEOJSON)
+  bbox                 Json
+  creditHoldId         String?            @unique
+  creditHold           CreditHold?        @relation(fields: [creditHoldId], references: [id], onDelete: SetNull)
+  error                String?
+  startedAt            DateTime?
+  finishedAt           DateTime?
+
+  artifacts DownloadArtifact[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, status, createdAt])
+  @@index([dataSourceEndpointId, createdAt])
+  @@map("data_jobs")
+}
+
+model DownloadArtifact {
+  id                String             @id @default(cuid())
+  userId            String
+  user              User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  dataJobId         String
+  dataJob           DataJob            @relation(fields: [dataJobId], references: [id], onDelete: Cascade)
+  storagePath       String             @unique
+  format            DataArtifactFormat @default(GEOJSON)
+  sizeBytes         BigInt
+  sha256            String
+  version           Int                @default(1)
+  previousVersionId String?
+  previousVersion   DownloadArtifact?  @relation("ArtifactVersions", fields: [previousVersionId], references: [id], onDelete: SetNull)
+  nextVersions      DownloadArtifact[] @relation("ArtifactVersions")
+  expiresAt         DateTime
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([dataJobId, version])
+  @@index([userId, createdAt])
+  @@index([expiresAt])
+  @@index([previousVersionId])
+  @@map("download_artifacts")
 }
 
 /// Idempotency for periodic grants — one row per (account, period). Prevents double-crediting.

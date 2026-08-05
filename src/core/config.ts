@@ -27,6 +27,14 @@ const EnvSchema = Type.Object({
   CLOUD_TASKS_HANDLER_BASE_URL: Type.String({ default: 'http://localhost:3001' }),
   CLOUD_TASKS_SERVICE_ACCOUNT_EMAIL: Type.Optional(Type.String()),
 
+  // Data Hub artifacts use a deterministic filesystem adapter in tests/development and GCS in
+  // production. Public download links are short-lived and never expose filesystem paths.
+  DATAHUB_STORAGE_DRIVER: Type.Union([Type.Literal('local-test'), Type.Literal('gcs')], { default: 'local-test' }),
+  DATAHUB_LOCAL_STORAGE_PATH: Type.String({ default: '.datahub-artifacts' }),
+  DATAHUB_GCS_BUCKET: Type.Optional(Type.String()),
+  DATAHUB_ARTIFACT_TTL_SECONDS: Type.Integer({ default: 86400, minimum: 60 }),
+  DATAHUB_PUBLIC_BASE_URL: Type.String({ default: 'http://localhost:3001' }),
+
   // OAuth social login (B0.2). All optional so the app boots without OAuth configured; the
   // OAuth service raises `provider_not_configured` at request time for an unconfigured provider.
   OAUTH_BASE_URL: Type.String({ default: 'http://localhost:3001' }),
@@ -92,6 +100,11 @@ export function createConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     CLOUD_TASKS_QUEUE_NAME: env.CLOUD_TASKS_QUEUE_NAME,
     CLOUD_TASKS_HANDLER_BASE_URL: env.CLOUD_TASKS_HANDLER_BASE_URL,
     CLOUD_TASKS_SERVICE_ACCOUNT_EMAIL: env.CLOUD_TASKS_SERVICE_ACCOUNT_EMAIL,
+    DATAHUB_STORAGE_DRIVER: env.DATAHUB_STORAGE_DRIVER,
+    DATAHUB_LOCAL_STORAGE_PATH: env.DATAHUB_LOCAL_STORAGE_PATH,
+    DATAHUB_GCS_BUCKET: env.DATAHUB_GCS_BUCKET,
+    DATAHUB_ARTIFACT_TTL_SECONDS: env.DATAHUB_ARTIFACT_TTL_SECONDS,
+    DATAHUB_PUBLIC_BASE_URL: env.DATAHUB_PUBLIC_BASE_URL,
     OAUTH_BASE_URL: env.OAUTH_BASE_URL,
     GOOGLE_CLIENT_ID: env.GOOGLE_CLIENT_ID,
     GOOGLE_CLIENT_SECRET: env.GOOGLE_CLIENT_SECRET,
@@ -132,6 +145,9 @@ export function createConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const parsed = converted as Static<typeof EnvSchema>;
   if (parsed.TASK_QUEUE_DRIVER === 'cloud' && parsed.GCP_PROJECT_ID.trim().length === 0) {
     throw new Error('Invalid environment configuration:\n  /GCP_PROJECT_ID: required when TASK_QUEUE_DRIVER=cloud');
+  }
+  if (parsed.DATAHUB_STORAGE_DRIVER === 'gcs' && !parsed.DATAHUB_GCS_BUCKET) {
+    throw new Error('Invalid environment configuration:\n  /DATAHUB_GCS_BUCKET: required when DATAHUB_STORAGE_DRIVER=gcs');
   }
   if (parsed.EMBEDDINGS_PROVIDER === 'openai' && !parsed.OPENAI_API_KEY) {
     throw new Error('Invalid environment configuration:\n  /OPENAI_API_KEY: required when EMBEDDINGS_PROVIDER=openai');

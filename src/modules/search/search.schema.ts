@@ -32,6 +32,13 @@ export const CatalogSearchItem = Type.Object({
   trustLevel: Type.Union([Type.Literal('official'), Type.Literal('known_catalog'), Type.Literal('unknown')]),
   format: Type.Optional(Type.String()),
   license: Type.Optional(Type.String()),
+  attribution: Type.Optional(Type.String()),
+  serviceUri: Type.Optional(Type.String()),
+  sourceId: Type.Optional(Type.String()),
+  endpointId: Type.Optional(Type.String()),
+  catalogRecordId: Type.Optional(Type.String()),
+  typeName: Type.Optional(Type.String()),
+  registryFirst: Type.Optional(Type.Boolean()),
   reason: Type.String(),
   publishedAt: Type.Optional(Type.String()),
 });

@@ -4,7 +4,7 @@ import { Type } from 'typebox';
 import { unauthorized } from '../../core/errors.js';
 import type { AppConfig } from '../../core/config.js';
 import type { BillingEventProcessor } from '../billing/billing.webhook.js';
-import type { BillingWebhookTask, GisRunTask, IndexEmbeddingTask, IndexPurgeTask } from '../../core/tasks.js';
+import type { BillingWebhookTask, DataHubExtractTask, GisRunTask, IndexEmbeddingTask, IndexPurgeTask } from '../../core/tasks.js';
 import type { CreditsGrantRunner } from '../credits/credits-grant.js';
 import type { PricingSyncService } from '../pricing/pricing-sync.service.js';
 
@@ -18,6 +18,7 @@ const BillingWebhookTaskBody = Type.Object({
 const EmptyTaskBody = Type.Object({});
 const UnknownTaskBody = Type.Record(Type.String(), Type.Unknown());
 const GisRunTaskBody = Type.Object({ runId: Type.String() });
+const DataHubExtractTaskBody = Type.Object({ jobId: Type.String(), typeName: Type.String() });
 
 function requireTaskAuth(config: AppConfig) {
   return async (request: FastifyRequest): Promise<void> => {
@@ -36,6 +37,7 @@ export function createTaskRoutes(deps: {
   processIndexPurge: (task: IndexPurgeTask) => Promise<void>;
   processGisRun: (task: GisRunTask) => Promise<void>;
   runPricingSync: PricingSyncService['run'];
+  processDataHubExtract: (task: DataHubExtractTask) => Promise<void>;
 }): FastifyPluginAsync {
   return async (fastify) => {
     const app = fastify.withTypeProvider<TypeBoxTypeProvider>();
@@ -127,6 +129,24 @@ export function createTaskRoutes(deps: {
       },
       async () => {
         await deps.runPricingSync();
+        return { ok: true };
+      },
+    );
+
+    app.post(
+      '/datahub-extract',
+      {
+        preHandler: taskAuth,
+        config: { rateLimit: false },
+        schema: {
+          tags: ['internal'],
+          summary: 'Process an asynchronous Data Hub WFS extraction',
+          body: DataHubExtractTaskBody,
+          response: { 200: TaskOkResponse },
+        },
+      },
+      async (request) => {
+        await deps.processDataHubExtract(request.body);
         return { ok: true };
       },
     );

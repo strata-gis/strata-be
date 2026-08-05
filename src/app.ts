@@ -83,6 +83,10 @@ import { createPublicApiRepository } from './modules/public-api/public-api.repos
 import { createPublicApiRoutes } from './modules/public-api/public-api.routes.js';
 import { createPublicApiService } from './modules/public-api/public-api.service.js';
 import type { AccessTokenPayload } from './modules/auth/auth.types.js';
+import { createArtifactStorage, type ArtifactStorage } from './modules/datahub/artifact-storage.js';
+import { createDataHubRepository } from './modules/datahub/datahub.repository.js';
+import { createDataHubRoutes } from './modules/datahub/datahub.routes.js';
+import { createDataHubService } from './modules/datahub/datahub.service.js';
 
 export interface AppDeps {
   config: AppConfig;
@@ -99,6 +103,8 @@ export interface AppDeps {
   onWebhookEnqueue?: (job: BillingWebhookTask) => Promise<void>;
   /** Test seam: override the OpenRouter catalog fetch so pricing-sync tests never hit the network. */
   fetchOpenRouterModels?: typeof fetchOpenRouterModels;
+  /** Test seam for deterministic in-memory or filesystem Data Hub artifacts. */
+  artifactStorage?: ArtifactStorage;
 }
 
 function buildLoggerOptions(config: AppConfig) {
@@ -210,12 +216,25 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
     authorize: authorizeWorkspace,
   });
   const galleryService = createGalleryService({ repo: createGalleryRepository(prisma) });
+  const webSearchProvider = createWebSearchProvider(config);
+  const dataHubService = createDataHubService({
+    repo: createDataHubRepository(prisma),
+    storage: deps.artifactStorage ?? createArtifactStorage(config),
+    taskQueue,
+    creditsService,
+    featureFlagsService,
+    pricingRepo,
+    eventsService,
+    fallbackSearch: webSearchProvider,
+    artifactTtlSeconds: config.DATAHUB_ARTIFACT_TTL_SECONDS,
+  });
   const searchService = createSearchService({
-    provider: createWebSearchProvider(config),
+    provider: webSearchProvider,
     featureFlagsService,
     creditsService,
     eventsService,
     pricingRepo,
+    dataHubSearch: dataHubService.search,
   });
   const fetchService = createFetchService({
     provider: createWebFetchProvider(config),
@@ -267,6 +286,7 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(createFetchRoutes({ fetchService }), { prefix: '/v1' });
   await app.register(createEnterpriseRoutes({ enterpriseService }), { prefix: '/v1' });
   await app.register(createPublicApiRoutes({ publicApiService }), { prefix: '/v1' });
+  await app.register(createDataHubRoutes({ dataHubService }), { prefix: '/v1/datahub' });
   await app.register(
     createTaskRoutes({
       config,
@@ -276,6 +296,7 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
       processIndexPurge: indexService.processPurgeTask,
       processGisRun: publicApiService.processGisRun,
       runPricingSync: pricingSyncService.run,
+      processDataHubExtract: dataHubService.processExtract,
     }),
     { prefix: '/internal/tasks' },
   );
