@@ -186,10 +186,11 @@ export function createDataHubService(deps: {
 
     async requestExtract(user: UserContext, input: {
       endpointId: string; catalogRecordId?: string; typeName: string; bbox: number[]; format: 'geojson';
-    }) {
+    } & ManagedToolContext) {
       if (!(await featureFlagsService.isToolAllowedForTier(user.tier, 'datahub_extract'))) {
         throw forbidden(`Tool datahub_extract is not available for tier ${user.tier}`, 'tool_not_allowed');
       }
+      await authorizeManagedTool(deps.auditService, user, 'datahub_extract', input);
       const bbox = validateBbox(input.bbox);
       const endpoint = await repo.findEndpoint(input.endpointId);
       if (!endpoint) throw notFound('Data source endpoint not found', 'datahub_endpoint_not_found');

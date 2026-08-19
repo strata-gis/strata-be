@@ -135,7 +135,13 @@ describe('Data Hub routes', () => {
       method: 'POST',
       url: '/v1/datahub/extract',
       headers: { authorization: `Bearer ${token}` },
-      payload: { endpointId, typeName: 'boundaries', bbox: [9, 45, 10, 46], format: 'geojson' },
+      payload: {
+        endpointId,
+        typeName: 'boundaries',
+        bbox: [9, 45, 10, 46],
+        format: 'geojson',
+        agent_mode: 'auto_edit',
+      },
     });
     expect(queued.statusCode).toBe(202);
     // Process through the authenticated internal route, matching the Cloud Tasks payload contract.
@@ -169,7 +175,7 @@ describe('Data Hub routes', () => {
     expect(JSON.parse(stored.toString())).toMatchObject({ type: 'FeatureCollection' });
   });
 
-  it('accepts extract agent context without applying gateway policy', async () => {
+  it('denies extract in plan mode even with desktop agent context', async () => {
     const queued = await app.inject({
       method: 'POST',
       url: '/v1/datahub/extract',
@@ -180,8 +186,96 @@ describe('Data Hub routes', () => {
         bbox: [9, 45, 10, 46],
         format: 'geojson',
         agent_mode: 'plan',
-        agentRunId: 'run_extract_plan',
         agentClientSessionId: 'desktop_extract_1',
+      },
+    });
+    expect(queued.statusCode).toBe(403);
+    expect(queued.json().error).toBe('agent_mode_forbids_tools');
+  });
+
+  it('denies extract without agent_mode as mutating-in-ask', async () => {
+    const queued = await app.inject({
+      method: 'POST',
+      url: '/v1/datahub/extract',
+      headers: { authorization: `Bearer ${token}` },
+      payload: { endpointId, typeName: 'boundaries', bbox: [9, 45, 10, 46], format: 'geojson' },
+    });
+    expect(queued.statusCode).toBe(403);
+    expect(queued.json().error).toBe('agent_mode_forbids_edits');
+  });
+
+  it('queues extract with auto_edit and desktop agent context', async () => {
+    const queued = await app.inject({
+      method: 'POST',
+      url: '/v1/datahub/extract',
+      headers: { authorization: `Bearer ${token}` },
+      payload: {
+        endpointId,
+        typeName: 'boundaries',
+        bbox: [9, 45, 10, 46],
+        format: 'geojson',
+        agent_mode: 'auto_edit',
+        agentClientSessionId: 'desktop_extract_auto',
+      },
+    });
+    expect(queued.statusCode).toBe(202);
+    expect(queued.json().status).toBeTruthy();
+  });
+
+  it('requires an approved ask_before_edits run before extract', async () => {
+    const clientSessionId = 'desktop_extract_approval';
+    const pending = await app.inject({
+      method: 'POST',
+      url: '/v1/agents/runs',
+      headers: { authorization: `Bearer ${token}` },
+      payload: {
+        mode: 'ask_before_edits',
+        model: 'managed-plan',
+        tools: ['datahub_extract'],
+        clientSessionId,
+      },
+    });
+    expect(pending.statusCode).toBe(200);
+    expect(pending.json()).toMatchObject({ mode: 'ask_before_edits', status: 'approval_required' });
+
+    const denied = await app.inject({
+      method: 'POST',
+      url: '/v1/datahub/extract',
+      headers: { authorization: `Bearer ${token}` },
+      payload: {
+        endpointId,
+        typeName: 'boundaries',
+        bbox: [9, 45, 10, 46],
+        format: 'geojson',
+        agent_mode: 'ask_before_edits',
+        agentRunId: pending.json().id,
+        agentClientSessionId: clientSessionId,
+      },
+    });
+    expect(denied.statusCode).toBe(403);
+    expect(denied.json().error).toBe('agent_approval_required');
+
+    const approved = await app.inject({
+      method: 'POST',
+      url: `/v1/agents/runs/${pending.json().id}/approve`,
+      headers: { authorization: `Bearer ${token}` },
+      payload: { clientSessionId },
+    });
+    expect(approved.statusCode).toBe(200);
+    expect(approved.json().status).toBe('approved');
+
+    const queued = await app.inject({
+      method: 'POST',
+      url: '/v1/datahub/extract',
+      headers: { authorization: `Bearer ${token}` },
+      payload: {
+        endpointId,
+        typeName: 'boundaries',
+        bbox: [9, 45, 10, 46],
+        format: 'geojson',
+        agent_mode: 'ask_before_edits',
+        agentRunId: pending.json().id,
+        agentClientSessionId: clientSessionId,
       },
     });
     expect(queued.statusCode).toBe(202);

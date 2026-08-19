@@ -1,5 +1,6 @@
 import type { UserContext } from '../auth/auth.types.js';
 import type { AgentsService } from './agents.service.js';
+import { resolveManagedModelRoute } from '../gateway/gateway.model-routing.js';
 
 export interface ManagedToolContext {
   agent_mode?: string;
@@ -18,7 +19,7 @@ export async function authorizeManagedTool(
   await authorize?.authorizeGatewayRequest(user, {
     mode: input.agent_mode ?? input.agentMode,
     runId: input.agentRunId,
-    model: 'managed-plan',
+    model: resolveManagedModelRoute(user.tier, 'managed-plan').primaryModel,
     tools: [tool],
     clientSessionId: input.agentClientSessionId,
     workspaceId: input.workspaceId,
