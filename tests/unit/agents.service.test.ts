@@ -18,12 +18,24 @@ const PRESETS = [
   { mode: 'editor', label: 'Editor', allowedTools: [...ALL_TOOL_IDS], allowedModels: [], scope: 'global' },
 ];
 
-function makeService(allowedTools = ['run_python', 'web_search', 'echo']) {
+function makeService(
+  allowedTools = ['run_python', 'web_search', 'echo'],
+  options: { sessionTtlMs?: number; sessionMaxAgeMs?: number; now?: () => Date } = {},
+) {
   const repo = {
     listPresets: vi.fn(async () => PRESETS),
     findRun: vi.fn(async () => null),
+    listSessionRuns: vi.fn(async () => []),
     createAuditEvent: vi.fn(async (input: { type: string }) => ({ id: 'audit_1', ...input })),
-    createRun: vi.fn(async (input: { requestedTools: string[]; status: string; mode: string; metadata: unknown }) => ({
+    createRun: vi.fn(async (input: {
+      requestedTools: string[];
+      status: string;
+      mode: string;
+      metadata: unknown;
+      expiresAt?: Date;
+      maxExpiresAt?: Date;
+      clientSessionId?: string;
+    }) => ({
       id: 'run_1',
       workspaceId: null,
       mode: input.mode,
@@ -31,12 +43,26 @@ function makeService(allowedTools = ['run_python', 'web_search', 'echo']) {
       model: 'google/gemini-3.5-flash',
       requestedTools: input.requestedTools,
       approvedAt: null,
-      clientSessionId: null,
-      expiresAt: null,
+      clientSessionId: input.clientSessionId ?? null,
+      expiresAt: input.expiresAt ?? null,
+      maxExpiresAt: input.maxExpiresAt ?? null,
       completedAt: null,
       revokedAt: null,
     })),
-    updateRun: vi.fn(),
+    updateRun: vi.fn(async (id: string, data: Record<string, unknown>) => ({
+      id,
+      workspaceId: null,
+      mode: 'ask_before_edits',
+      status: data.status ?? 'expired',
+      model: 'google/gemini-3.5-flash',
+      requestedTools: ['run_python'],
+      approvedAt: data.approvedAt ?? null,
+      clientSessionId: 'desktop_1',
+      expiresAt: data.expiresAt ?? null,
+      maxExpiresAt: null,
+      completedAt: data.completedAt ?? null,
+      revokedAt: data.revokedAt ?? null,
+    })),
     extendSessionRuns: vi.fn(),
     revokeSessionRuns: vi.fn(),
   };
@@ -51,6 +77,7 @@ function makeService(allowedTools = ['run_python', 'web_search', 'echo']) {
     repo: repo as never,
     featureFlagsService: featureFlagsService as never,
     authorize: authorize as never,
+    ...options,
   });
   return { service, repo };
 }
@@ -142,5 +169,58 @@ describe('agents.service createRun', () => {
     expect(run.requestedTools).toContain('web_search');
     expect(run.requestedTools).not.toContain('run_python');
     expect(run.status).toBe('approved');
+  });
+});
+
+describe('agents.service run lifecycle', () => {
+  it('rejects approve after complete', async () => {
+    const { service, repo } = makeService();
+    repo.findRun.mockResolvedValue({
+      id: 'run_1',
+      workspaceId: null,
+      mode: 'ask_before_edits',
+      status: 'completed',
+      model: 'google/gemini-3.5-flash',
+      requestedTools: ['run_python'],
+      approvedAt: new Date(),
+      clientSessionId: 'desktop_1',
+      expiresAt: new Date(Date.now() + 60_000),
+      maxExpiresAt: new Date(Date.now() + 3_600_000),
+      completedAt: new Date(),
+      revokedAt: null,
+    });
+    await expect(service.approveRun(user, 'run_1', 'desktop_1')).rejects.toSatisfy(
+      (error: unknown) => isAppError(error) && error.statusCode === 409 && error.code === 'agent_run_invalid_transition',
+    );
+  });
+
+  it('expires the session on heartbeat after max age', async () => {
+    let now = new Date('2026-01-01T00:00:00Z');
+    const { service, repo } = makeService(['run_python', 'web_search', 'echo'], {
+      sessionTtlMs: 500,
+      sessionMaxAgeMs: 1_000,
+      now: () => now,
+    });
+    repo.listSessionRuns.mockResolvedValue([
+      {
+        id: 'run_1',
+        workspaceId: null,
+        mode: 'ask_before_edits',
+        status: 'approved',
+        model: 'google/gemini-3.5-flash',
+        requestedTools: ['run_python'],
+        approvedAt: now,
+        clientSessionId: 'desktop_1',
+        expiresAt: new Date(now.getTime() + 500),
+        maxExpiresAt: new Date(now.getTime() + 1_000),
+        completedAt: null,
+        revokedAt: null,
+      },
+    ]);
+    now = new Date(now.getTime() + 2_000);
+    await expect(service.heartbeatSession(user, 'desktop_1')).rejects.toSatisfy(
+      (error: unknown) => isAppError(error) && error.statusCode === 403 && error.code === 'agent_run_expired',
+    );
+    expect(repo.updateRun).toHaveBeenCalledWith('run_1', expect.objectContaining({ status: 'expired' }));
   });
 });

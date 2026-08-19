@@ -737,6 +737,15 @@ enum IndexJobStatus {
   failed
 }
 
+enum AgentRunStatus {
+  blocked
+  approval_required
+  approved
+  completed
+  revoked
+  expired
+}
+
 model IndexedFile {
   id            String            @id @default(cuid())
   workspaceId   String
@@ -901,17 +910,18 @@ model AgentPreset {
 }
 
 model AgentRun {
-  id              String    @id @default(cuid())
+  id              String         @id @default(cuid())
   userId          String
-  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user            User           @relation(fields: [userId], references: [id], onDelete: Cascade)
   workspaceId     String?
   mode            String
-  status          String
+  status          AgentRunStatus
   model           String?
-  requestedTools  String[]  @default([])
+  requestedTools  String[]       @default([])
   approvedAt      DateTime?
   clientSessionId String?
   expiresAt       DateTime?
+  maxExpiresAt    DateTime?
   completedAt     DateTime?
   revokedAt       DateTime?
   metadata        Json?
@@ -922,6 +932,7 @@ model AgentRun {
   @@index([userId, createdAt])
   @@index([userId, clientSessionId, status])
   @@index([expiresAt])
+  @@index([maxExpiresAt])
   @@map("agent_runs")
 }
 

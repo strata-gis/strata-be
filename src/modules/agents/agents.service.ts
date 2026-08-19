@@ -1,7 +1,8 @@
-import { badRequest, forbidden, notFound } from '../../core/errors.js';
+import { badRequest, conflict, forbidden, notFound } from '../../core/errors.js';
 import { toJsonValue } from '../../core/json.js';
 import { hasForbiddenContent } from '../../core/privacy.js';
 import { isMutatingTool, normalizeAllowedTools } from '../../core/tools.js';
+import type { AgentRunStatus } from '../../generated/prisma/index.js';
 import type { UserContext } from '../auth/auth.types.js';
 import type { FeatureFlagsService } from '../feature-flags/feature-flags.service.js';
 import type { AgentsRepository } from './agents.repository.js';
@@ -11,7 +12,17 @@ import { resolveManagedModelRoute } from '../gateway/gateway.model-routing.js';
 const MODES = ['reviewer', 'planner', 'editor'];
 const RUNTIME_MODES = ['ask', 'plan', 'ask_before_edits', 'auto_edit'];
 const TOOL_CATALOG_VERSION = 7;
-const AGENT_SESSION_TTL_MS = 2 * 60_000;
+const DEFAULT_SESSION_TTL_MS = 15 * 60_000;
+const DEFAULT_SESSION_MAX_AGE_MS = 4 * 60 * 60_000;
+const TERMINAL: ReadonlySet<AgentRunStatus> = new Set(['completed', 'revoked', 'expired']);
+const TRANSITIONS: Record<AgentRunStatus, readonly AgentRunStatus[]> = {
+  blocked: ['revoked', 'expired'],
+  approval_required: ['approved', 'revoked', 'expired'],
+  approved: ['completed', 'revoked', 'expired'],
+  completed: [],
+  revoked: [],
+  expired: [],
+};
 
 function normalizeMode(mode?: string): string {
   if (mode === 'reviewer') return 'ask';
@@ -27,7 +38,7 @@ function presetModeForRuntime(mode: string): string {
   return 'editor';
 }
 
-function runStatus(mode: string, tools: string[]): string {
+function runStatus(mode: string, tools: string[]): AgentRunStatus {
   const mutating = tools.some(isMutatingTool);
   if (mode === 'plan' && tools.length > 0) return 'blocked';
   if (mode === 'ask' && mutating) return 'blocked';
@@ -35,11 +46,25 @@ function runStatus(mode: string, tools: string[]): string {
   return 'approved';
 }
 
+function assertTransition(from: AgentRunStatus, to: AgentRunStatus): void {
+  if (from === to) return;
+  if (!TRANSITIONS[from].includes(to)) {
+    throw conflict(`Cannot transition agent run from ${from} to ${to}`, 'agent_run_invalid_transition');
+  }
+}
+
+function isStale(run: { expiresAt: Date | null; maxExpiresAt: Date | null; status: AgentRunStatus }, now: Date): boolean {
+  if (TERMINAL.has(run.status)) return false;
+  if (run.maxExpiresAt && run.maxExpiresAt <= now) return true;
+  if (run.expiresAt && run.expiresAt <= now) return true;
+  return false;
+}
+
 function toRun(row: {
   id: string;
   workspaceId: string | null;
   mode: string;
-  status: string;
+  status: AgentRunStatus;
   model: string | null;
   requestedTools: string[];
   approvedAt: Date | null;
@@ -67,8 +92,14 @@ export function createAgentsService(deps: {
   repo: AgentsRepository;
   featureFlagsService: FeatureFlagsService;
   authorize: WorkspaceAuthorizer;
+  sessionTtlMs?: number;
+  sessionMaxAgeMs?: number;
+  now?: () => Date;
 }) {
   const { repo, featureFlagsService, authorize } = deps;
+  const sessionTtlMs = deps.sessionTtlMs ?? DEFAULT_SESSION_TTL_MS;
+  const sessionMaxAgeMs = deps.sessionMaxAgeMs ?? DEFAULT_SESSION_MAX_AGE_MS;
+  const clock = deps.now ?? (() => new Date());
 
   function scopedPreset(
     preset: { mode: string; label: string; allowedTools: string[]; allowedModels: string[] },
@@ -111,6 +142,11 @@ export function createAgentsService(deps: {
     return { id: event.id };
   }
 
+  async function expireRun(run: { id: string; status: AgentRunStatus }) {
+    assertTransition(run.status, 'expired');
+    return repo.updateRun(run.id, { status: 'expired', revokedAt: clock() });
+  }
+
   return {
     async list(user: UserContext) {
       const [features, presets] = await Promise.all([
@@ -151,7 +187,9 @@ export function createAgentsService(deps: {
         throw badRequest('Ask-before-edits runs require model and clientSessionId', 'agent_run_binding_required');
       }
       if (input.workspaceId) await authorize(user, input.workspaceId, mutating ? 'write' : 'read');
-      const expiresAt = mode === 'ask_before_edits' && mutating ? new Date(Date.now() + AGENT_SESSION_TTL_MS) : undefined;
+      const now = clock();
+      const maxExpiresAt = new Date(now.getTime() + sessionMaxAgeMs);
+      const expiresAt = mode === 'ask_before_edits' && mutating ? new Date(now.getTime() + sessionTtlMs) : undefined;
       const row = await repo.createRun({
         userId: user.id,
         workspaceId: input.workspaceId,
@@ -161,6 +199,7 @@ export function createAgentsService(deps: {
         requestedTools,
         clientSessionId: input.clientSessionId,
         expiresAt,
+        maxExpiresAt,
         metadata: toJsonValue({ tier: user.tier, presetMode }),
       });
       await audit(user, { type: 'agent_run_created', outcome: status, metadata: { mode, presetMode, toolCount: requestedTools.length } })
@@ -172,12 +211,17 @@ export function createAgentsService(deps: {
       const run = await repo.findRun(user.id, id);
       if (!run) throw notFound('Agent run not found', 'agent_run_not_found');
       if (run.clientSessionId !== clientSessionId) throw forbidden('Agent run session does not match', 'agent_run_session_mismatch');
-      if (run.expiresAt && run.expiresAt <= new Date()) throw forbidden('Agent run has expired', 'agent_run_expired');
-      if (run.status !== 'approval_required') return toRun(run);
+      const now = clock();
+      if (isStale(run, now)) {
+        await expireRun(run);
+        throw forbidden('Agent run has expired', 'agent_run_expired');
+      }
+      if (run.status === 'approved') return toRun(run);
+      assertTransition(run.status, 'approved');
       const approved = await repo.updateRun(id, {
         status: 'approved',
-        approvedAt: new Date(),
-        expiresAt: new Date(Date.now() + AGENT_SESSION_TTL_MS),
+        approvedAt: now,
+        expiresAt: new Date(now.getTime() + sessionTtlMs),
       });
       await audit(user, { type: 'agent_run_approved', outcome: 'approved', metadata: { mode: run.mode } })
         .catch(() => undefined);
@@ -188,26 +232,43 @@ export function createAgentsService(deps: {
       const run = await repo.findRun(user.id, id);
       if (!run) throw notFound('Agent run not found', 'agent_run_not_found');
       if (run.clientSessionId !== clientSessionId) throw forbidden('Agent run session does not match', 'agent_run_session_mismatch');
-      return toRun(await repo.updateRun(id, { status: 'completed', completedAt: new Date() }));
+      const now = clock();
+      if (isStale(run, now)) {
+        await expireRun(run);
+        throw forbidden('Agent run has expired', 'agent_run_expired');
+      }
+      if (run.status === 'completed') return toRun(run);
+      assertTransition(run.status, 'completed');
+      return toRun(await repo.updateRun(id, { status: 'completed', completedAt: now }));
     },
 
     async heartbeatSession(user: UserContext, clientSessionId: string) {
-      const now = new Date();
-      const expiresAt = new Date(now.getTime() + AGENT_SESSION_TTL_MS);
+      const now = clock();
+      const runs = await repo.listSessionRuns(user.id, clientSessionId);
+      const stale = runs.filter((run) => isStale(run, now));
+      if (stale.length > 0) {
+        await Promise.all(stale.map((run) => expireRun(run)));
+        throw forbidden('Agent run has expired', 'agent_run_expired');
+      }
+      const expiresAt = new Date(now.getTime() + sessionTtlMs);
       await repo.extendSessionRuns(user.id, clientSessionId, now, expiresAt);
       return { expiresAt: expiresAt.toISOString() };
     },
 
     async closeSession(user: UserContext, clientSessionId: string) {
-      await repo.revokeSessionRuns(user.id, clientSessionId, new Date());
+      await repo.revokeSessionRuns(user.id, clientSessionId, clock());
     },
 
     async authorizeGatewayRequest(user: UserContext, input: { mode?: string; runId?: string; model: string; tools: string[]; clientSessionId?: string; workspaceId?: string }) {
       const mode = normalizeMode(input.mode);
       const mutating = input.tools.filter(isMutatingTool);
       if (input.workspaceId) await authorize(user, input.workspaceId, mutating.length > 0 ? 'write' : 'read');
-      const run = input.runId ? await repo.findRun(user.id, input.runId) : null;
+      let run = input.runId ? await repo.findRun(user.id, input.runId) : null;
       if (input.runId && !run) throw notFound('Agent run not found', 'agent_run_not_found');
+      if (run && isStale(run, clock())) {
+        run = await expireRun(run);
+        throw forbidden('Agent run has expired', 'agent_run_expired');
+      }
       if (mode === 'ask_before_edits' && mutating.length > 0 && (!run || run.mode !== 'ask_before_edits')) {
         throw forbidden('Update Strata Desktop to approve this agent task', 'agent_client_upgrade_required');
       }
@@ -215,6 +276,9 @@ export function createAgentsService(deps: {
       if (run?.status === 'blocked') {
         await audit(user, { type: 'policy_denied', outcome: 'blocked', metadata: { mode: effectiveMode, reason: 'run_blocked' } });
         throw forbidden('Agent run is blocked by policy', 'agent_run_blocked');
+      }
+      if (run?.status === 'expired' || run?.status === 'revoked') {
+        throw forbidden('Agent run is no longer active', 'agent_run_inactive');
       }
       if (effectiveMode === 'plan' && input.tools.length > 0) {
         await audit(user, { type: 'policy_denied', outcome: 'denied', metadata: { mode: effectiveMode, reason: 'plan_no_tools' } });
@@ -233,7 +297,7 @@ export function createAgentsService(deps: {
         if (!input.clientSessionId || run.clientSessionId !== input.clientSessionId) {
           throw forbidden('Agent run session does not match', 'agent_run_session_mismatch');
         }
-        if (!run.expiresAt || run.expiresAt <= new Date()) throw forbidden('Agent run has expired', 'agent_run_expired');
+        if (!run.expiresAt || run.expiresAt <= clock()) throw forbidden('Agent run has expired', 'agent_run_expired');
         if (run.revokedAt || run.completedAt) throw forbidden('Agent run is no longer active', 'agent_run_inactive');
         if (run.model !== input.model) throw forbidden('Agent run model does not match', 'agent_run_model_mismatch');
         if ((run.workspaceId ?? undefined) !== input.workspaceId) throw forbidden('Agent run workspace does not match', 'agent_run_workspace_mismatch');

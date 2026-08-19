@@ -1,4 +1,4 @@
-import type { Prisma } from '../../generated/prisma/index.js';
+import type { Prisma, AgentRunStatus } from '../../generated/prisma/index.js';
 import type { Database } from '../../core/prisma.js';
 
 export function createAgentsRepository(prisma: Database) {
@@ -11,11 +11,12 @@ export function createAgentsRepository(prisma: Database) {
       userId: string;
       workspaceId?: string;
       mode: string;
-      status: string;
+      status: AgentRunStatus;
       model?: string;
       requestedTools: string[];
       clientSessionId?: string;
       expiresAt?: Date;
+      maxExpiresAt?: Date;
       metadata?: Prisma.InputJsonValue;
     }) {
       return prisma.agentRun.create({ data: input });
@@ -25,13 +26,30 @@ export function createAgentsRepository(prisma: Database) {
       return prisma.agentRun.findFirst({ where: { id, userId } });
     },
 
-    updateRun(id: string, data: { status?: string; approvedAt?: Date; expiresAt?: Date; completedAt?: Date; revokedAt?: Date }) {
+    listSessionRuns(userId: string, clientSessionId: string) {
+      return prisma.agentRun.findMany({ where: { userId, clientSessionId } });
+    },
+
+    updateRun(id: string, data: {
+      status?: AgentRunStatus;
+      approvedAt?: Date;
+      expiresAt?: Date;
+      maxExpiresAt?: Date;
+      completedAt?: Date;
+      revokedAt?: Date;
+    }) {
       return prisma.agentRun.update({ where: { id }, data });
     },
 
     extendSessionRuns(userId: string, clientSessionId: string, now: Date, expiresAt: Date) {
       return prisma.agentRun.updateMany({
-        where: { userId, clientSessionId, status: { in: ['approval_required', 'approved'] }, expiresAt: { gt: now } },
+        where: {
+          userId,
+          clientSessionId,
+          status: { in: ['approval_required', 'approved'] },
+          expiresAt: { gt: now },
+          OR: [{ maxExpiresAt: null }, { maxExpiresAt: { gt: now } }],
+        },
         data: { expiresAt },
       });
     },

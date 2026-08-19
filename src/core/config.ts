@@ -77,6 +77,8 @@ const EnvSchema = Type.Object({
   // Jina Reader works keyless at a lower rate limit, so the key stays optional even with provider=jina.
   WEB_FETCH_PROVIDER: Type.Union([Type.Literal('local-test'), Type.Literal('jina')], { default: 'local-test' }),
   JINA_API_KEY: Type.Optional(Type.String()),
+  AGENT_SESSION_TTL_MS: Type.Integer({ default: 15 * 60_000, minimum: 1_000 }),
+  AGENT_SESSION_MAX_AGE_MS: Type.Integer({ default: 4 * 60 * 60_000, minimum: 1_000 }),
 });
 
 export type AppConfig = Static<typeof EnvSchema> & {
@@ -130,6 +132,8 @@ export function createConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     SERPER_API_KEY: env.SERPER_API_KEY,
     WEB_FETCH_PROVIDER: env.WEB_FETCH_PROVIDER,
     JINA_API_KEY: env.JINA_API_KEY,
+    AGENT_SESSION_TTL_MS: env.AGENT_SESSION_TTL_MS,
+    AGENT_SESSION_MAX_AGE_MS: env.AGENT_SESSION_MAX_AGE_MS,
   };
 
   const withDefaults = Value.Default(EnvSchema, raw);

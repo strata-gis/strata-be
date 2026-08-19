@@ -194,6 +194,8 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
     repo: createAgentsRepository(prisma),
     featureFlagsService,
     authorize: authorizeWorkspace,
+    sessionTtlMs: config.AGENT_SESSION_TTL_MS,
+    sessionMaxAgeMs: config.AGENT_SESSION_MAX_AGE_MS,
   });
   const workspacesService = createWorkspacesService({
     repo: workspacesRepository,

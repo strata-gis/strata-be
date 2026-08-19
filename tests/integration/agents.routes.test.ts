@@ -279,6 +279,40 @@ describe('managed agent policies', () => {
     expect(legacy.json().error).toBe('agent_client_upgrade_required');
   });
 
+  it('rejects approving a completed run', async () => {
+    const clientSessionId = 'desktop-complete-session';
+    const gatedRun = await app.inject({
+      method: 'POST',
+      url: '/v1/agents/runs',
+      headers: auth(),
+      payload: { mode: 'ask_before_edits', model: 'managed-plan', tools: ['run_python'], clientSessionId },
+    });
+    expect(gatedRun.statusCode).toBe(200);
+    const approved = await app.inject({
+      method: 'POST',
+      url: `/v1/agents/runs/${gatedRun.json().id}/approve`,
+      headers: auth(),
+      payload: { clientSessionId },
+    });
+    expect(approved.statusCode).toBe(200);
+    const completed = await app.inject({
+      method: 'POST',
+      url: `/v1/agents/runs/${gatedRun.json().id}/complete`,
+      headers: auth(),
+      payload: { clientSessionId },
+    });
+    expect(completed.statusCode).toBe(200);
+    expect(completed.json().status).toBe('completed');
+    const again = await app.inject({
+      method: 'POST',
+      url: `/v1/agents/runs/${gatedRun.json().id}/approve`,
+      headers: auth(),
+      payload: { clientSessionId },
+    });
+    expect(again.statusCode).toBe(409);
+    expect(again.json().error).toBe('agent_run_invalid_transition');
+  });
+
   it('rejects agent runs for inaccessible workspaces', async () => {
     const response = await app.inject({
       method: 'POST',
