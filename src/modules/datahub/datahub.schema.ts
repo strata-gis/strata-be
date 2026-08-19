@@ -1,5 +1,5 @@
 import { Type } from 'typebox';
-import { CatalogSearchBody, CatalogSearchResponse } from '../search/search.schema.js';
+import { CatalogSearchBody, CatalogSearchResponse, ManagedToolContext } from '../search/search.schema.js';
 
 const NullableString = Type.Union([Type.String(), Type.Null()]);
 const Endpoint = Type.Object({
@@ -36,18 +36,21 @@ export const DataHubSearchBody = Type.Intersect([
 ]);
 export const DataHubSearchResponse = CatalogSearchResponse;
 
-export const DataHubExtractBody = Type.Object({
-  endpointId: Type.String({ minLength: 1 }),
-  catalogRecordId: Type.Optional(Type.String({ minLength: 1 })),
-  typeName: Type.String({ minLength: 1, maxLength: 300 }),
-  bbox: Type.Tuple([
-    Type.Number({ minimum: -180, maximum: 180 }),
-    Type.Number({ minimum: -90, maximum: 90 }),
-    Type.Number({ minimum: -180, maximum: 180 }),
-    Type.Number({ minimum: -90, maximum: 90 }),
-  ]),
-  format: Type.Literal('geojson'),
-});
+export const DataHubExtractBody = Type.Intersect([
+  Type.Object({
+    endpointId: Type.String({ minLength: 1 }),
+    catalogRecordId: Type.Optional(Type.String({ minLength: 1 })),
+    typeName: Type.String({ minLength: 1, maxLength: 300 }),
+    bbox: Type.Tuple([
+      Type.Number({ minimum: -180, maximum: 180 }),
+      Type.Number({ minimum: -90, maximum: 90 }),
+      Type.Number({ minimum: -180, maximum: 180 }),
+      Type.Number({ minimum: -90, maximum: 90 }),
+    ]),
+    format: Type.Literal('geojson'),
+  }),
+  ManagedToolContext,
+]);
 
 export const DataHubExtractResponse = Type.Object({
   id: Type.String(),

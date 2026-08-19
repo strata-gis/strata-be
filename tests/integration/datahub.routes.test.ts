@@ -168,4 +168,23 @@ describe('Data Hub routes', () => {
     const stored = [...files.values()][0]!;
     expect(JSON.parse(stored.toString())).toMatchObject({ type: 'FeatureCollection' });
   });
+
+  it('accepts extract agent context without applying gateway policy', async () => {
+    const queued = await app.inject({
+      method: 'POST',
+      url: '/v1/datahub/extract',
+      headers: { authorization: `Bearer ${token}` },
+      payload: {
+        endpointId,
+        typeName: 'boundaries',
+        bbox: [9, 45, 10, 46],
+        format: 'geojson',
+        agent_mode: 'plan',
+        agentRunId: 'run_extract_plan',
+        agentClientSessionId: 'desktop_extract_1',
+      },
+    });
+    expect(queued.statusCode).toBe(202);
+    expect(queued.json().status).toBeTruthy();
+  });
 });
