@@ -83,6 +83,7 @@ describe('Strata Desktop cloud contract', () => {
     expect(spec.paths['/v1/auth/me'].get.security).toEqual([{ bearerAuth: [] }]);
     expect(spec.paths['/v1/models'].get.responses['200']).toBeDefined();
     expect(spec.paths['/v1/agents/policy'].get.security).toEqual([{ bearerAuth: [] }]);
+    expect(spec.paths['/v1/audit']).toBeUndefined();
 
     const gateway = spec.paths['/ai/messages'].post;
     expect(gateway.security).toEqual([{ bearerAuth: [] }]);

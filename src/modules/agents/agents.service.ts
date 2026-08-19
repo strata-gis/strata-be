@@ -10,14 +10,14 @@ import { resolveManagedModelRoute } from '../gateway/gateway.model-routing.js';
 
 const MODES = ['reviewer', 'planner', 'editor'];
 const RUNTIME_MODES = ['ask', 'plan', 'ask_before_edits', 'auto_edit'];
-const TOOL_CATALOG_VERSION = 6;
+const TOOL_CATALOG_VERSION = 7;
 const AGENT_SESSION_TTL_MS = 2 * 60_000;
 
 function normalizeMode(mode?: string): string {
   if (mode === 'reviewer') return 'ask';
   if (mode === 'planner') return 'plan';
   if (mode === 'editor') return 'auto_edit';
-  return mode ?? 'auto_edit';
+  return mode ?? 'ask';
 }
 
 function runStatus(mode: string, tools: string[]): string {

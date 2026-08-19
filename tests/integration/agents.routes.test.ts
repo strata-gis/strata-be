@@ -59,41 +59,54 @@ afterAll(async () => {
 });
 
 describe('managed agent policies', () => {
-  it('returns presets filtered by tier while tolerating stale plan tool catalogs', async () => {
+  it('scopes presets to Plan.allowedTools and expands aliases without unlocking other tools', async () => {
+    const original = await prisma.plan.findUniqueOrThrow({ where: { tier: 'FREE' } });
     await prisma.plan.update({ where: { tier: 'FREE' }, data: { allowedTools: ['search'] } });
 
-    const agents = await app.inject({ method: 'GET', url: '/v1/agents', headers: auth() });
-    expect(agents.statusCode).toBe(200);
-    expect(agents.json().toolCatalogVersion).toBe(6);
-    const reviewer = agents.json().items.find((item: { mode: string }) => item.mode === 'reviewer');
-    expect(reviewer).toMatchObject({ label: 'Reviewer' });
-    expect(reviewer.allowedTools).toContain('echo');
-    expect(reviewer.allowedTools).toContain('search_workspace');
-    expect(reviewer.allowedTools).toContain('web_search');
-    expect(reviewer.allowedTools).toContain('catalog_search');
-    const editor = agents.json().items.find((item: { mode: string }) => item.mode === 'editor');
-    expect(editor.allowedTools).toContain('run_python');
-    expect(editor.allowedTools).toContain('download_file');
-    expect(editor.allowedTools).toContain('install_python_package');
-    expect(editor.allowedTools).toContain('reorder_layers');
+    try {
+      const agents = await app.inject({ method: 'GET', url: '/v1/agents', headers: auth() });
+      expect(agents.statusCode).toBe(200);
+      expect(agents.json().toolCatalogVersion).toBe(7);
+      const reviewer = agents.json().items.find((item: { mode: string }) => item.mode === 'reviewer');
+      expect(reviewer).toMatchObject({ label: 'Reviewer' });
+      expect(reviewer.allowedTools).toContain('search_workspace');
+      expect(reviewer.allowedTools).toContain('web_search');
+      expect(reviewer.allowedTools).toContain('catalog_search');
+      expect(reviewer.allowedTools).not.toContain('echo');
+      const editor = agents.json().items.find((item: { mode: string }) => item.mode === 'editor');
+      expect(editor.allowedTools).not.toContain('run_python');
+      expect(editor.allowedTools).not.toContain('download_file');
 
-    const policy = await app.inject({ method: 'GET', url: '/v1/agents/policy', headers: auth() });
-    expect(policy.statusCode).toBe(200);
-    expect(policy.json().toolCatalogVersion).toBe(6);
-    expect(policy.json().modes).toContain('ask_before_edits');
-    expect(policy.json().allowedTools).toContain('run_python');
-    expect(policy.json().allowedTools).toContain('propose_create_file');
-    expect(policy.json().presets.map((preset: { mode: string }) => preset.mode)).toContain('planner');
-    const planner = policy.json().presets.find((preset: { mode: string }) => preset.mode === 'planner');
-    expect(planner.allowedTools).toEqual([]);
-    const policyEditor = policy.json().presets.find((preset: { mode: string }) => preset.mode === 'editor');
-    expect(policyEditor.allowedTools).toContain('run_python');
-    expect(policyEditor.allowedTools).toContain('download_file');
-    expect(policyEditor.allowedTools).toContain('install_python_package');
-    expect(policyEditor.allowedTools).toContain('reorder_layers');
+      const policy = await app.inject({ method: 'GET', url: '/v1/agents/policy', headers: auth() });
+      expect(policy.statusCode).toBe(200);
+      expect(policy.json().toolCatalogVersion).toBe(7);
+      expect(policy.json().modes).toContain('ask_before_edits');
+      expect(policy.json().allowedTools).toContain('web_search');
+      expect(policy.json().allowedTools).not.toContain('run_python');
+      expect(policy.json().allowedTools).not.toContain('propose_create_file');
+      expect(policy.json().presets.map((preset: { mode: string }) => preset.mode)).toContain('planner');
+      const planner = policy.json().presets.find((preset: { mode: string }) => preset.mode === 'planner');
+      expect(planner.allowedTools).toEqual([]);
+    } finally {
+      await prisma.plan.update({ where: { tier: 'FREE' }, data: { allowedTools: original.allowedTools } });
+    }
   });
 
-  it('allows FREE mutating desktop tools but still rejects unknown tools with metadata-only audit', async () => {
+  it('rejects mutating tools without agent_mode and still rejects unknown tools with metadata-only audit', async () => {
+    const omitted = await app.inject({
+      method: 'POST',
+      url: '/ai/messages',
+      headers: auth(),
+      payload: {
+        model: 'managed-plan',
+        stream: false,
+        messages: [{ role: 'user', content: 'Use Python' }],
+        tools: [{ name: 'run_python' }],
+      },
+    });
+    expect(omitted.statusCode).toBe(403);
+    expect(omitted.json().error).toBe('agent_mode_forbids_edits');
+
     const allowed = await app.inject({
       method: 'POST',
       url: '/ai/messages',
@@ -101,6 +114,7 @@ describe('managed agent policies', () => {
       payload: {
         model: 'managed-plan',
         stream: false,
+        agent_mode: 'auto_edit',
         messages: [{ role: 'user', content: 'Use Python' }],
         tools: [{ name: 'run_python' }],
       },
@@ -122,7 +136,7 @@ describe('managed agent policies', () => {
     expect(denied.json().error).toBe('tool_not_allowed');
 
     const audit = await prisma.auditEvent.findFirst({
-      where: { userId, type: 'policy_denied' },
+      where: { userId, type: 'policy_denied', toolName: 'unknown_future_tool' },
       orderBy: { createdAt: 'desc' },
     });
     expect(audit).toMatchObject({ toolName: 'unknown_future_tool', outcome: 'denied' });

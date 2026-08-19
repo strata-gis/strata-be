@@ -559,7 +559,7 @@ describe('B3/B4 workspaces and cloud index', () => {
 });
 
 describe('B5-B7 agents, enterprise, public API', () => {
-  it('serves agent policy and stores metadata-only audit events', async () => {
+  it('serves agent policy and rejects client-written audit events', async () => {
     const policy = await app.inject({ method: 'GET', url: '/v1/agents/policy', headers: auth() });
     expect(policy.statusCode).toBe(200);
     expect(policy.json().allowedModels).toContain('managed-plan');
@@ -570,15 +570,26 @@ describe('B5-B7 agents, enterprise, public API', () => {
       headers: auth(),
       payload: { type: 'tool_used', toolName: 'search_workspace', outcome: 'ok' },
     });
-    expect(audit.statusCode).toBe(200);
+    expect(audit.statusCode).toBe(404);
 
-    const bad = await app.inject({
+    const denied = await app.inject({
       method: 'POST',
-      url: '/v1/audit',
+      url: '/ai/messages',
       headers: auth(),
-      payload: { type: 'bad', metadata: { response: 'secret' } },
+      payload: {
+        model: 'managed-plan',
+        stream: false,
+        messages: [{ role: 'user', content: 'Plan this' }],
+        tools: [{ name: 'unknown_future_tool' }],
+      },
     });
-    expect(bad.statusCode).toBe(400);
+    expect(denied.statusCode).toBe(403);
+    const event = await prisma.auditEvent.findFirst({
+      where: { userId, type: 'policy_denied', toolName: 'unknown_future_tool' },
+      orderBy: { createdAt: 'desc' },
+    });
+    expect(event).toMatchObject({ outcome: 'denied' });
+    expect(JSON.stringify(event?.metadata)).not.toContain('Plan this');
   });
 
   it('runs local-test web search as a policy-gated managed tool', async () => {
@@ -595,6 +606,15 @@ describe('B5-B7 agents, enterprise, public API', () => {
       title: 'Local web result for QGIS zoning constraints',
       url: 'https://example.invalid/search-result',
     });
+
+    const planned = await app.inject({
+      method: 'POST',
+      url: '/v1/tools/web-search',
+      headers: auth(),
+      payload: { query: 'QGIS zoning constraints', agent_mode: 'plan' },
+    });
+    expect(planned.statusCode).toBe(403);
+    expect(planned.json().error).toBe('agent_mode_forbids_tools');
   });
 
   it('rejects web search with 402 when the account has no credits', async () => {

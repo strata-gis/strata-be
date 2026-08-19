@@ -227,6 +227,7 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
     eventsService,
     fallbackSearch: webSearchProvider,
     artifactTtlSeconds: config.DATAHUB_ARTIFACT_TTL_SECONDS,
+    auditService: agentsService,
   });
   const searchService = createSearchService({
     provider: webSearchProvider,
@@ -234,6 +235,7 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
     creditsService,
     eventsService,
     pricingRepo,
+    auditService: agentsService,
     dataHubSearch: dataHubService.search,
   });
   const fetchService = createFetchService({
@@ -242,6 +244,7 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
     creditsService,
     eventsService,
     pricingRepo,
+    auditService: agentsService,
   });
   const enterpriseService = createEnterpriseService({ repo: createEnterpriseRepository(prisma) });
   const publicApiService = createPublicApiService({ repo: createPublicApiRepository(prisma), taskQueue });

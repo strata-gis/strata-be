@@ -10,8 +10,6 @@ import {
   AgentSessionBody,
   AgentSessionResponse,
   AgentsResponse,
-  AuditBody,
-  AuditResponse,
 } from './agents.schema.js';
 
 export function createAgentsRoutes(deps: { agentsService: AgentsService }): FastifyPluginAsync {
@@ -48,9 +46,5 @@ export function createAgentsRoutes(deps: { agentsService: AgentsService }): Fast
       await deps.agentsService.closeSession(request.user, request.body.clientSessionId);
       return reply.code(204).send(null);
     });
-    app.post('/audit', {
-      preHandler: app.authenticate,
-      schema: { tags: ['agents'], security: [{ bearerAuth: [] }], body: AuditBody, response: { 200: AuditResponse, ...errorResponses } },
-    }, async (request) => deps.agentsService.audit(request.user, request.body));
   };
 }

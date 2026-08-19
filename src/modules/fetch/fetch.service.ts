@@ -5,6 +5,8 @@ import type { CreditsService } from '../credits/credits.service.js';
 import type { EventsService } from '../events/events.service.js';
 import type { FeatureFlagsService } from '../feature-flags/feature-flags.service.js';
 import type { PricingRepository } from '../pricing/pricing.repository.js';
+import type { AgentsService } from '../agents/agents.service.js';
+import { authorizeManagedTool, type ManagedToolContext } from '../agents/agents.tool-policy.js';
 import type { WebFetchProvider } from './fetch.provider.js';
 
 // Fallback if the seeded ToolPrice row is missing; the seed keeps this in sync with
@@ -20,6 +22,7 @@ export function createFetchService(deps: {
   creditsService: CreditsService;
   eventsService: EventsService;
   pricingRepo: Pick<PricingRepository, 'findToolPrice'>;
+  auditService?: Pick<AgentsService, 'authorizeGatewayRequest'>;
 }) {
   const { provider, featureFlagsService, creditsService, eventsService, pricingRepo } = deps;
 
@@ -37,11 +40,12 @@ export function createFetchService(deps: {
   }
 
   return {
-    async webFetch(user: UserContext, input: { url: string; maxTokens?: number }) {
+    async webFetch(user: UserContext, input: { url: string; maxTokens?: number } & ManagedToolContext) {
       const features = await featureFlagsService.getFeatures(user.tier);
       if (!features.allowedTools.includes('web_fetch')) {
         throw forbidden(`Tool web_fetch is not available for tier ${user.tier}`, 'tool_not_allowed');
       }
+      await authorizeManagedTool(deps.auditService, user, 'web_fetch', input);
       const url = parseHttpUrl(input.url);
       const toolPrice = await pricingRepo.findToolPrice('web_fetch');
       const credits = toolPrice?.credits ?? DEFAULT_WEB_FETCH_CREDITS;

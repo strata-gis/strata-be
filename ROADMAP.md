@@ -396,9 +396,12 @@ Google Cloud Tasks — stato handler:
 - [x] Endpoints (`src/modules/agents/`)
   - [x] `GET /v1/agents` — preset tier/org (seed reviewer/planner/editor)
   - [x] `GET /v1/agents/policy` — allowlist tool+modelli authoritative
-  - [x] `POST /v1/audit` — ingest audit metadata-only
+  - [x] Audit metadata-only **server-side only** (`POST /v1/audit` rimosso; write interno da gateway/policy)
   - [x] `POST /v1/agents/runs`, `POST .../approve` (extra)
 - [x] Gateway consulta policy in pre-flight (`authorizeGatewayRequest`)
+- [x] Default runtime mode `ask` se `agent_mode` è omesso (no bypass `auto_edit`)
+- [x] `Plan.allowedTools` authoritative (niente union con `ALL_TOOL_IDS`)
+- [x] Search/fetch sotto `authorizeGatewayRequest` (`datahub_extract` resta tier-gated)
 - [ ] Policy org-level
   - [x] Modello `AgentPreset.scope = org` supportato
   - [ ] Seed/preset org; override policy per organizzazione

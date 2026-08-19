@@ -5,6 +5,8 @@ import type { CreditsService } from '../credits/credits.service.js';
 import type { EventsService } from '../events/events.service.js';
 import type { FeatureFlagsService } from '../feature-flags/feature-flags.service.js';
 import type { PricingRepository } from '../pricing/pricing.repository.js';
+import type { AgentsService } from '../agents/agents.service.js';
+import { authorizeManagedTool, type ManagedToolContext } from '../agents/agents.tool-policy.js';
 import type { WebSearchProvider } from './search.provider.js';
 
 // Fallbacks if the seeded ToolPrice row is missing; the seed keeps these in sync with
@@ -43,9 +45,10 @@ export function createSearchService(deps: {
   creditsService: CreditsService;
   eventsService: EventsService;
   pricingRepo: Pick<PricingRepository, 'findToolPrice'>;
+  auditService?: Pick<AgentsService, 'authorizeGatewayRequest'>;
   dataHubSearch?: (
     user: UserContext,
-    input: { query: string; limit?: number; trustedOnly?: boolean },
+    input: { query: string; limit?: number; trustedOnly?: boolean } & ManagedToolContext,
   ) => Promise<CatalogSearchResult>;
 }) {
   const { provider, featureFlagsService, creditsService, eventsService, pricingRepo } = deps;
@@ -123,11 +126,12 @@ export function createSearchService(deps: {
   }
 
   return {
-    async webSearch(user: UserContext, input: { query: string; limit?: number }) {
+    async webSearch(user: UserContext, input: { query: string; limit?: number } & ManagedToolContext) {
       const features = await featureFlagsService.getFeatures(user.tier);
       if (!features.allowedTools.includes('web_search')) {
         throw forbidden(`Tool web_search is not available for tier ${user.tier}`, 'tool_not_allowed');
       }
+      await authorizeManagedTool(deps.auditService, user, 'web_search', input);
       const credits = await toolCredits('web_search', DEFAULT_WEB_SEARCH_CREDITS);
       const result = await meteredSearch(user, 'web_search', credits, { query: input.query, limit: input.limit });
       return {
@@ -142,7 +146,7 @@ export function createSearchService(deps: {
       };
     },
 
-    async catalogSearch(user: UserContext, input: { query: string; limit?: number; trustedOnly?: boolean }) {
+    async catalogSearch(user: UserContext, input: { query: string; limit?: number; trustedOnly?: boolean } & ManagedToolContext) {
       if (deps.dataHubSearch) {
         return deps.dataHubSearch(user, input);
       }
@@ -150,6 +154,7 @@ export function createSearchService(deps: {
       if (!features.allowedTools.includes('catalog_search')) {
         throw forbidden(`Tool catalog_search is not available for tier ${user.tier}`, 'tool_not_allowed');
       }
+      await authorizeManagedTool(deps.auditService, user, 'catalog_search', input);
       const trustedOnly = input.trustedOnly ?? true;
       const credits = await toolCredits('catalog_search', DEFAULT_CATALOG_SEARCH_CREDITS);
       const result = await meteredSearch(user, 'catalog_search', credits, {

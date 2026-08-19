@@ -13,12 +13,17 @@ let prisma: Database;
 let token: string;
 let endpointId: string;
 const files = new Map<string, Buffer>();
+const originalPlans = new Map<string, string[]>();
 
 beforeAll(async () => {
   const config = createConfig();
   if (!config.isTest) throw new Error(`Refusing integration with NODE_ENV=${config.NODE_ENV}`);
   prisma = createPrisma(config.DATABASE_URL);
   await prisma.$executeRawUnsafe('TRUNCATE TABLE users, data_sources, rate_limit_buckets CASCADE');
+  for (const tier of ['FREE', 'PRO'] as const) {
+    const plan = await prisma.plan.findUnique({ where: { tier } });
+    if (plan) originalPlans.set(tier, plan.allowedTools);
+  }
   await prisma.plan.upsert({
     where: { tier: 'PRO' },
     create: {
@@ -80,6 +85,9 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  for (const [tier, allowedTools] of originalPlans) {
+    await prisma.plan.update({ where: { tier: tier as 'FREE' | 'PRO' }, data: { allowedTools } });
+  }
   await app?.close();
   await prisma?.$disconnect();
 });
@@ -111,6 +119,15 @@ describe('Data Hub routes', () => {
       title: 'Geoportale Lombardia test',
       registryFirst: true,
     });
+
+    const planned = await app.inject({
+      method: 'POST',
+      url: '/v1/datahub/search',
+      headers: { authorization: `Bearer ${token}` },
+      payload: { query: 'Lombardia', agent_mode: 'plan' },
+    });
+    expect(planned.statusCode).toBe(403);
+    expect(planned.json().error).toBe('agent_mode_forbids_tools');
   });
 
   it('queues and processes a deterministic WFS GeoJSON extraction', async () => {

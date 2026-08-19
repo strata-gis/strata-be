@@ -1,9 +1,20 @@
 import { Type } from 'typebox';
 
-export const WebSearchBody = Type.Object({
-  query: Type.String({ minLength: 1 }),
-  limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 10 })),
+export const ManagedToolContext = Type.Object({
+  agent_mode: Type.Optional(Type.String()),
+  agentMode: Type.Optional(Type.String()),
+  agentRunId: Type.Optional(Type.String()),
+  agentClientSessionId: Type.Optional(Type.String({ minLength: 1, maxLength: 128, pattern: '^[A-Za-z0-9._:-]+$' })),
+  workspaceId: Type.Optional(Type.String()),
 });
+
+export const WebSearchBody = Type.Intersect([
+  Type.Object({
+    query: Type.String({ minLength: 1 }),
+    limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 10 })),
+  }),
+  ManagedToolContext,
+]);
 
 export const WebSearchItem = Type.Object({
   title: Type.String(),
@@ -18,11 +29,14 @@ export const WebSearchResponse = Type.Object({
   creditsCharged: Type.Integer(),
 });
 
-export const CatalogSearchBody = Type.Object({
-  query: Type.String({ minLength: 1 }),
-  limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 10 })),
-  trustedOnly: Type.Optional(Type.Boolean()),
-});
+export const CatalogSearchBody = Type.Intersect([
+  Type.Object({
+    query: Type.String({ minLength: 1 }),
+    limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 10 })),
+    trustedOnly: Type.Optional(Type.Boolean()),
+  }),
+  ManagedToolContext,
+]);
 
 export const CatalogSearchItem = Type.Object({
   title: Type.String(),

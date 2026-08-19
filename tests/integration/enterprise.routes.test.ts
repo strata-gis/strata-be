@@ -111,13 +111,15 @@ describe('team and enterprise foundations', () => {
     });
     expect(deniedPolicy.statusCode).toBe(404);
 
-    const audit = await app.inject({
-      method: 'POST',
-      url: '/v1/audit',
-      headers: auth(member.token),
-      payload: { type: 'tool_used', toolName: 'search_workspace', outcome: 'ok', metadata: { mode: 'reviewer' } },
+    await prisma.auditEvent.create({
+      data: {
+        userId: member.userId,
+        type: 'tool_used',
+        toolName: 'search_workspace',
+        outcome: 'ok',
+        metadata: { mode: 'reviewer' },
+      },
     });
-    expect(audit.statusCode).toBe(200);
 
     const exportRes = await app.inject({
       method: 'GET',

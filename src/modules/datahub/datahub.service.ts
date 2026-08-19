@@ -7,6 +7,8 @@ import type { EventsService } from '../events/events.service.js';
 import type { FeatureFlagsService } from '../feature-flags/feature-flags.service.js';
 import type { PricingRepository } from '../pricing/pricing.repository.js';
 import type { WebSearchProvider } from '../search/search.provider.js';
+import type { AgentsService } from '../agents/agents.service.js';
+import { authorizeManagedTool, type ManagedToolContext } from '../agents/agents.tool-policy.js';
 import type { CatalogSearchItemResult, CatalogSearchResult } from '../search/search.service.js';
 import type { ArtifactStorage } from './artifact-storage.js';
 import { createWfsConnector, validateBbox, type Bbox } from './connectors/wfs.connector.js';
@@ -88,6 +90,7 @@ export function createDataHubService(deps: {
   eventsService: EventsService;
   fallbackSearch: WebSearchProvider;
   artifactTtlSeconds: number;
+  auditService?: Pick<AgentsService, 'authorizeGatewayRequest'>;
 }) {
   const { repo, storage, taskQueue, creditsService, featureFlagsService, pricingRepo, eventsService, fallbackSearch } = deps;
 
@@ -131,11 +134,12 @@ export function createDataHubService(deps: {
 
     async search(
       user: UserContext,
-      input: { query: string; limit?: number; trustedOnly?: boolean },
+      input: { query: string; limit?: number; trustedOnly?: boolean } & ManagedToolContext,
     ): Promise<CatalogSearchResult> {
       if (!(await featureFlagsService.isToolAllowedForTier(user.tier, 'catalog_search'))) {
         throw forbidden(`Tool catalog_search is not available for tier ${user.tier}`, 'tool_not_allowed');
       }
+      await authorizeManagedTool(deps.auditService, user, 'catalog_search', input);
       const limit = Math.min(input.limit ?? 10, 50);
       const credits = await toolCredits('catalog_search', DEFAULT_CATALOG_SEARCH_CREDITS);
       const accountId = await creditsService.resolveAccountId(user.id);

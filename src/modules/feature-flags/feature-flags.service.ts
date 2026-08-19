@@ -12,8 +12,8 @@ export interface TierFeatures {
 
 const CLIENT_TOOL_IDS = new Set<string>(ALL_TOOL_IDS);
 
-function normalizedClientToolCatalog(planTools: string[]): string[] {
-  return normalizeAllowedTools([...planTools, ...ALL_TOOL_IDS]).filter((tool) => CLIENT_TOOL_IDS.has(tool));
+function catalogForPlan(planTools: string[]): string[] {
+  return normalizeAllowedTools(planTools).filter((tool) => CLIENT_TOOL_IDS.has(tool));
 }
 
 /**
@@ -41,7 +41,7 @@ export function createFeatureFlagsService(deps: { repo: FeatureFlagsRepository }
         monthlyCredits: plan.monthlyCredits,
         rateLimitPerMin: plan.rateLimitPerMin,
         allowedModels: plan.allowedModels,
-        allowedTools: normalizedClientToolCatalog(plan.allowedTools),
+        allowedTools: catalogForPlan(plan.allowedTools),
       };
     },
 
@@ -52,7 +52,7 @@ export function createFeatureFlagsService(deps: { repo: FeatureFlagsRepository }
 
     async isToolAllowedForTier(tier: Tier, toolId: string): Promise<boolean> {
       const plan = await requirePlan(tier);
-      return normalizeAllowedTools(plan.allowedTools).includes(toolId);
+      return catalogForPlan(plan.allowedTools).includes(toolId);
     },
   };
 }

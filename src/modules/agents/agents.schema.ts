@@ -58,13 +58,3 @@ export const AgentSessionBody = Type.Object({
 });
 
 export const AgentSessionResponse = Type.Object({ expiresAt: Type.String() });
-
-export const AuditBody = Type.Object({
-  type: Type.String(),
-  workspaceId: Type.Optional(Type.String()),
-  toolName: Type.Optional(Type.String()),
-  outcome: Type.Optional(Type.String()),
-  metadata: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
-});
-
-export const AuditResponse = Type.Object({ id: Type.String() });
