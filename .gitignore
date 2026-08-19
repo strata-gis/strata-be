@@ -24,3 +24,6 @@ npm-debug.log*
 
 # Test / coverage
 coverage/
+
+# Local skill packs used by gallery:sync-skills — not part of the repo
+datasets/
