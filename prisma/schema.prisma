@@ -924,6 +924,8 @@ model AgentRun {
   maxExpiresAt    DateTime?
   completedAt     DateTime?
   revokedAt       DateTime?
+  roundCount      Int            @default(0)
+  maxToolRounds   Int?
   metadata        Json?
 
   createdAt DateTime @default(now())

@@ -8,6 +8,7 @@ import type { FeatureFlagsService } from '../feature-flags/feature-flags.service
 import type { AgentsRepository } from './agents.repository.js';
 import type { WorkspaceAuthorizer } from '../workspaces/workspaces.authorizer.js';
 import { resolveManagedModelRoute } from '../gateway/gateway.model-routing.js';
+import { agentToolRoundsForModel } from '../pricing/curated-models.js';
 
 const MODES = ['reviewer', 'planner', 'editor'];
 const RUNTIME_MODES = ['ask', 'plan', 'ask_before_edits', 'auto_edit'];
@@ -190,16 +191,19 @@ export function createAgentsService(deps: {
       const now = clock();
       const maxExpiresAt = new Date(now.getTime() + sessionMaxAgeMs);
       const expiresAt = mode === 'ask_before_edits' && mutating ? new Date(now.getTime() + sessionTtlMs) : undefined;
+      const primaryModel = input.model ? resolveManagedModelRoute(user.tier, input.model).primaryModel : undefined;
+      const maxToolRounds = agentToolRoundsForModel(primaryModel);
       const row = await repo.createRun({
         userId: user.id,
         workspaceId: input.workspaceId,
         mode,
         status,
-        model: input.model ? resolveManagedModelRoute(user.tier, input.model).primaryModel : undefined,
+        model: primaryModel,
         requestedTools,
         clientSessionId: input.clientSessionId,
         expiresAt,
         maxExpiresAt,
+        maxToolRounds,
         metadata: toJsonValue({ tier: user.tier, presetMode }),
       });
       await audit(user, { type: 'agent_run_created', outcome: status, metadata: { mode, presetMode, toolCount: requestedTools.length } })
@@ -259,7 +263,15 @@ export function createAgentsService(deps: {
       await repo.revokeSessionRuns(user.id, clientSessionId, clock());
     },
 
-    async authorizeGatewayRequest(user: UserContext, input: { mode?: string; runId?: string; model: string; tools: string[]; clientSessionId?: string; workspaceId?: string }) {
+    async authorizeGatewayRequest(user: UserContext, input: {
+      mode?: string;
+      runId?: string;
+      model: string;
+      tools: string[];
+      clientSessionId?: string;
+      workspaceId?: string;
+      countToolRound?: boolean;
+    }) {
       const mode = normalizeMode(input.mode);
       const mutating = input.tools.filter(isMutatingTool);
       if (input.workspaceId) await authorize(user, input.workspaceId, mutating.length > 0 ? 'write' : 'read');
@@ -303,6 +315,14 @@ export function createAgentsService(deps: {
         if ((run.workspaceId ?? undefined) !== input.workspaceId) throw forbidden('Agent run workspace does not match', 'agent_run_workspace_mismatch');
         const outsideRun = input.tools.find((tool) => !run.requestedTools.includes(tool));
         if (outsideRun) throw forbidden(`Tool ${outsideRun} was not approved for this task`, 'agent_run_tool_mismatch');
+      }
+      if (input.countToolRound && run && input.tools.length > 0) {
+        const maxToolRounds = run.maxToolRounds ?? 6;
+        const incremented = await repo.incrementRound(run.id, maxToolRounds);
+        if (incremented.count === 0) {
+          await audit(user, { type: 'policy_denied', outcome: 'denied', metadata: { mode: effectiveMode, reason: 'tool_rounds_exhausted' } });
+          throw forbidden('Agent tool round limit reached', 'agent_tool_rounds_exhausted');
+        }
       }
       return { mode: effectiveMode, runId: run?.id };
     },

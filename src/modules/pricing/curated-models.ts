@@ -115,3 +115,8 @@ export function managedPlanModelForTier(tier: Tier): string {
 export function maxOutputTokensForModel(modelId: string): number | undefined {
   return CURATED_MODELS.find((model) => model.modelId === modelId)?.agentMaxTokens;
 }
+
+export function agentToolRoundsForModel(modelId?: string): number {
+  if (!modelId) return 6;
+  return CURATED_MODELS.find((model) => model.modelId === modelId)?.agentToolRounds ?? 6;
+}

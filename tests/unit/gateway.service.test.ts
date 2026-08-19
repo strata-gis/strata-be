@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createAppError, isAppError } from '../../src/core/errors.js';
-import { createGatewayService } from '../../src/modules/gateway/gateway.service.js';
+import { createGatewayService, estimateGatewayInputTokens } from '../../src/modules/gateway/gateway.service.js';
 import type { GatewayProviderAdapter } from '../../src/modules/gateway/gateway.providers.js';
 import type { UserContext } from '../../src/modules/auth/auth.types.js';
 
@@ -159,5 +159,50 @@ describe('gateway service streaming', () => {
       messages: [{ role: 'user', content: [image, image, image, image, image] }],
     })).rejects.toMatchObject({ statusCode: 413, code: 'too_many_images' });
     expect(complete).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('gateway credit hold estimate', () => {
+  it('holds ceil(utf8Bytes/4)+512 instead of bytes*2+4096', async () => {
+    const complete = vi.fn(async ({ model }: { model: string }) => ({
+      text: 'ok',
+      provider: 'test',
+      model,
+      usage: { input_tokens: 1, output_tokens: 1 },
+    }));
+    const { service, quoteCredits } = makeGatewayService({ complete }, ['read_file']);
+    const payload = {
+      model: 'managed-plan',
+      stream: false as const,
+      system: 'sys',
+      messages: [{ role: 'user', content: 'hello world' }],
+      tools: [{ name: 'read_file' }],
+      max_tokens: 1024,
+    };
+    const estimated = estimateGatewayInputTokens(payload);
+    const bytes = Buffer.byteLength(JSON.stringify({
+      system: payload.system,
+      messages: payload.messages,
+      tools: payload.tools,
+    }), 'utf8');
+    expect(estimated).toBe(Math.max(1, Math.ceil(bytes / 4) + 512));
+    expect(estimated).toBeLessThan(bytes * 2 + 4096);
+
+    const result = await service.prepare(user, payload);
+    expect(quoteCredits).toHaveBeenNthCalledWith(1, 'google/gemini-3.5-flash', estimated, 1024);
+    await result.settle();
+    expect(quoteCredits).toHaveBeenLastCalledWith('google/gemini-3.5-flash', 1, 1);
+  });
+
+  it('caps a bulky payload well below the previous byte*2 hold', () => {
+    const bulky = {
+      system: 'a'.repeat(20_000),
+      messages: [{ role: 'user', content: 'b'.repeat(20_000) }],
+      tools: [{ name: 'read_file', description: 'c'.repeat(5_000) }],
+    };
+    const bytes = Buffer.byteLength(JSON.stringify(bulky), 'utf8');
+    const next = estimateGatewayInputTokens(bulky);
+    expect(next).toBeLessThan((bytes * 2 + 4096) / 4);
+    expect(next).toBeLessThanOrEqual(128_000);
   });
 });

@@ -280,5 +280,7 @@ describe('Data Hub routes', () => {
     });
     expect(queued.statusCode).toBe(202);
     expect(queued.json().status).toBeTruthy();
+    const row = await prisma.agentRun.findUniqueOrThrow({ where: { id: pending.json().id } });
+    expect(row.roundCount).toBe(0);
   });
 });

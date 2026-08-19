@@ -313,6 +313,44 @@ describe('managed agent policies', () => {
     expect(again.json().error).toBe('agent_run_invalid_transition');
   });
 
+  it('exhausts agent tool rounds on gateway turns with tools', async () => {
+    const clientSessionId = 'desktop-rounds-session';
+    const gatedRun = await app.inject({
+      method: 'POST',
+      url: '/v1/agents/runs',
+      headers: auth(),
+      payload: { mode: 'ask_before_edits', model: 'managed-plan', tools: ['run_python'], clientSessionId },
+    });
+    expect(gatedRun.statusCode).toBe(200);
+    const runId = gatedRun.json().id as string;
+    await prisma.agentRun.update({ where: { id: runId }, data: { maxToolRounds: 2 } });
+    const approved = await app.inject({
+      method: 'POST',
+      url: `/v1/agents/runs/${runId}/approve`,
+      headers: auth(),
+      payload: { clientSessionId },
+    });
+    expect(approved.statusCode).toBe(200);
+
+    const payload = {
+      model: 'managed-plan',
+      stream: false,
+      agentRunId: runId,
+      agent_mode: 'ask_before_edits',
+      agentClientSessionId: clientSessionId,
+      tools: [{ name: 'run_python' }],
+      messages: [{ role: 'user', content: 'edit project' }],
+    };
+    expect((await app.inject({ method: 'POST', url: '/ai/messages', headers: auth(), payload })).statusCode).toBe(200);
+    expect((await app.inject({ method: 'POST', url: '/ai/messages', headers: auth(), payload })).statusCode).toBe(200);
+    const exhausted = await app.inject({ method: 'POST', url: '/ai/messages', headers: auth(), payload });
+    expect(exhausted.statusCode).toBe(403);
+    expect(exhausted.json().error).toBe('agent_tool_rounds_exhausted');
+    const row = await prisma.agentRun.findUniqueOrThrow({ where: { id: runId } });
+    expect(row.roundCount).toBe(2);
+    expect(row.maxToolRounds).toBe(2);
+  });
+
   it('rejects agent runs for inaccessible workspaces', async () => {
     const response = await app.inject({
       method: 'POST',

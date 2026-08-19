@@ -35,6 +35,7 @@ function makeService(
       expiresAt?: Date;
       maxExpiresAt?: Date;
       clientSessionId?: string;
+      maxToolRounds?: number;
     }) => ({
       id: 'run_1',
       workspaceId: null,
@@ -48,6 +49,8 @@ function makeService(
       maxExpiresAt: input.maxExpiresAt ?? null,
       completedAt: null,
       revokedAt: null,
+      roundCount: 0,
+      maxToolRounds: input.maxToolRounds ?? 6,
     })),
     updateRun: vi.fn(async (id: string, data: Record<string, unknown>) => ({
       id,
@@ -65,6 +68,7 @@ function makeService(
     })),
     extendSessionRuns: vi.fn(),
     revokeSessionRuns: vi.fn(),
+    incrementRound: vi.fn(async () => ({ count: 1 })),
   };
   const featureFlagsService = {
     getFeatures: vi.fn(async () => ({
@@ -145,6 +149,7 @@ describe('agents.service createRun', () => {
     expect(run.status).toBe('approval_required');
     expect(repo.createRun).toHaveBeenCalledWith(expect.objectContaining({
       metadata: expect.objectContaining({ presetMode: 'editor' }),
+      maxToolRounds: 6,
     }));
   });
 
@@ -222,5 +227,67 @@ describe('agents.service run lifecycle', () => {
       (error: unknown) => isAppError(error) && error.statusCode === 403 && error.code === 'agent_run_expired',
     );
     expect(repo.updateRun).toHaveBeenCalledWith('run_1', expect.objectContaining({ status: 'expired' }));
+  });
+});
+
+function approvedRun(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 'run_1',
+    userId: user.id,
+    workspaceId: null,
+    mode: 'auto_edit',
+    status: 'approved',
+    model: 'google/gemini-3.5-flash',
+    requestedTools: ['run_python', 'web_search'],
+    approvedAt: new Date(),
+    clientSessionId: 'desktop_1',
+    expiresAt: new Date(Date.now() + 60_000),
+    maxExpiresAt: new Date(Date.now() + 3_600_000),
+    completedAt: null,
+    revokedAt: null,
+    roundCount: 0,
+    maxToolRounds: 2,
+    ...overrides,
+  };
+}
+
+describe('agents.service tool rounds', () => {
+  it('increments gateway tool rounds and denies when the snapshot is exhausted', async () => {
+    const { service, repo } = makeService();
+    repo.findRun.mockResolvedValue(approvedRun());
+    repo.incrementRound
+      .mockResolvedValueOnce({ count: 1 })
+      .mockResolvedValueOnce({ count: 1 })
+      .mockResolvedValueOnce({ count: 0 });
+
+    const input = {
+      runId: 'run_1',
+      mode: 'auto_edit',
+      model: 'google/gemini-3.5-flash',
+      tools: ['run_python'],
+      countToolRound: true,
+    };
+    await expect(service.authorizeGatewayRequest(user, input)).resolves.toEqual({ mode: 'auto_edit', runId: 'run_1' });
+    await expect(service.authorizeGatewayRequest(user, input)).resolves.toEqual({ mode: 'auto_edit', runId: 'run_1' });
+    await expect(service.authorizeGatewayRequest(user, input)).rejects.toSatisfy(
+      (error: unknown) => isAppError(error) && error.statusCode === 403 && error.code === 'agent_tool_rounds_exhausted',
+    );
+    expect(repo.incrementRound).toHaveBeenCalledTimes(3);
+    expect(repo.incrementRound).toHaveBeenCalledWith('run_1', 2);
+  });
+
+  it('does not count extract/search HTTP tool execution as a gateway round', async () => {
+    const { service, repo } = makeService();
+    repo.findRun.mockResolvedValue(approvedRun());
+    await expect(
+      service.authorizeGatewayRequest(user, {
+        runId: 'run_1',
+        mode: 'auto_edit',
+        model: 'google/gemini-3.5-flash',
+        tools: ['run_python'],
+        countToolRound: false,
+      }),
+    ).resolves.toEqual({ mode: 'auto_edit', runId: 'run_1' });
+    expect(repo.incrementRound).not.toHaveBeenCalled();
   });
 });

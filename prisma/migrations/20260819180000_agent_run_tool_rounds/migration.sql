@@ -1,0 +1,3 @@
+ALTER TABLE "agent_runs"
+  ADD COLUMN "roundCount" INTEGER NOT NULL DEFAULT 0,
+  ADD COLUMN "maxToolRounds" INTEGER;

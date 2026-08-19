@@ -17,6 +17,8 @@ export function createAgentsRepository(prisma: Database) {
       clientSessionId?: string;
       expiresAt?: Date;
       maxExpiresAt?: Date;
+      roundCount?: number;
+      maxToolRounds?: number;
       metadata?: Prisma.InputJsonValue;
     }) {
       return prisma.agentRun.create({ data: input });
@@ -58,6 +60,13 @@ export function createAgentsRepository(prisma: Database) {
       return prisma.agentRun.updateMany({
         where: { userId, clientSessionId, status: { in: ['approval_required', 'approved'] } },
         data: { status: 'revoked', revokedAt: now },
+      });
+    },
+
+    incrementRound(id: string, maxToolRounds: number) {
+      return prisma.agentRun.updateMany({
+        where: { id, roundCount: { lt: maxToolRounds } },
+        data: { roundCount: { increment: 1 } },
       });
     },
 

@@ -23,5 +23,6 @@ export async function authorizeManagedTool(
     tools: [tool],
     clientSessionId: input.agentClientSessionId,
     workspaceId: input.workspaceId,
+    countToolRound: false,
   });
 }

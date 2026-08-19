@@ -73,12 +73,12 @@ function hasRemoteUrl(value: unknown, key = ''): boolean {
   return Object.entries(value as Record<string, unknown>).some(([childKey, child]) => hasRemoteUrl(child, childKey));
 }
 
-function serializedInputBytes(input: GatewayInput): number {
+export function estimateGatewayInputTokens(input: Pick<GatewayInput, 'system' | 'messages' | 'tools'>): number {
   const bytes = Buffer.byteLength(JSON.stringify({ system: input.system, messages: input.messages, tools: input.tools }), 'utf8');
-  // Leave headroom for OpenRouter's message/tool wrappers and tokenizer edge cases while keeping
-  // the reservation deterministic within the managed gateway's 8 MiB request cap.
-  return bytes * 2 + 4096;
+  return Math.max(1, Math.ceil(bytes / 4) + 512);
 }
+
+const INPUT_TOKEN_HOLD_CAP = 128_000;
 
 function applyManagedLimits(input: GatewayInput, route: ManagedModelRoute): GatewayInput {
   const requested = input.max_tokens ?? 1024;
@@ -136,6 +136,7 @@ export function createGatewayService(deps: {
       tools,
       clientSessionId: input.agentClientSessionId,
       workspaceId: input.workspaceId,
+      countToolRound: true,
     });
     const rate = await rateLimitRepository.hit(`gateway:${user.id}`, features.rateLimitPerMin, 60_000);
     if (!rate.allowed) {
@@ -143,11 +144,10 @@ export function createGatewayService(deps: {
     }
 
     const accountId = await creditsService.resolveAccountId(user.id);
-    // A UTF-8 byte can never contribute less than one billable input token. Holding against this
-    // upper bound avoids credit oversell without trusting a client-side tokenizer.
-    const inputTokens = Math.max(1, serializedInputBytes(input));
+    const inputTokens = Math.min(INPUT_TOKEN_HOLD_CAP, estimateGatewayInputTokens(input));
+    const outputTokens = Math.min(input.max_tokens ?? 1024, route.maxOutputTokens);
     const quotes = await Promise.all(
-      route.candidateModels.map((candidate) => creditsService.quoteCredits(candidate, inputTokens, input.max_tokens ?? 1024)),
+      route.candidateModels.map((candidate) => creditsService.quoteCredits(candidate, inputTokens, outputTokens)),
     );
     const estimatedCredits = Math.max(...quotes);
     const requestId = randomUUID();
