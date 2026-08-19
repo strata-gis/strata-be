@@ -152,7 +152,9 @@ describe('managed agent policies', () => {
       payload: { mode: 'ask', model: 'managed-plan', tools: ['run_python'] },
     });
     expect(ask.statusCode).toBe(200);
-    expect(ask.json()).toMatchObject({ mode: 'ask', status: 'blocked' });
+    expect(ask.json().mode).toBe('ask');
+    expect(ask.json().status).toBe('approved');
+    expect(ask.json().requestedTools).not.toContain('run_python');
 
     const plan = await app.inject({
       method: 'POST',
@@ -161,16 +163,18 @@ describe('managed agent policies', () => {
       payload: { mode: 'plan', model: 'managed-plan', tools: ['search_workspace'] },
     });
     expect(plan.statusCode).toBe(200);
-    expect(plan.json()).toMatchObject({ mode: 'plan', status: 'blocked' });
+    expect(plan.json()).toMatchObject({ mode: 'plan', status: 'approved', requestedTools: [] });
 
     const pending = await app.inject({
       method: 'POST',
       url: '/v1/agents/runs',
       headers: auth(),
-      payload: { mode: 'ask_before_edits', model: 'managed-plan', tools: ['run_python'], clientSessionId },
+      payload: { mode: 'ask_before_edits', model: 'managed-plan', tools: ['echo'], clientSessionId },
     });
     expect(pending.statusCode).toBe(200);
     expect(pending.json()).toMatchObject({ mode: 'ask_before_edits', status: 'approval_required' });
+    expect(pending.json().requestedTools).toContain('run_python');
+    expect(pending.json().requestedTools).not.toEqual(['echo']);
 
     await prisma.rateLimitBucket.deleteMany();
     const autoRun = await app.inject({

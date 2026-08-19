@@ -20,6 +20,13 @@ function normalizeMode(mode?: string): string {
   return mode ?? 'ask';
 }
 
+/** Runtime agent mode → AgentPreset.mode. ask_before_edits uses editor (mutating, approval-gated). */
+function presetModeForRuntime(mode: string): string {
+  if (mode === 'ask') return 'reviewer';
+  if (mode === 'plan') return 'planner';
+  return 'editor';
+}
+
 function runStatus(mode: string, tools: string[]): string {
   const mutating = tools.some(isMutatingTool);
   if (mode === 'plan' && tools.length > 0) return 'blocked';
@@ -129,9 +136,12 @@ export function createAgentsService(deps: {
       const mode = normalizeMode(input.mode);
       if (!RUNTIME_MODES.includes(mode)) throw badRequest(`Unsupported agent mode: ${input.mode}`, 'agent_mode_invalid');
       const features = await featureFlagsService.getFeatures(user.tier);
-      const requestedTools = [...new Set(input.tools ?? [])];
-      const deniedTool = requestedTools.find((tool) => !features.allowedTools.includes(tool));
-      if (deniedTool) throw forbidden(`Tool ${deniedTool} is not available for tier ${user.tier}`, 'tool_not_allowed');
+      const presetMode = presetModeForRuntime(mode);
+      const presets = await repo.listPresets();
+      const preset = presets.find((item) => item.mode === presetMode);
+      if (!preset) throw badRequest(`No agent preset for mode ${presetMode}`, 'agent_preset_not_found');
+      // Client-supplied tools are ignored: the preset ∩ tier catalog is authoritative (desktop 1.4.2 compat).
+      const requestedTools = scopedPreset(preset, features).allowedTools;
       if (input.model && (!features.allowedModels.includes(input.model) || input.model === 'openrouter/auto')) {
         throw forbidden(`Model ${input.model} is not available for tier ${user.tier}`, 'model_not_allowed');
       }
@@ -151,9 +161,9 @@ export function createAgentsService(deps: {
         requestedTools,
         clientSessionId: input.clientSessionId,
         expiresAt,
-        metadata: toJsonValue({ tier: user.tier }),
+        metadata: toJsonValue({ tier: user.tier, presetMode }),
       });
-      await audit(user, { type: 'agent_run_created', outcome: status, metadata: { mode, toolCount: requestedTools.length } })
+      await audit(user, { type: 'agent_run_created', outcome: status, metadata: { mode, presetMode, toolCount: requestedTools.length } })
         .catch(() => undefined);
       return toRun(row);
     },

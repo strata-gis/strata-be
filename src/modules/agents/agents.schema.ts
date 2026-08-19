@@ -33,7 +33,9 @@ export const AgentRunBody = Type.Object({
   ]),
   workspaceId: Type.Optional(Type.String()),
   model: Type.Optional(Type.String()),
-  tools: Type.Optional(Type.Array(Type.String())),
+  tools: Type.Optional(Type.Array(Type.String(), {
+    description: 'Ignored. requestedTools are derived from the agent preset ∩ account tier (desktop 1.4.2 compat).',
+  })),
   clientSessionId: Type.Optional(Type.String({ minLength: 1, maxLength: 128, pattern: '^[A-Za-z0-9._:-]+$' })),
 });
 

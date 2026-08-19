@@ -25,7 +25,13 @@ export function createAgentsRoutes(deps: { agentsService: AgentsService }): Fast
     }, async (request) => deps.agentsService.policy(request.user));
     app.post('/agents/runs', {
       preHandler: app.authenticate,
-      schema: { tags: ['agents'], security: [{ bearerAuth: [] }], body: AgentRunBody, response: { 200: AgentRunResponse, ...errorResponses } },
+      schema: {
+        tags: ['agents'],
+        summary: 'Create an agent run; tools come from the preset, not the request body',
+        security: [{ bearerAuth: [] }],
+        body: AgentRunBody,
+        response: { 200: AgentRunResponse, ...errorResponses },
+      },
     }, async (request) => deps.agentsService.createRun(request.user, request.body));
     app.post('/agents/runs/:id/approve', {
       preHandler: app.authenticate,
