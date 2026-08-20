@@ -9,24 +9,35 @@ const proUser: UserContext = {
   email: 'pro@example.com',
   tier: 'PRO',
   status: 'ACTIVE',
+  role: 'USER',
 };
 
 const freeUser: UserContext = {
   ...proUser,
+  email: 'free@example.com',
   tier: 'FREE',
+};
+
+const inboxSession = {
+  id: 'session-internal',
+  workspaceId: 'inbox-ws',
+  externalId: 'desktop-1',
+  title: null as string | null,
+  agent: null as string | null,
+  messageCount: 0,
+  contentOptIn: true,
+  createdAt: new Date('2026-01-01T00:00:00.000Z'),
+  updatedAt: new Date('2026-01-01T00:00:00.000Z'),
 };
 
 function createRepo(overrides: Partial<ChatRepository> = {}): ChatRepository {
   const session = {
-    id: 'session-internal',
+    ...inboxSession,
     workspaceId: 'ws-internal',
     externalId: 'chat-1',
     title: 'Planning',
     agent: 'editor',
-    messageCount: 0,
     contentOptIn: false,
-    createdAt: new Date('2026-01-01T00:00:00.000Z'),
-    updatedAt: new Date('2026-01-01T00:00:00.000Z'),
   };
   return {
     findSessionByExternalId: vi.fn().mockResolvedValue(session),
@@ -43,6 +54,11 @@ function createRepo(overrides: Partial<ChatRepository> = {}): ChatRepository {
     countMessages: vi.fn().mockResolvedValue(0),
     maxSequence: vi.fn().mockResolvedValue({ _max: { sequence: null } }),
     syncMessageCount: vi.fn().mockResolvedValue(session),
+    findSessionById: vi.fn().mockResolvedValue(null),
+    findAccessibleSession: vi.fn().mockResolvedValue(null),
+    listAccessibleSessions: vi.fn().mockResolvedValue([]),
+    listStaffSessions: vi.fn().mockResolvedValue([]),
+    deleteSessionsOlderThan: vi.fn().mockResolvedValue({ count: 0 }),
     ...overrides,
   };
 }
@@ -64,9 +80,13 @@ function createAuthorize(): WorkspaceAuthorizer {
   });
 }
 
+function createService(repo: ChatRepository = createRepo(), upsertInbox = vi.fn().mockResolvedValue({ id: 'inbox-ws' })) {
+  return createChatService({ repo, authorize: createAuthorize(), upsertInbox });
+}
+
 describe('chat.service', () => {
   it('rejects message sync for FREE tier', async () => {
-    const service = createChatService({ repo: createRepo(), authorize: createAuthorize() });
+    const service = createService();
     await expect(
       service.putMessages(freeUser, 'ws-internal', 'chat-1', [
         { id: 'm1', sequence: 0, role: 'user', source: 'client' },
@@ -75,7 +95,7 @@ describe('chat.service', () => {
   });
 
   it('rejects content without contentOptIn', async () => {
-    const service = createChatService({ repo: createRepo(), authorize: createAuthorize() });
+    const service = createService();
     await expect(
       service.putMessages(proUser, 'ws-internal', 'chat-1', [
         { id: 'm1', sequence: 0, role: 'user', source: 'client', content: 'secret prompt' },
@@ -109,7 +129,7 @@ describe('chat.service', () => {
         },
       ]),
     });
-    const service = createChatService({ repo, authorize: createAuthorize() });
+    const service = createService(repo);
     const result = await service.putMessages(proUser, 'ws-internal', 'chat-1', [
       { id: 'm1', sequence: 0, role: 'user', source: 'client' },
     ]);
@@ -120,7 +140,7 @@ describe('chat.service', () => {
 
   it('whitelists toolCalls fields before persisting', async () => {
     const repo = createRepo();
-    const service = createChatService({ repo, authorize: createAuthorize() });
+    const service = createService(repo);
     await service.putMessages(proUser, 'ws-internal', 'chat-1', [
       {
         id: 'm1',
@@ -136,7 +156,7 @@ describe('chat.service', () => {
 
   it('writes nothing when any message in the batch is invalid', async () => {
     const repo = createRepo();
-    const service = createChatService({ repo, authorize: createAuthorize() });
+    const service = createService(repo);
     await expect(
       service.putMessages(proUser, 'ws-internal', 'chat-1', [
         { id: 'm1', sequence: 0, role: 'user', source: 'client' },
@@ -153,12 +173,69 @@ describe('chat.service', () => {
         { externalId: 'm1', sequence: 7 },
       ]),
     });
-    const service = createChatService({ repo, authorize: createAuthorize() });
+    const service = createService(repo);
     await expect(
       service.putMessages(proUser, 'ws-internal', 'chat-1', [
         { id: 'm1', sequence: 0, role: 'user', source: 'client' },
       ]),
     ).rejects.toMatchObject({ code: 'chat_message_conflict', statusCode: 409 });
     expect(repo.upsertMessagesAtomic).not.toHaveBeenCalled();
+  });
+
+  it('creates a managed inbox and two messages for a FREE gateway turn', async () => {
+    const upsertInbox = vi.fn().mockResolvedValue({ id: 'inbox-ws' });
+    const repo = createRepo({
+      findSessionByExternalId: vi.fn().mockResolvedValue(null),
+      upsertSession: vi.fn().mockResolvedValue(inboxSession),
+    });
+    const service = createChatService({ repo, authorize: createAuthorize(), upsertInbox });
+    await service.recordGatewayTurn(freeUser, {
+      sessionId: 'desktop-1',
+      requestId: 'req-1',
+      model: 'google/gemini-3.5-flash',
+      provider: 'fake',
+      userMessage: { content: 'Where is the park?' },
+      completion: { text: 'North of the river.', usage: { input_tokens: 4, output_tokens: 6 } },
+    });
+    expect(upsertInbox).toHaveBeenCalledWith(expect.objectContaining({
+      ownerId: 'user-1',
+      fingerprint: 'managed-inbox',
+      name: 'Managed chat',
+    }));
+    expect(repo.upsertSession).toHaveBeenCalledWith(expect.objectContaining({
+      workspaceId: 'inbox-ws',
+      externalId: 'desktop-1',
+      title: 'Where is the park?',
+      contentOptIn: true,
+    }));
+    const rows = (repo.upsertMessagesAtomic as ReturnType<typeof vi.fn>).mock.calls[0][1];
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatchObject({ role: 'user', content: 'Where is the park?' });
+    expect(rows[1]).toMatchObject({ role: 'assistant', content: 'North of the river.', outcome: 'ok' });
+  });
+
+  it('redacts WKT and omits image data when recording a gateway turn', async () => {
+    const repo = createRepo({
+      findSessionByExternalId: vi.fn().mockResolvedValue(null),
+      upsertSession: vi.fn().mockResolvedValue(inboxSession),
+    });
+    const service = createService(repo);
+    await service.recordGatewayTurn(freeUser, {
+      sessionId: 'desktop-2',
+      requestId: 'req-2',
+      model: 'managed-plan',
+      provider: 'fake',
+      userMessage: {
+        content: 'Clip POLYGON((0 0,1 1,0 1,0 0)) data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB',
+      },
+      completion: { text: 'done POINT(9 45)', usage: { input_tokens: 1, output_tokens: 1 } },
+    });
+    const rows = (repo.upsertMessagesAtomic as ReturnType<typeof vi.fn>).mock.calls[0][1];
+    expect(rows[0].content).toContain('[geometry redacted]');
+    expect(rows[0].content).toContain('[image omitted]');
+    expect(rows[0].content).not.toContain('POLYGON');
+    expect(rows[0].content).not.toContain('base64');
+    expect(rows[1].content).toContain('[geometry redacted]');
+    expect(rows[1].content).not.toContain('POINT(');
   });
 });

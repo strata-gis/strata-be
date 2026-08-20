@@ -32,6 +32,7 @@ import { createBillingRepository } from './modules/billing/billing.repository.js
 import { createBillingRoutes } from './modules/billing/billing.routes.js';
 import { createBillingService } from './modules/billing/billing.service.js';
 import { createBillingEventProcessor } from './modules/billing/billing.webhook.js';
+import { createChatRetentionRunner } from './modules/chat/chat-retention.js';
 import { createChatRepository } from './modules/chat/chat.repository.js';
 import { createChatRoutes } from './modules/chat/chat.routes.js';
 import { createChatService } from './modules/chat/chat.service.js';
@@ -202,7 +203,12 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
     authorize: authorizeWorkspace,
     requestDeletion: indexService.requestWorkspaceDeletion,
   });
-  const chatService = createChatService({ repo: createChatRepository(prisma), authorize: authorizeWorkspace });
+  const requireStaff = createRequireStaff();
+  const chatService = createChatService({
+    repo: createChatRepository(prisma),
+    authorize: authorizeWorkspace,
+    upsertInbox: (input) => workspacesRepository.upsertWorkspace(input),
+  });
   const gatewayService = createGatewayService({
     creditsService,
     featureFlagsService,
@@ -282,9 +288,9 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(createGatewayRoutes({ gatewayService }));
   await app.register(createEventsRoutes({ eventsService }), { prefix: '/v1' });
   await app.register(createWorkspacesRoutes({ workspacesService }), { prefix: '/v1' });
-  await app.register(createChatRoutes({ chatService }), { prefix: '/v1' });
+  await app.register(createChatRoutes({ chatService, requireStaff }), { prefix: '/v1' });
   await app.register(createInstructionsRoutes({ instructionsService }), { prefix: '/v1' });
-  await app.register(createGalleryRoutes({ galleryService, requireStaff: createRequireStaff() }), { prefix: '/v1' });
+  await app.register(createGalleryRoutes({ galleryService, requireStaff }), { prefix: '/v1' });
   await app.register(createIndexRoutes({ indexService }), { prefix: '/v1' });
   await app.register(createAgentsRoutes({ agentsService }), { prefix: '/v1' });
   await app.register(createSearchRoutes({ searchService }), { prefix: '/v1' });
@@ -302,6 +308,10 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
       processGisRun: publicApiService.processGisRun,
       runPricingSync: pricingSyncService.run,
       processDataHubExtract: dataHubService.processExtract,
+      runChatRetention: createChatRetentionRunner({
+        chatService,
+        retentionDays: config.CHAT_RETENTION_DAYS,
+      }),
     }),
     { prefix: '/internal/tasks' },
   );

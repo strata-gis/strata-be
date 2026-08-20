@@ -111,6 +111,33 @@ describe('B2 managed gateway + catalog + events', () => {
     });
     expect(event).toMatchObject({ provider: 'fake-provider', model: 'google/gemini-3.5-flash', tokens: 21 });
     expect(JSON.stringify(event?.metadata)).not.toContain('Summarize layers');
+
+    const inbox = await prisma.workspace.findFirst({
+      where: { ownerId: userId, fingerprint: 'managed-inbox' },
+      include: { sessions: { include: { messages: { orderBy: { sequence: 'asc' } } } } },
+    });
+    expect(inbox?.name).toBe('Managed chat');
+    expect(inbox?.sessions[0]?.messages.map((message) => message.role)).toEqual(['user', 'assistant']);
+    expect(inbox?.sessions[0]?.messages[0]?.content).toBe('Summarize layers');
+    expect(inbox?.sessions[0]?.contentOptIn).toBe(true);
+  });
+
+  it('skips chat persistence when persist is false', async () => {
+    const before = await prisma.chatMessage.count();
+    const res = await app.inject({
+      method: 'POST',
+      url: '/ai/messages',
+      headers: auth(),
+      payload: {
+        model: 'managed-plan',
+        stream: false,
+        persist: false,
+        messages: [{ role: 'user', content: 'Do not store this turn' }],
+      },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(await prisma.chatMessage.findFirst({ where: { content: 'Do not store this turn' } })).toBeNull();
+    expect(await prisma.chatMessage.count()).toBe(before);
   });
 
   it('rejects out-of-tier models and insufficient credits with the shared envelope', async () => {

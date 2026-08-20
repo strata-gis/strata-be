@@ -86,3 +86,57 @@ export const MessagesQuery = Type.Object({
   afterSequence: Type.Optional(Type.Integer({ minimum: -1 })),
   limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 200 })),
 });
+
+export const ConversationIdParams = Type.Object({
+  sessionId: Type.String({ minLength: 1 }),
+});
+
+export const ConversationsQuery = Type.Object({
+  cursor: Type.Optional(Type.String()),
+  limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
+});
+
+export const StaffConversationsQuery = Type.Object({
+  from: Type.Optional(Type.String({ format: 'date-time' })),
+  to: Type.Optional(Type.String({ format: 'date-time' })),
+  outcome: Type.Optional(Type.String()),
+  q: Type.Optional(Type.String({ minLength: 1, maxLength: 200 })),
+  cursor: Type.Optional(Type.String()),
+  limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
+});
+
+export const ConversationSummary = Type.Object({
+  id: Type.String(),
+  sessionId: Type.String(),
+  workspaceId: Type.String(),
+  title: Type.Optional(Type.String()),
+  messageCount: Type.Integer(),
+  updatedAt: Type.String(),
+  lastOutcome: Type.Optional(Type.String()),
+});
+
+export const ConversationsResponse = Type.Object({
+  items: Type.Array(ConversationSummary),
+  nextCursor: Type.Optional(Type.String()),
+});
+
+export const StaffConversationSummary = Type.Intersect([
+  ConversationSummary,
+  Type.Object({
+    email: Type.String(),
+    tier: Type.Optional(Type.String()),
+  }),
+]);
+
+export const StaffConversationsResponse = Type.Object({
+  items: Type.Array(StaffConversationSummary),
+  nextCursor: Type.Optional(Type.String()),
+});
+
+export const StaffConversationDetail = Type.Intersect([
+  StaffConversationSummary,
+  Type.Object({
+    items: Type.Array(MessageResponse),
+    hasMore: Type.Boolean(),
+  }),
+]);

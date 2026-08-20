@@ -21,6 +21,11 @@ async function main(): Promise<void> {
     payload: {},
     taskId: `pricing-sync-${new Date().toISOString().slice(0, 10)}`,
   });
+  await taskQueue.enqueue({
+    kind: 'chat-retention',
+    payload: {},
+    taskId: 'chat-retention-bootstrap',
+  });
   process.stdout.write(`[tasks] bootstrap ok (driver=${config.TASK_QUEUE_DRIVER})\n`);
 }
 

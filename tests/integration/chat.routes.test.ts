@@ -182,3 +182,101 @@ describe('chat message sync', () => {
     expect(res.json()).toMatchObject({ error: 'chat_session_not_found' });
   });
 });
+
+describe('chat history APIs', () => {
+  it('lists owned conversations on /v1/me and hides them from other users', async () => {
+    const mine = await app.inject({
+      method: 'GET',
+      url: '/v1/me/conversations',
+      headers: auth(proToken),
+    });
+    expect(mine.statusCode).toBe(200);
+    expect(mine.json().items.some((item: { sessionId: string }) => item.sessionId === 'session-1')).toBe(true);
+
+    const isolated = await app.inject({
+      method: 'GET',
+      url: '/v1/me/conversations',
+      headers: auth(freeToken),
+    });
+    expect(isolated.statusCode).toBe(200);
+    expect(isolated.json().items).toEqual([]);
+
+    const session = await prisma.chatSession.findFirst({ where: { workspaceId, externalId: 'session-1' } });
+    const peek = await app.inject({
+      method: 'GET',
+      url: `/v1/me/conversations/${session!.id}/messages`,
+      headers: auth(freeToken),
+    });
+    expect(peek.statusCode).toBe(404);
+    expect(peek.json()).toMatchObject({ error: 'chat_session_not_found' });
+
+    const own = await app.inject({
+      method: 'GET',
+      url: `/v1/me/conversations/${session!.id}/messages`,
+      headers: auth(proToken),
+    });
+    expect(own.statusCode).toBe(200);
+    expect(own.json().items.length).toBeGreaterThan(0);
+  });
+
+  it('rejects USER on staff conversations and returns owner email for staff', async () => {
+    const denied = await app.inject({
+      method: 'GET',
+      url: '/v1/staff/conversations',
+      headers: auth(freeToken),
+    });
+    expect(denied.statusCode).toBe(403);
+    expect(denied.json()).toMatchObject({ error: 'staff_role_required' });
+
+    const staff = await register('chat-staff@example.com');
+    await prisma.user.update({ where: { id: staff.userId }, data: { role: 'STAFF' } });
+
+    const list = await app.inject({
+      method: 'GET',
+      url: '/v1/staff/conversations?q=hidden+prompt',
+      headers: auth(staff.token),
+    });
+    expect(list.statusCode).toBe(200);
+
+    const session = await prisma.chatSession.findFirst({ where: { workspaceId, externalId: 'session-1' } });
+    const detail = await app.inject({
+      method: 'GET',
+      url: `/v1/staff/conversations/${session!.id}`,
+      headers: auth(staff.token),
+    });
+    expect(detail.statusCode).toBe(200);
+    expect(detail.json()).toMatchObject({
+      sessionId: 'session-1',
+      email: 'chat-pro@example.com',
+      tier: 'PRO',
+    });
+    expect(detail.json().items.length).toBeGreaterThan(0);
+    expect(JSON.stringify(detail.json())).not.toMatch(/password/i);
+  });
+
+  it('purges chat sessions older than CHAT_RETENTION_DAYS', async () => {
+    const session = await prisma.chatSession.create({
+      data: {
+        workspaceId,
+        externalId: 'expired-session',
+        messages: {
+          create: [{ externalId: 'old-m1', sequence: 0, role: 'user', source: 'gateway', content: 'stale' }],
+        },
+      },
+    });
+    await prisma.$executeRawUnsafe(
+      `UPDATE chat_sessions SET "updatedAt" = '2020-01-01T00:00:00.000Z' WHERE id = $1`,
+      session.id,
+    );
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/internal/tasks/chat-retention',
+      headers: { 'x-strata-task-secret': createConfig().TASK_HANDLER_SECRET },
+      payload: {},
+    });
+    expect(res.statusCode).toBe(200);
+    expect(await prisma.chatSession.findUnique({ where: { id: session.id } })).toBeNull();
+    expect(await prisma.chatMessage.findFirst({ where: { externalId: 'old-m1' } })).toBeNull();
+  });
+});

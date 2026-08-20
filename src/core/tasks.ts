@@ -27,6 +27,8 @@ export interface DataHubExtractTask {
   typeName: string;
 }
 
+export type ChatRetentionTask = Record<string, never>;
+
 export type TaskKind =
   | 'billing-webhook'
   | 'credits-grant'
@@ -34,7 +36,8 @@ export type TaskKind =
   | 'index-purge'
   | 'gis-run'
   | 'pricing-sync'
-  | 'datahub-extract';
+  | 'datahub-extract'
+  | 'chat-retention';
 
 export type TaskPayloadByKind = {
   'billing-webhook': BillingWebhookTask;
@@ -44,6 +47,7 @@ export type TaskPayloadByKind = {
   'gis-run': GisRunTask;
   'pricing-sync': PricingSyncTask;
   'datahub-extract': DataHubExtractTask;
+  'chat-retention': ChatRetentionTask;
 };
 
 export interface EnqueueTaskInput<K extends TaskKind = TaskKind> {
@@ -70,6 +74,7 @@ const TASK_PATHS: Record<TaskKind, string> = {
   'gis-run': '/internal/tasks/gis-run',
   'pricing-sync': '/internal/tasks/pricing-sync',
   'datahub-extract': '/internal/tasks/datahub-extract',
+  'chat-retention': '/internal/tasks/chat-retention',
 };
 
 function taskPath(kind: TaskKind): string {

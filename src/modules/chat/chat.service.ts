@@ -1,26 +1,43 @@
 import { randomUUID } from 'node:crypto';
-import type { Tier } from '../../generated/prisma/index.js';
+import type { Prisma, Tier } from '../../generated/prisma/index.js';
 import { badRequest, conflict, forbidden, notFound } from '../../core/errors.js';
 import { toJsonValue } from '../../core/json.js';
 import { hasForbiddenGisContent } from '../../core/privacy.js';
 import { classifyToolCalls } from '../../core/tools.js';
 import type { UserContext } from '../auth/auth.types.js';
 import type { WorkspaceAuthorizer, WorkspaceCapability } from '../workspaces/workspaces.authorizer.js';
+import { createConversationQueries, pageMessages } from './chat.conversations.js';
 import { contentText, extractToolCallsFromRaw, sanitizeToolCalls, toMessageResponse, type ChatMessageInput } from './chat.mappers.js';
+import {
+  conversationTitle,
+  MANAGED_INBOX_FINGERPRINT,
+  MANAGED_INBOX_NAME,
+  sanitizePersistedText,
+} from './chat.persist.js';
 import type { ChatMessageRow, ChatRepository } from './chat.repository.js';
 
 const CHAT_SYNC_TIERS = new Set<Tier>(['PRO', 'ULTRA', 'ENTERPRISE']);
 
 export type { ChatMessageInput };
 
-function assertChatSyncTier(tier: Tier): void {
+export function assertChatSyncTier(tier: Tier): void {
   if (!CHAT_SYNC_TIERS.has(tier)) {
     throw forbidden('Chat message sync requires a Pro plan or higher', 'chat_sync_forbidden');
   }
 }
 
-export function createChatService(deps: { repo: ChatRepository; authorize: WorkspaceAuthorizer }) {
-  const { repo, authorize } = deps;
+export function createChatService(deps: {
+  repo: ChatRepository;
+  authorize: WorkspaceAuthorizer;
+  upsertInbox: (input: {
+    ownerId: string;
+    fingerprint: string;
+    name: string;
+    settings?: Prisma.InputJsonValue;
+  }) => Promise<{ id: string }>;
+}) {
+  const { repo, authorize, upsertInbox } = deps;
+  const conversations = createConversationQueries(repo);
 
   async function requireSession(user: UserContext, workspaceId: string, sessionExternalId: string, capability: WorkspaceCapability) {
     const workspace = (await authorize(user, workspaceId, capability)).workspace;
@@ -64,8 +81,6 @@ export function createChatService(deps: { repo: ChatRepository; authorize: Works
     };
   }
 
-  // Validates the whole batch before any write so a bad message cannot leave a
-  // partially synced batch behind.
   async function assertBatchConsistent(sessionId: string, session: { contentOptIn: boolean }, messages: ChatMessageInput[]) {
     const sequenceById = new Map<string, number>();
     for (const message of messages) {
@@ -90,14 +105,32 @@ export function createChatService(deps: { repo: ChatRepository; authorize: Works
     sessionExternalId: string,
     query: { afterSequence?: number; limit?: number },
   ) {
-    assertChatSyncTier(user.tier);
     const { session } = await requireSession(user, workspaceId, sessionExternalId, 'read');
-    const afterSequence = query.afterSequence ?? -1;
-    const limit = query.limit ?? 50;
-    const rows = await repo.listMessages(session.id, afterSequence, limit);
-    const hasMore = rows.length > limit;
-    const items = rows.slice(0, limit).map(toMessageResponse);
-    return { sessionId: sessionExternalId, items, hasMore };
+    return pageMessages(repo, session.id, sessionExternalId, query);
+  }
+
+  async function resolvePersistWorkspace(user: UserContext, workspaceId?: string) {
+    if (workspaceId) {
+      const authorized = await authorize(user, workspaceId, 'write').catch(() => null);
+      if (authorized) return authorized.workspace;
+    }
+    return upsertInbox({
+      ownerId: user.id,
+      fingerprint: MANAGED_INBOX_FINGERPRINT,
+      name: MANAGED_INBOX_NAME,
+      settings: toJsonValue({ kind: 'managed-inbox' }),
+    });
+  }
+
+  async function loadOrCreateSession(workspaceId: string, externalId: string, title?: string) {
+    const existing = await repo.findSessionByExternalId(workspaceId, externalId);
+    if (existing) {
+      if (!existing.title && title) {
+        return repo.upsertSession({ workspaceId, externalId, title, contentOptIn: true });
+      }
+      return existing;
+    }
+    return repo.upsertSession({ workspaceId, externalId, title, contentOptIn: true });
   }
 
   return {
@@ -110,11 +143,15 @@ export function createChatService(deps: { repo: ChatRepository; authorize: Works
     },
 
     listMessages: listMessagesInternal,
+    listMyConversations: conversations.listMyConversations,
+    listMyMessages: conversations.listMyMessages,
+    listStaffConversations: conversations.listStaffConversations,
+    getStaffConversation: conversations.getStaffConversation,
 
     async recordGatewayTurn(
       user: UserContext,
       input: {
-        workspaceId: string;
+        workspaceId?: string;
         sessionId: string;
         requestId: string;
         model: string;
@@ -126,17 +163,11 @@ export function createChatService(deps: { repo: ChatRepository; authorize: Works
         completion: { text: string; usage: { input_tokens: number; output_tokens: number }; raw?: unknown; stopReason?: string };
       },
     ): Promise<void> {
-      if (!CHAT_SYNC_TIERS.has(user.tier)) return;
-      const workspace = (await authorize(user, input.workspaceId, 'write').catch(() => null))?.workspace;
-      if (!workspace) return;
-      let session = await repo.findSessionByExternalId(workspace.id, input.sessionId);
-      if (!session) {
-        session = await repo.upsertSession({ workspaceId: workspace.id, externalId: input.sessionId });
-      }
+      const workspace = await resolvePersistWorkspace(user, input.workspaceId);
+      const userContent = sanitizePersistedText(contentText(input.userMessage.content));
+      const session = await loadOrCreateSession(workspace.id, input.sessionId, userContent ? conversationTitle(userContent) : undefined);
       const maxSeq = (await repo.maxSequence(session.id))._max.sequence ?? -1;
       const toolCalls = extractToolCallsFromRaw(input.completion.raw);
-      const userContent = session.contentOptIn ? contentText(input.userMessage.content) : undefined;
-      const assistantContent = session.contentOptIn ? input.completion.text : undefined;
       await repo.upsertMessagesAtomic(session.id, [
         {
           sessionId: session.id,
@@ -148,7 +179,7 @@ export function createChatService(deps: { repo: ChatRepository; authorize: Works
           requestId: input.requestId,
           agentMode: input.agentMode,
           agentRunId: input.agentRunId,
-          content: userContent,
+          content: session.contentOptIn ? userContent : undefined,
         },
         {
           sessionId: session.id,
@@ -167,7 +198,7 @@ export function createChatService(deps: { repo: ChatRepository; authorize: Works
           outcome: 'ok',
           latencyMs: input.latencyMs,
           toolCalls: toolCalls.length > 0 ? toJsonValue(toolCalls) : undefined,
-          content: assistantContent,
+          content: session.contentOptIn ? sanitizePersistedText(input.completion.text) : undefined,
         },
       ]);
     },
@@ -175,7 +206,7 @@ export function createChatService(deps: { repo: ChatRepository; authorize: Works
     async recordErrorTurn(
       user: UserContext,
       input: {
-        workspaceId: string;
+        workspaceId?: string;
         sessionId: string;
         requestId: string;
         model: string;
@@ -184,13 +215,8 @@ export function createChatService(deps: { repo: ChatRepository; authorize: Works
         agentRunId?: string;
       },
     ): Promise<void> {
-      if (!CHAT_SYNC_TIERS.has(user.tier)) return;
-      const workspace = (await authorize(user, input.workspaceId, 'write').catch(() => null))?.workspace;
-      if (!workspace) return;
-      let session = await repo.findSessionByExternalId(workspace.id, input.sessionId);
-      if (!session) {
-        session = await repo.upsertSession({ workspaceId: workspace.id, externalId: input.sessionId });
-      }
+      const workspace = await resolvePersistWorkspace(user, input.workspaceId);
+      const session = await loadOrCreateSession(workspace.id, input.sessionId);
       const maxSeq = (await repo.maxSequence(session.id))._max.sequence ?? -1;
       await repo.upsertMessagesAtomic(session.id, [
         {
@@ -207,6 +233,10 @@ export function createChatService(deps: { repo: ChatRepository; authorize: Works
           errorCode: input.errorCode,
         },
       ]);
+    },
+
+    async purgeExpired(olderThan: Date) {
+      return repo.deleteSessionsOlderThan(olderThan);
     },
 
     classifyToolCalls,

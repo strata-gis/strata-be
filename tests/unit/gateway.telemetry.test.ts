@@ -1,0 +1,73 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { UserContext } from '../../src/modules/auth/auth.types.js';
+import { createGatewayTelemetry, shouldPersist } from '../../src/modules/gateway/gateway.telemetry.js';
+
+const user: UserContext = {
+  id: 'user-1',
+  email: 'free@example.com',
+  tier: 'FREE',
+  status: 'ACTIVE',
+  role: 'USER',
+};
+
+describe('gateway.telemetry persist', () => {
+  it('persists by default and skips only when persist is false', () => {
+    expect(shouldPersist({ model: 'managed-plan', stream: false, messages: [] })).toBe(true);
+    expect(shouldPersist({ model: 'managed-plan', stream: false, messages: [], persist: true })).toBe(true);
+    expect(shouldPersist({ model: 'managed-plan', stream: false, messages: [], persist: false })).toBe(false);
+  });
+
+  it('records a turn with the resolved session key even without workspaceId', async () => {
+    const recordGatewayTurn = vi.fn().mockResolvedValue(undefined);
+    const telemetry = createGatewayTelemetry({
+      eventsService: { ingest: vi.fn().mockResolvedValue(undefined) },
+      chatService: { recordGatewayTurn, recordErrorTurn: vi.fn() },
+    });
+    await telemetry.persist(
+      user,
+      {
+        model: 'managed-plan',
+        stream: false,
+        session_id: 'desktop-1',
+        messages: [{ role: 'user', content: 'hello' }],
+      },
+      'req-1',
+      Date.now() - 10,
+      {
+        text: 'ok',
+        provider: 'fake',
+        model: 'google/gemini-3.5-flash',
+        usage: { input_tokens: 1, output_tokens: 2 },
+      },
+    );
+    expect(recordGatewayTurn).toHaveBeenCalledWith(user, expect.objectContaining({
+      sessionId: 'desktop-1',
+      requestId: 'req-1',
+      userMessage: { role: 'user', content: 'hello' },
+    }));
+  });
+
+  it('does not write when persist is false', async () => {
+    const recordGatewayTurn = vi.fn();
+    const recordErrorTurn = vi.fn();
+    const telemetry = createGatewayTelemetry({
+      eventsService: { ingest: vi.fn() },
+      chatService: { recordGatewayTurn, recordErrorTurn },
+    });
+    await telemetry.persist(
+      user,
+      { model: 'managed-plan', stream: false, persist: false, messages: [{ role: 'user', content: 'nope' }] },
+      'req-2',
+      Date.now(),
+      { text: 'ok', provider: 'fake', model: 'managed-plan', usage: { input_tokens: 1, output_tokens: 1 } },
+    );
+    await telemetry.persistError(
+      user,
+      { model: 'managed-plan', stream: false, persist: false, messages: [{ role: 'user', content: 'nope' }] },
+      'req-2',
+      'internal_error',
+    );
+    expect(recordGatewayTurn).not.toHaveBeenCalled();
+    expect(recordErrorTurn).not.toHaveBeenCalled();
+  });
+});

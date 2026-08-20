@@ -79,6 +79,7 @@ const EnvSchema = Type.Object({
   JINA_API_KEY: Type.Optional(Type.String()),
   AGENT_SESSION_TTL_MS: Type.Integer({ default: 15 * 60_000, minimum: 1_000 }),
   AGENT_SESSION_MAX_AGE_MS: Type.Integer({ default: 4 * 60 * 60_000, minimum: 1_000 }),
+  CHAT_RETENTION_DAYS: Type.Integer({ default: 90, minimum: 1, maximum: 3650 }),
 });
 
 export type AppConfig = Static<typeof EnvSchema> & {
@@ -134,6 +135,7 @@ export function createConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     JINA_API_KEY: env.JINA_API_KEY,
     AGENT_SESSION_TTL_MS: env.AGENT_SESSION_TTL_MS,
     AGENT_SESSION_MAX_AGE_MS: env.AGENT_SESSION_MAX_AGE_MS,
+    CHAT_RETENTION_DAYS: env.CHAT_RETENTION_DAYS,
   };
 
   const withDefaults = Value.Default(EnvSchema, raw);

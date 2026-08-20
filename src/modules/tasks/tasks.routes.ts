@@ -5,6 +5,7 @@ import { unauthorized } from '../../core/errors.js';
 import type { AppConfig } from '../../core/config.js';
 import type { BillingEventProcessor } from '../billing/billing.webhook.js';
 import type { BillingWebhookTask, DataHubExtractTask, GisRunTask, IndexEmbeddingTask, IndexPurgeTask } from '../../core/tasks.js';
+import type { ChatRetentionRunner } from '../chat/chat-retention.js';
 import type { CreditsGrantRunner } from '../credits/credits-grant.js';
 import type { PricingSyncService } from '../pricing/pricing-sync.service.js';
 
@@ -38,6 +39,7 @@ export function createTaskRoutes(deps: {
   processGisRun: (task: GisRunTask) => Promise<void>;
   runPricingSync: PricingSyncService['run'];
   processDataHubExtract: (task: DataHubExtractTask) => Promise<void>;
+  runChatRetention: ChatRetentionRunner;
 }): FastifyPluginAsync {
   return async (fastify) => {
     const app = fastify.withTypeProvider<TypeBoxTypeProvider>();
@@ -147,6 +149,24 @@ export function createTaskRoutes(deps: {
       },
       async (request) => {
         await deps.processDataHubExtract(request.body);
+        return { ok: true };
+      },
+    );
+
+    app.post(
+      '/chat-retention',
+      {
+        preHandler: taskAuth,
+        config: { rateLimit: false },
+        schema: {
+          tags: ['internal'],
+          summary: 'Delete chat sessions older than CHAT_RETENTION_DAYS',
+          body: EmptyTaskBody,
+          response: { 200: TaskOkResponse },
+        },
+      },
+      async () => {
+        await deps.runChatRetention();
         return { ok: true };
       },
     );

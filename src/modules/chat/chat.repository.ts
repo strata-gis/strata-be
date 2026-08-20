@@ -110,6 +110,102 @@ export function createChatRepository(prisma: Database) {
         data: { messageCount: count },
       });
     },
+
+    findSessionById(id: string) {
+      return prisma.chatSession.findUnique({
+        where: { id },
+        include: {
+          messages: { orderBy: { sequence: 'desc' }, take: 1, select: { outcome: true } },
+          workspace: { include: { owner: { include: { account: true } } } },
+        },
+      });
+    },
+
+    findAccessibleSession(userId: string, email: string, sessionId: string) {
+      return prisma.chatSession.findFirst({
+        where: {
+          OR: [{ id: sessionId }, { externalId: sessionId }],
+          workspace: {
+            deletionRequestedAt: null,
+            OR: [{ ownerId: userId }, { members: { some: { OR: [{ userId }, { email }] } } }],
+          },
+        },
+      });
+    },
+
+    listAccessibleSessions(input: {
+      userId: string;
+      email: string;
+      cursorUpdatedAt?: Date;
+      cursorId?: string;
+      limit: number;
+    }) {
+      const cursor = input.cursorUpdatedAt && input.cursorId
+        ? {
+            OR: [
+              { updatedAt: { lt: input.cursorUpdatedAt } },
+              { updatedAt: input.cursorUpdatedAt, id: { lt: input.cursorId } },
+            ],
+          }
+        : {};
+      return prisma.chatSession.findMany({
+        where: {
+          workspace: {
+            deletionRequestedAt: null,
+            OR: [{ ownerId: input.userId }, { members: { some: { OR: [{ userId: input.userId }, { email: input.email }] } } }],
+          },
+          ...cursor,
+        },
+        include: {
+          messages: { orderBy: { sequence: 'desc' }, take: 1, select: { outcome: true } },
+        },
+        orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
+        take: input.limit + 1,
+      });
+    },
+
+    listStaffSessions(input: {
+      from?: Date;
+      to?: Date;
+      outcome?: string;
+      q?: string;
+      cursorUpdatedAt?: Date;
+      cursorId?: string;
+      limit: number;
+    }) {
+      const cursor = input.cursorUpdatedAt && input.cursorId
+        ? {
+            OR: [
+              { updatedAt: { lt: input.cursorUpdatedAt } },
+              { updatedAt: input.cursorUpdatedAt, id: { lt: input.cursorId } },
+            ],
+          }
+        : {};
+      return prisma.chatSession.findMany({
+        where: {
+          updatedAt: input.from || input.to ? { gte: input.from, lte: input.to } : undefined,
+          messages: input.outcome || input.q
+            ? {
+                some: {
+                  outcome: input.outcome,
+                  content: input.q ? { contains: input.q, mode: 'insensitive' } : undefined,
+                },
+              }
+            : undefined,
+          ...cursor,
+        },
+        include: {
+          messages: { orderBy: { sequence: 'desc' }, take: 1, select: { outcome: true } },
+          workspace: { include: { owner: { include: { account: true } } } },
+        },
+        orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
+        take: input.limit + 1,
+      });
+    },
+
+    deleteSessionsOlderThan(cutoff: Date) {
+      return prisma.chatSession.deleteMany({ where: { updatedAt: { lt: cutoff } } });
+    },
   };
 }
 

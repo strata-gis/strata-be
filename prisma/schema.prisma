@@ -633,6 +633,7 @@ model WorkspaceMember {
 model ChatSession {
   id           String        @id @default(cuid())
   workspaceId  String
+  // User → Workspace → ChatSession → ChatMessage all use ON DELETE CASCADE.
   workspace    Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   externalId   String
   title        String?

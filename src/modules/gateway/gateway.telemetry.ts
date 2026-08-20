@@ -1,13 +1,14 @@
 import { classifyToolCalls } from '../../core/tools.js';
 import type { UserContext } from '../auth/auth.types.js';
+import { resolvePersistSessionId } from '../chat/chat.persist.js';
 import type { ChatService } from '../chat/chat.service.js';
 import type { EventsService } from '../events/events.service.js';
 import type { ManagedModelRoute } from './gateway.model-routing.js';
 import type { ProviderCompletion } from './gateway.providers.js';
 import type { GatewayInput } from './gateway.service.js';
 
-function shouldPersist(input: GatewayInput): boolean {
-  return Boolean(input.workspaceId && input.sessionId && input.persist !== false);
+export function shouldPersist(input: GatewayInput): boolean {
+  return input.persist !== false;
 }
 
 function lastUserMessage(input: GatewayInput) {
@@ -49,7 +50,7 @@ export function createGatewayTelemetry(deps: {
       upstreamModel: completion.model,
       stream: input.stream,
       workspaceId: input.workspaceId,
-      sessionExternalId: input.sessionId,
+      sessionExternalId: resolvePersistSessionId({ ...input, requestId }),
       agentMode: input.agent_mode ?? input.agentMode,
       agentRunId: input.agentRunId,
       agentClientSessionId: input.agentClientSessionId,
@@ -91,13 +92,22 @@ export function createGatewayTelemetry(deps: {
     async persist(user: UserContext, input: GatewayInput, requestId: string, startedAt: number, completion: ProviderCompletion) {
       if (!shouldPersist(input) || !chatService) return;
       await chatService.recordGatewayTurn(user, {
-        workspaceId: input.workspaceId!, sessionId: input.sessionId!, requestId, model: completion.model,
-        provider: completion.provider, agentMode: input.agent_mode ?? input.agentMode, agentRunId: input.agentRunId,
-        latencyMs: Date.now() - startedAt, userMessage: lastUserMessage(input),
+        workspaceId: input.workspaceId,
+        sessionId: resolvePersistSessionId({ ...input, requestId }),
+        requestId,
+        model: completion.model,
+        provider: completion.provider,
+        agentMode: input.agent_mode ?? input.agentMode,
+        agentRunId: input.agentRunId,
+        latencyMs: Date.now() - startedAt,
+        userMessage: lastUserMessage(input),
         completion: {
-          text: completion.text, usage: completion.usage, raw: completion.raw,
+          text: completion.text,
+          usage: completion.usage,
+          raw: completion.raw,
           stopReason: typeof completion.raw === 'object' && completion.raw && 'stop_reason' in (completion.raw as object)
-            ? String((completion.raw as Record<string, unknown>).stop_reason) : undefined,
+            ? String((completion.raw as Record<string, unknown>).stop_reason)
+            : undefined,
         },
       }).catch(() => undefined);
     },
@@ -105,8 +115,13 @@ export function createGatewayTelemetry(deps: {
     async persistError(user: UserContext, input: GatewayInput, requestId: string, errorCode: string) {
       if (!shouldPersist(input) || !chatService) return;
       await chatService.recordErrorTurn(user, {
-        workspaceId: input.workspaceId!, sessionId: input.sessionId!, requestId,
-        model: input.model || 'managed-plan', errorCode, agentMode: input.agent_mode ?? input.agentMode, agentRunId: input.agentRunId,
+        workspaceId: input.workspaceId,
+        sessionId: resolvePersistSessionId({ ...input, requestId }),
+        requestId,
+        model: input.model || 'managed-plan',
+        errorCode,
+        agentMode: input.agent_mode ?? input.agentMode,
+        agentRunId: input.agentRunId,
       }).catch(() => undefined);
     },
   };
