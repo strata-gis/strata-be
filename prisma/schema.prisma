@@ -69,6 +69,7 @@ enum DataEndpointHealth {
 enum DataJobKind {
   AOI_EXTRACT
   REFRESH
+  TREES_DETECT
 }
 
 enum DataJobStatus {
@@ -80,6 +81,7 @@ enum DataJobStatus {
 
 enum DataArtifactFormat {
   GEOJSON
+  ZIP
 }
 
 /// A registered user. Password is optional to allow OAuth-only accounts (B0.2).

@@ -44,7 +44,7 @@ export function createDataHubRoutes(deps: { dataHubService: DataHubService }): F
       preHandler: app.authenticate,
       schema: {
         tags: ['datahub'],
-        summary: 'Queue a WFS bbox extraction to GeoJSON',
+        summary: 'Queue a WFS GeoJSON or HTTP zip extraction',
         security: [{ bearerAuth: [] }],
         body: DataHubExtractBody,
         response: { 202: DataHubExtractResponse, ...errorResponses },
@@ -81,12 +81,12 @@ export function createDataHubRoutes(deps: { dataHubService: DataHubService }): F
         querystring: DataHubDownloadQuery,
       },
     }, async (request, reply) => {
-      const content = await deps.dataHubService.download(
+      const artifact = await deps.dataHubService.download(
         request.query.path,
         request.query.expires,
         request.query.token,
       );
-      return reply.type('application/geo+json').send(content);
+      return reply.type(artifact.contentType).send(artifact.content);
     });
   };
 }

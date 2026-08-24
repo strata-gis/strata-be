@@ -84,6 +84,58 @@ describe('Data Hub service algorithms', () => {
     expect(creditsService.release).toHaveBeenCalledWith('hold-1');
   });
 
+  it('queues HTTP zip extracts and rejects the geojson format on those endpoints', async () => {
+    const taskQueue = { enqueue: vi.fn() };
+    const repo = {
+      findEndpoint: vi.fn().mockResolvedValue({
+        id: 'endpoint-zip',
+        protocol: 'HTTP',
+        url: 'https://example.test/GetDataset.php?dataset=LOMBARDIA.zip',
+      }),
+      createJob: vi.fn().mockResolvedValue({
+        id: 'job-zip',
+        status: 'QUEUED',
+        createdAt: new Date('2026-08-22T10:00:00Z'),
+      }),
+    };
+    const creditsService = {
+      resolveAccountId: vi.fn().mockResolvedValue('account-1'),
+      hold: vi.fn().mockResolvedValue('hold-zip'),
+      settle: vi.fn(),
+      release: vi.fn(),
+    };
+    const { service } = serviceWith({
+      repo,
+      taskQueue,
+      creditsService,
+    });
+
+    await expect(service.requestExtract(user as never, {
+      endpointId: 'endpoint-zip',
+      typeName: 'LOMBARDIA.zip',
+      bbox: [10.4, 44.9, 10.5, 45.0],
+      format: 'geojson',
+    })).rejects.toMatchObject({ code: 'unsupported_format', statusCode: 403 });
+    expect(creditsService.hold).not.toHaveBeenCalled();
+
+    const queued = await service.requestExtract(user as never, {
+      endpointId: 'endpoint-zip',
+      typeName: 'LOMBARDIA.zip',
+      bbox: [10.4, 44.9, 10.5, 45.0],
+      format: 'zip',
+    });
+    expect(queued).toMatchObject({ id: 'job-zip', format: 'zip' });
+    expect(creditsService.hold).toHaveBeenCalledWith('account-1', 512, expect.anything());
+    expect(repo.createJob).toHaveBeenCalledWith(expect.objectContaining({
+      format: 'ZIP',
+      creditHoldId: 'hold-zip',
+    }));
+    expect(taskQueue.enqueue).toHaveBeenCalledWith(expect.objectContaining({
+      kind: 'datahub-extract',
+      payload: { jobId: 'job-zip', typeName: 'LOMBARDIA.zip' },
+    }));
+  });
+
   it('enforces plan gating before reserving extraction credits', async () => {
     const { service, creditsService } = serviceWith({
       featureFlagsService: { isToolAllowedForTier: vi.fn().mockResolvedValue(false) },

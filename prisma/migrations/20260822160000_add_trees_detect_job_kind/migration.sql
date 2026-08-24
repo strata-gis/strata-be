@@ -1,0 +1,2 @@
+-- AlterEnum
+ALTER TYPE "DataJobKind" ADD VALUE 'TREES_DETECT';

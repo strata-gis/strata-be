@@ -12,7 +12,9 @@ describe('tools catalog', () => {
   it('classifies mutating and read-only tools', () => {
     expect(ALL_TOOL_IDS).toContain('echo');
     expect(ALL_TOOL_IDS).toContain('run_python');
+    expect(ALL_TOOL_IDS).toContain('trees_detect');
     expect(isMutatingTool('echo')).toBe(false);
+    expect(isMutatingTool('trees_detect')).toBe(true);
     expect(isMutatingTool('read_file')).toBe(false);
     expect(isMutatingTool('run_python')).toBe(true);
     const classified = classifyToolCalls(['echo', 'read_file', 'web_search', 'run_python']);

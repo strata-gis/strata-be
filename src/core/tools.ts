@@ -45,6 +45,7 @@ export const MUTATING_TOOL_IDS = [
   'reindex_workspace',
   'reindex_layers',
   'datahub_extract',
+  'trees_detect',
 ] as const;
 
 export const ALL_TOOL_IDS = [...READ_ONLY_TOOL_IDS, ...MUTATING_TOOL_IDS] as const;

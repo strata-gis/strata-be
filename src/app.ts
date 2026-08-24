@@ -88,6 +88,9 @@ import { createArtifactStorage, type ArtifactStorage } from './modules/datahub/a
 import { createDataHubRepository } from './modules/datahub/datahub.repository.js';
 import { createDataHubRoutes } from './modules/datahub/datahub.routes.js';
 import { createDataHubService } from './modules/datahub/datahub.service.js';
+import { createTreesRoutes } from './modules/trees/trees.routes.js';
+import { createTreesService } from './modules/trees/trees.service.js';
+import { createLocalTestTreesRunner, createPythonTreesRunner, type TreesPipelineRunner } from './modules/trees/trees.pipeline.js';
 
 export interface AppDeps {
   config: AppConfig;
@@ -106,6 +109,8 @@ export interface AppDeps {
   fetchOpenRouterModels?: typeof fetchOpenRouterModels;
   /** Test seam for deterministic in-memory or filesystem Data Hub artifacts. */
   artifactStorage?: ArtifactStorage;
+  /** Test seam for the public-tree detection worker. */
+  treesPipelineRunner?: TreesPipelineRunner;
 }
 
 function buildLoggerOptions(config: AppConfig) {
@@ -225,9 +230,11 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
   });
   const galleryService = createGalleryService({ repo: createGalleryRepository(prisma) });
   const webSearchProvider = createWebSearchProvider(config);
+  const dataHubRepo = createDataHubRepository(prisma);
+  const artifactStorage = deps.artifactStorage ?? createArtifactStorage(config);
   const dataHubService = createDataHubService({
-    repo: createDataHubRepository(prisma),
-    storage: deps.artifactStorage ?? createArtifactStorage(config),
+    repo: dataHubRepo,
+    storage: artifactStorage,
     taskQueue,
     creditsService,
     featureFlagsService,
@@ -235,6 +242,19 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
     eventsService,
     fallbackSearch: webSearchProvider,
     artifactTtlSeconds: config.DATAHUB_ARTIFACT_TTL_SECONDS,
+    auditService: agentsService,
+  });
+  const treesService = createTreesService({
+    repo: dataHubRepo,
+    storage: artifactStorage,
+    taskQueue,
+    creditsService,
+    featureFlagsService,
+    pricingRepo,
+    eventsService,
+    artifactTtlSeconds: config.DATAHUB_ARTIFACT_TTL_SECONDS,
+    pipelineRunner: deps.treesPipelineRunner ?? (config.isTest ? createLocalTestTreesRunner() : createPythonTreesRunner()),
+    pipelineMode: config.isTest ? 'local-test' : 'live',
     auditService: agentsService,
   });
   const searchService = createSearchService({
@@ -298,6 +318,7 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(createEnterpriseRoutes({ enterpriseService }), { prefix: '/v1' });
   await app.register(createPublicApiRoutes({ publicApiService }), { prefix: '/v1' });
   await app.register(createDataHubRoutes({ dataHubService }), { prefix: '/v1/datahub' });
+  await app.register(createTreesRoutes({ treesService }), { prefix: '/v1/trees' });
   await app.register(
     createTaskRoutes({
       config,
@@ -308,6 +329,7 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
       processGisRun: publicApiService.processGisRun,
       runPricingSync: pricingSyncService.run,
       processDataHubExtract: dataHubService.processExtract,
+      processTreesDetect: treesService.processDetect,
       runChatRetention: createChatRetentionRunner({
         chatService,
         retentionDays: config.CHAT_RETENTION_DAYS,

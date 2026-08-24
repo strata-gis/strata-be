@@ -12,6 +12,7 @@ let app: FastifyInstance;
 let prisma: Database;
 let token: string;
 let endpointId: string;
+let zipEndpointId: string;
 const files = new Map<string, Buffer>();
 const originalPlans = new Map<string, string[]>();
 
@@ -60,6 +61,20 @@ beforeAll(async () => {
     include: { endpoints: true },
   });
   endpointId = source.endpoints[0]!.id;
+  const zipSource = await prisma.dataSource.create({
+    data: {
+      slug: 'test-ade-lombardia-zip',
+      name: 'Agenzia delle Entrate Catasto Lombardia test',
+      kind: 'cadastre',
+      territory: 'Lombardia',
+      license: 'CC-BY-4.0',
+      attribution: 'Agenzia delle Entrate',
+      trustLevel: 'OFFICIAL',
+      endpoints: { create: { protocol: 'HTTP', url: 'local-test://ade-lombardia-zip', version: '1.0' } },
+    },
+    include: { endpoints: true },
+  });
+  zipEndpointId = zipSource.endpoints[0]!.id;
   const taskQueue = createLocalTaskQueue(config);
   const storage: ArtifactStorage = {
     async put(path, content) { files.set(path, content); },
@@ -98,7 +113,7 @@ describe('Data Hub routes', () => {
       method: 'POST',
       url: '/v1/datahub/search',
       headers: { authorization: `Bearer ${token}` },
-      payload: { query: 'Lombardia', limit: 1 },
+      payload: { query: 'Geoportale Lombardia test', limit: 1 },
     });
     expect(response.statusCode).toBe(200);
     expect(response.json().items[0]).toMatchObject({
@@ -112,7 +127,7 @@ describe('Data Hub routes', () => {
       method: 'POST',
       url: '/v1/tools/catalog-search',
       headers: { authorization: `Bearer ${token}` },
-      payload: { query: 'Lombardia', limit: 1 },
+      payload: { query: 'Geoportale Lombardia test', limit: 1 },
     });
     expect(toolResponse.statusCode).toBe(200);
     expect(toolResponse.json().items[0]).toMatchObject({
@@ -124,7 +139,7 @@ describe('Data Hub routes', () => {
       method: 'POST',
       url: '/v1/datahub/search',
       headers: { authorization: `Bearer ${token}` },
-      payload: { query: 'Lombardia', agent_mode: 'plan' },
+      payload: { query: 'Geoportale Lombardia test', agent_mode: 'plan' },
     });
     expect(planned.statusCode).toBe(403);
     expect(planned.json().error).toBe('agent_mode_forbids_tools');
@@ -173,6 +188,53 @@ describe('Data Hub routes', () => {
     expect(job.json().artifact.downloadUrl).toContain('https://download.example.test/');
     const stored = [...files.values()][0]!;
     expect(JSON.parse(stored.toString())).toMatchObject({ type: 'FeatureCollection' });
+  });
+
+  it('queues and processes a deterministic HTTP zip extraction', async () => {
+    const queued = await app.inject({
+      method: 'POST',
+      url: '/v1/datahub/extract',
+      headers: { authorization: `Bearer ${token}` },
+      payload: {
+        endpointId: zipEndpointId,
+        typeName: 'LOMBARDIA.zip',
+        bbox: [10.4, 44.9, 10.5, 45.0],
+        format: 'zip',
+        agent_mode: 'auto_edit',
+      },
+    });
+    expect(queued.statusCode).toBe(202);
+    expect(queued.json()).toMatchObject({ format: 'zip' });
+
+    const task = await app.inject({
+      method: 'POST',
+      url: '/internal/tasks/datahub-extract',
+      headers: { 'x-strata-task-secret': createConfig().TASK_HANDLER_SECRET },
+      payload: { jobId: queued.json().id, typeName: 'LOMBARDIA.zip' },
+    });
+    expect(task.statusCode).toBe(200);
+
+    const job = await app.inject({
+      method: 'GET',
+      url: `/v1/datahub/jobs/${queued.json().id}`,
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(job.statusCode).toBe(200);
+    expect(job.json()).toMatchObject({
+      status: 'SUCCEEDED',
+      artifact: { format: 'ZIP', version: 1 },
+      provenance: {
+        endpointId: zipEndpointId,
+        license: 'CC-BY-4.0',
+        attribution: 'Agenzia delle Entrate',
+        trustLevel: 'OFFICIAL',
+      },
+    });
+    expect(job.json().artifact.sha256).toMatch(/^[0-9a-f]{64}$/u);
+    const stored = [...files.values()].find((content) => content[0] === 0x50 && content[1] === 0x4b);
+    expect(stored).toBeDefined();
+    expect(stored![0]).toBe(0x50);
+    expect(stored![1]).toBe(0x4b);
   });
 
   it('denies extract in plan mode even with desktop agent context', async () => {

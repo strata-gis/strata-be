@@ -1,0 +1,8 @@
+[project]
+name = "alberi-pubblici"
+version = "0.1.0"
+description = "Strata public-tree detection worker (Lombardy v1)"
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

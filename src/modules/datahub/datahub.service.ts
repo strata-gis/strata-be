@@ -11,6 +11,11 @@ import type { AgentsService } from '../agents/agents.service.js';
 import { authorizeManagedTool, type ManagedToolContext } from '../agents/agents.tool-policy.js';
 import type { CatalogSearchItemResult, CatalogSearchResult } from '../search/search.service.js';
 import type { ArtifactStorage } from './artifact-storage.js';
+import {
+  catalogFormatForEndpoint,
+  createHttpZipConnector,
+  estimateHttpZipHoldCredits,
+} from './connectors/http-zip.connector.js';
 import { createWfsConnector, validateBbox, type Bbox } from './connectors/wfs.connector.js';
 import type { DataHubRepository } from './datahub.repository.js';
 
@@ -35,7 +40,7 @@ function formatSourceResults(
         snippet: record.description ?? `${source.name} — ${source.territory}`,
         sourceHost: record.serviceUri ? new URL(record.serviceUri).hostname : '',
         trustLevel: source.trustLevel === 'OFFICIAL' ? 'official' as const : 'known_catalog' as const,
-        format: record.format ?? source.endpoints[0]?.protocol,
+        format: record.format ?? catalogFormatForEndpoint(source.endpoints[0]?.protocol ?? '', source.endpoints[0]?.url ?? ''),
         reason: `Registry record from ${source.name}.`,
         license: source.license,
         attribution: source.attribution,
@@ -57,7 +62,7 @@ function formatSourceResults(
         snippet: `${source.kind} — ${source.territory}`,
         sourceHost: new URL(endpoint.url).hostname,
         trustLevel: source.trustLevel === 'OFFICIAL' ? 'official' as const : 'known_catalog' as const,
-        format: endpoint.protocol,
+        format: catalogFormatForEndpoint(endpoint.protocol, endpoint.url),
         reason: `Curated ${source.trustLevel.toLowerCase()} registry source.`,
         license: source.license,
         attribution: source.attribution,
@@ -185,7 +190,7 @@ export function createDataHubService(deps: {
     },
 
     async requestExtract(user: UserContext, input: {
-      endpointId: string; catalogRecordId?: string; typeName: string; bbox: number[]; format: 'geojson';
+      endpointId: string; catalogRecordId?: string; typeName: string; bbox: number[]; format: 'geojson' | 'zip';
     } & ManagedToolContext) {
       if (!(await featureFlagsService.isToolAllowedForTier(user.tier, 'datahub_extract'))) {
         throw forbidden(`Tool datahub_extract is not available for tier ${user.tier}`, 'tool_not_allowed');
@@ -194,10 +199,19 @@ export function createDataHubService(deps: {
       const bbox = validateBbox(input.bbox);
       const endpoint = await repo.findEndpoint(input.endpointId);
       if (!endpoint) throw notFound('Data source endpoint not found', 'datahub_endpoint_not_found');
-      if (endpoint.protocol !== 'WFS') throw forbidden('MVP extraction supports WFS endpoints only', 'unsupported_endpoint');
+      if (endpoint.protocol === 'WFS') {
+        if (input.format !== 'geojson') throw forbidden('WFS extraction supports geojson only', 'unsupported_format');
+      } else if (endpoint.protocol === 'HTTP') {
+        if (input.format !== 'zip') throw forbidden('HTTP extraction supports zip only', 'unsupported_format');
+      } else {
+        throw forbidden('Extraction supports WFS and HTTP zip endpoints only', 'unsupported_endpoint');
+      }
       const creditsPerMib = await toolCredits('datahub_extract', DEFAULT_EXTRACT_CREDITS_PER_MIB);
       const accountId = await creditsService.resolveAccountId(user.id);
-      const holdId = await creditsService.hold(accountId, estimateExtractHoldCredits(bbox, creditsPerMib), {
+      const holdCredits = endpoint.protocol === 'HTTP'
+        ? estimateHttpZipHoldCredits(creditsPerMib)
+        : estimateExtractHoldCredits(bbox, creditsPerMib);
+      const holdId = await creditsService.hold(accountId, holdCredits, {
         refType: 'datahub_job',
         refId: randomUUID(),
       });
@@ -208,13 +222,14 @@ export function createDataHubService(deps: {
           catalogRecordId: input.catalogRecordId,
           bbox,
           creditHoldId: holdId,
+          format: input.format === 'zip' ? 'ZIP' : 'GEOJSON',
         });
         await taskQueue.enqueue({
           kind: 'datahub-extract',
           payload: { jobId: job.id, typeName: input.typeName },
           taskId: `datahub-extract-${job.id}`,
         });
-        return { id: job.id, status: job.status, format: 'geojson' as const, createdAt: job.createdAt.toISOString() };
+        return { id: job.id, status: job.status, format: input.format, createdAt: job.createdAt.toISOString() };
       } catch (error) {
         await creditsService.release(holdId);
         throw error;
@@ -254,22 +269,47 @@ export function createDataHubService(deps: {
       const job = await repo.findJobForProcessing(task.jobId);
       if (!job) return;
       try {
-        const bbox = validateBbox(job.bbox as number[]);
-        const geojson = await createWfsConnector(job.dataSourceEndpoint.url).extract({ typeName: task.typeName, bbox });
-        const content = Buffer.from(JSON.stringify(geojson));
-        if (content.byteLength > MAX_ARTIFACT_BYTES) throw payloadTooLarge('Data Hub artifact exceeds 2 GiB', 'artifact_too_large');
-        const sha256 = createHash('sha256').update(content).digest('hex');
-        const storagePath = `datahub/${job.userId}/${job.id}/v1-${sha256.slice(0, 12)}.geojson`;
-        await storage.put(storagePath, content, 'application/geo+json');
-        const expiresAt = new Date(Date.now() + deps.artifactTtlSeconds * 1000);
-        await repo.completeJob({
-          jobId: job.id,
-          userId: job.userId,
-          storagePath,
-          sizeBytes: BigInt(content.byteLength),
-          sha256,
-          expiresAt,
-        });
+        const protocol = job.dataSourceEndpoint.protocol;
+        let content: Buffer;
+        let storagePath: string;
+        let contentType: string;
+        let format: 'GEOJSON' | 'ZIP';
+        if (protocol === 'HTTP') {
+          content = await createHttpZipConnector(job.dataSourceEndpoint.url).download();
+          format = 'ZIP';
+          contentType = 'application/zip';
+          const sha = createHash('sha256').update(content).digest('hex');
+          storagePath = `datahub/${job.userId}/${job.id}/v1-${sha.slice(0, 12)}.zip`;
+          await storage.put(storagePath, content, contentType);
+          await repo.completeJob({
+            jobId: job.id,
+            userId: job.userId,
+            storagePath,
+            sizeBytes: BigInt(content.byteLength),
+            sha256: sha,
+            expiresAt: new Date(Date.now() + deps.artifactTtlSeconds * 1000),
+            format,
+          });
+        } else {
+          const bbox = validateBbox(job.bbox as number[]);
+          const geojson = await createWfsConnector(job.dataSourceEndpoint.url).extract({ typeName: task.typeName, bbox });
+          content = Buffer.from(JSON.stringify(geojson));
+          if (content.byteLength > MAX_ARTIFACT_BYTES) throw payloadTooLarge('Data Hub artifact exceeds 2 GiB', 'artifact_too_large');
+          format = 'GEOJSON';
+          contentType = 'application/geo+json';
+          const sha256 = createHash('sha256').update(content).digest('hex');
+          storagePath = `datahub/${job.userId}/${job.id}/v1-${sha256.slice(0, 12)}.geojson`;
+          await storage.put(storagePath, content, contentType);
+          await repo.completeJob({
+            jobId: job.id,
+            userId: job.userId,
+            storagePath,
+            sizeBytes: BigInt(content.byteLength),
+            sha256,
+            expiresAt: new Date(Date.now() + deps.artifactTtlSeconds * 1000),
+            format,
+          });
+        }
         const creditsPerMib = await toolCredits('datahub_extract', DEFAULT_EXTRACT_CREDITS_PER_MIB);
         if (job.creditHoldId) await creditsService.settle(job.creditHoldId, creditsForArtifact(content.byteLength, creditsPerMib));
       } catch (error) {
@@ -286,7 +326,10 @@ export function createDataHubService(deps: {
       if (!artifact || artifact.expiresAt.getTime() <= Date.now()) {
         throw notFound('Artifact not found or expired', 'artifact_not_found');
       }
-      return storage.read(path);
+      return {
+        content: await storage.read(path),
+        contentType: artifact.format === 'ZIP' ? 'application/zip' : 'application/geo+json',
+      };
     },
   };
 }

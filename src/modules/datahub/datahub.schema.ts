@@ -47,7 +47,7 @@ export const DataHubExtractBody = Type.Intersect([
       Type.Number({ minimum: -180, maximum: 180 }),
       Type.Number({ minimum: -90, maximum: 90 }),
     ]),
-    format: Type.Literal('geojson'),
+    format: Type.Union([Type.Literal('geojson'), Type.Literal('zip')]),
   }),
   ManagedToolContext,
 ]);
@@ -55,7 +55,7 @@ export const DataHubExtractBody = Type.Intersect([
 export const DataHubExtractResponse = Type.Object({
   id: Type.String(),
   status: Type.String(),
-  format: Type.Literal('geojson'),
+  format: Type.Union([Type.Literal('geojson'), Type.Literal('zip')]),
   createdAt: Type.String(),
 });
 

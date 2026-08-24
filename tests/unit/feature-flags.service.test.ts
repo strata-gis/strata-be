@@ -34,4 +34,11 @@ describe('feature-flags catalog', () => {
     await expect(service.isToolAllowedForTier('FREE', 'datahub_extract')).resolves.toBe(false);
     await expect(service.isToolAllowedForTier('FREE', 'run_python')).resolves.toBe(true);
   });
+
+  it('keeps trees_detect off a FREE-style catalog that omits it', async () => {
+    const service = makeService([...ALL_TOOL_IDS].filter((tool) => tool !== 'trees_detect'));
+    const features = await service.getFeatures('FREE');
+    expect(features.allowedTools).not.toContain('trees_detect');
+    await expect(service.isToolAllowedForTier('FREE', 'trees_detect')).resolves.toBe(false);
+  });
 });

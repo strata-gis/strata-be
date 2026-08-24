@@ -40,6 +40,22 @@
       "integrationFile": "tests/integration/datahub.routes.test.ts",
       "integrationTest": "searches the curated registry before web fallback",
       "expected": "Only valid typed registry rows can become searchable sources."
+    },
+    {
+      "algorithmId": "datahub.http_zip_extract.v1",
+      "unitFile": "tests/unit/datahub.http-zip.test.ts",
+      "unitTest": "downloads a zip from an HTTP endpoint without following host-specific rules",
+      "integrationFile": "tests/integration/datahub.routes.test.ts",
+      "integrationTest": "queues and processes a deterministic HTTP zip extraction",
+      "expected": "HTTP cadastral zip endpoints are stored as ZIP artifacts with SHA-256."
+    },
+    {
+      "algorithmId": "trees.lombardy_public_detect.v1",
+      "unitFile": "tests/unit/trees.service.test.ts",
+      "unitTest": "queues a Lombardy detection job against the AdE zip endpoint",
+      "integrationFile": "tests/integration/trees.routes.test.ts",
+      "integrationTest": "queues and processes a deterministic public-tree detection",
+      "expected": "Lombardy public-tree jobs reuse the AdE zip endpoint and return a GeoJSON artifact of significant street/park trees."
     }
   ]
 }

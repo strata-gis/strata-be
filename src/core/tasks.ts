@@ -27,6 +27,11 @@ export interface DataHubExtractTask {
   typeName: string;
 }
 
+export interface TreesDetectTask {
+  jobId: string;
+  region: 'lombardia';
+}
+
 export type ChatRetentionTask = Record<string, never>;
 
 export type TaskKind =
@@ -37,6 +42,7 @@ export type TaskKind =
   | 'gis-run'
   | 'pricing-sync'
   | 'datahub-extract'
+  | 'trees-detect'
   | 'chat-retention';
 
 export type TaskPayloadByKind = {
@@ -47,6 +53,7 @@ export type TaskPayloadByKind = {
   'gis-run': GisRunTask;
   'pricing-sync': PricingSyncTask;
   'datahub-extract': DataHubExtractTask;
+  'trees-detect': TreesDetectTask;
   'chat-retention': ChatRetentionTask;
 };
 
@@ -74,6 +81,7 @@ const TASK_PATHS: Record<TaskKind, string> = {
   'gis-run': '/internal/tasks/gis-run',
   'pricing-sync': '/internal/tasks/pricing-sync',
   'datahub-extract': '/internal/tasks/datahub-extract',
+  'trees-detect': '/internal/tasks/trees-detect',
   'chat-retention': '/internal/tasks/chat-retention',
 };
 

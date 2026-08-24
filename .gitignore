@@ -27,3 +27,11 @@ coverage/
 
 # Local skill packs used by gallery:sync-skills — not part of the repo
 datasets/
+
+# Sensitive municipal tree census — never commit, even as a local fixture
+**/Censimento_comunale.gpkg
+
+# Python worker caches
+__pycache__/
+*.pyc
+.pytest_cache/

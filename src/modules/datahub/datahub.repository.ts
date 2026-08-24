@@ -60,6 +60,8 @@ export function createDataHubRepository(prisma: Database) {
       catalogRecordId?: string;
       bbox: number[];
       creditHoldId: string;
+      format: 'GEOJSON' | 'ZIP';
+      kind?: 'AOI_EXTRACT' | 'TREES_DETECT';
     }) {
       return prisma.dataJob.create({
         data: {
@@ -68,8 +70,19 @@ export function createDataHubRepository(prisma: Database) {
           catalogRecordId: input.catalogRecordId,
           bbox: input.bbox,
           creditHoldId: input.creditHoldId,
-          kind: 'AOI_EXTRACT',
+          kind: input.kind ?? 'AOI_EXTRACT',
+          format: input.format,
         },
+      });
+    },
+
+    findHttpEndpointBySourceSlug(slug: string) {
+      return prisma.dataSourceEndpoint.findFirst({
+        where: {
+          protocol: 'HTTP',
+          dataSource: { enabled: true, slug },
+        },
+        include: { dataSource: true },
       });
     },
 
@@ -104,6 +117,7 @@ export function createDataHubRepository(prisma: Database) {
       sizeBytes: bigint;
       sha256: string;
       expiresAt: Date;
+      format: 'GEOJSON' | 'ZIP';
     }) {
       return prisma.$transaction(async (tx) => {
         const artifact = await tx.downloadArtifact.create({
@@ -114,6 +128,7 @@ export function createDataHubRepository(prisma: Database) {
             sizeBytes: input.sizeBytes,
             sha256: input.sha256,
             expiresAt: input.expiresAt,
+            format: input.format,
           },
         });
         await tx.dataJob.update({

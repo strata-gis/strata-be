@@ -1,0 +1,107 @@
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { badGateway } from '../../core/errors.js';
+
+export const ADE_SOURCE_SLUG: Record<'lombardia', string> = {
+  lombardia: 'agenzia-entrate-catasto-lombardia',
+};
+
+export interface TreesPipelineInput {
+  bbox: [number, number, number, number];
+  region: 'lombardia';
+  mode: 'local-test' | 'live';
+  cadastreUrl?: string;
+}
+
+export interface TreesFeatureCollection {
+  type: 'FeatureCollection';
+  features: Array<Record<string, unknown>>;
+  provenance?: Record<string, unknown>;
+}
+
+export interface TreesPipelineRunner {
+  run(input: TreesPipelineInput): Promise<TreesFeatureCollection>;
+}
+
+const WORKER_ROOT = fileURLToPath(new URL('../../../python/alberi_pubblici', import.meta.url));
+
+function interpolate(bbox: [number, number, number, number], fx: number, fy: number): [number, number] {
+  return [bbox[0] + (bbox[2] - bbox[0]) * fx, bbox[1] + (bbox[3] - bbox[1]) * fy];
+}
+
+export function createLocalTestTreesRunner(): TreesPipelineRunner {
+  return {
+    async run(input) {
+      const street = interpolate(input.bbox, 0.75, 0.35);
+      const park = interpolate(input.bbox, 0.55, 0.8);
+      return {
+        type: 'FeatureCollection',
+        features: [
+          {
+            type: 'Feature',
+            id: 'street-significant',
+            geometry: { type: 'Point', coordinates: street },
+            properties: {
+              crown_m: 8, height_m_est: 8.8, dbh_cm_est: 56, method: 'crown_allometry',
+              estimate: true, context: 'street_row', closed_canopy: false, confidence: 0.6,
+              region: input.region,
+            },
+          },
+          {
+            type: 'Feature',
+            id: 'park-significant',
+            geometry: { type: 'Point', coordinates: park },
+            properties: {
+              crown_m: 9, height_m_est: 9.9, dbh_cm_est: 63, method: 'crown_allometry',
+              estimate: true, context: 'park', closed_canopy: false, confidence: 0.6,
+              region: input.region,
+            },
+          },
+        ],
+        provenance: {
+          region: input.region,
+          cadastreDataset: 'LOMBARDIA.zip',
+          minHeightM: 6,
+          minDbhCm: 45,
+          mode: 'local-test',
+          count: 2,
+        },
+      };
+    },
+  };
+}
+
+export function createPythonTreesRunner(): TreesPipelineRunner {
+  return {
+    run(input) {
+      return new Promise((resolve, reject) => {
+        const child = spawn('python3', ['-m', 'alberi_pubblici'], {
+          cwd: WORKER_ROOT,
+          env: { ...process.env, PYTHONPATH: WORKER_ROOT },
+        });
+        const stdout: Buffer[] = [];
+        const stderr: Buffer[] = [];
+        child.stdout.on('data', (chunk: Buffer) => stdout.push(chunk));
+        child.stderr.on('data', (chunk: Buffer) => stderr.push(chunk));
+        child.on('error', (error) => reject(badGateway(`Trees worker failed to start: ${error.message}`, 'trees_worker_failed')));
+        child.on('close', (code) => {
+          if (code !== 0) {
+            reject(badGateway(`Trees worker exited ${code}: ${Buffer.concat(stderr).toString()}`, 'trees_worker_failed'));
+            return;
+          }
+          try {
+            resolve(JSON.parse(Buffer.concat(stdout).toString()) as TreesFeatureCollection);
+          } catch {
+            reject(badGateway('Trees worker returned invalid JSON', 'trees_worker_failed'));
+          }
+        });
+        child.stdin.end(JSON.stringify({
+          bbox: input.bbox,
+          region: input.region,
+          mode: input.mode,
+          cadastreUrl: input.cadastreUrl,
+        }));
+      });
+    },
+  };
+}

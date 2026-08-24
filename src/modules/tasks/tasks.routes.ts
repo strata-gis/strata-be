@@ -4,7 +4,7 @@ import { Type } from 'typebox';
 import { unauthorized } from '../../core/errors.js';
 import type { AppConfig } from '../../core/config.js';
 import type { BillingEventProcessor } from '../billing/billing.webhook.js';
-import type { BillingWebhookTask, DataHubExtractTask, GisRunTask, IndexEmbeddingTask, IndexPurgeTask } from '../../core/tasks.js';
+import type { BillingWebhookTask, DataHubExtractTask, GisRunTask, IndexEmbeddingTask, IndexPurgeTask, TreesDetectTask } from '../../core/tasks.js';
 import type { ChatRetentionRunner } from '../chat/chat-retention.js';
 import type { CreditsGrantRunner } from '../credits/credits-grant.js';
 import type { PricingSyncService } from '../pricing/pricing-sync.service.js';
@@ -20,6 +20,7 @@ const EmptyTaskBody = Type.Object({});
 const UnknownTaskBody = Type.Record(Type.String(), Type.Unknown());
 const GisRunTaskBody = Type.Object({ runId: Type.String() });
 const DataHubExtractTaskBody = Type.Object({ jobId: Type.String(), typeName: Type.String() });
+const TreesDetectTaskBody = Type.Object({ jobId: Type.String(), region: Type.Literal('lombardia') });
 
 function requireTaskAuth(config: AppConfig) {
   return async (request: FastifyRequest): Promise<void> => {
@@ -39,6 +40,7 @@ export function createTaskRoutes(deps: {
   processGisRun: (task: GisRunTask) => Promise<void>;
   runPricingSync: PricingSyncService['run'];
   processDataHubExtract: (task: DataHubExtractTask) => Promise<void>;
+  processTreesDetect: (task: TreesDetectTask) => Promise<void>;
   runChatRetention: ChatRetentionRunner;
 }): FastifyPluginAsync {
   return async (fastify) => {
@@ -149,6 +151,24 @@ export function createTaskRoutes(deps: {
       },
       async (request) => {
         await deps.processDataHubExtract(request.body);
+        return { ok: true };
+      },
+    );
+
+    app.post(
+      '/trees-detect',
+      {
+        preHandler: taskAuth,
+        config: { rateLimit: false },
+        schema: {
+          tags: ['internal'],
+          summary: 'Process an asynchronous public-tree detection job',
+          body: TreesDetectTaskBody,
+          response: { 200: TaskOkResponse },
+        },
+      },
+      async (request) => {
+        await deps.processTreesDetect(request.body);
         return { ok: true };
       },
     );
