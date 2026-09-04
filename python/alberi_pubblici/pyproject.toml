@@ -1,8 +1,18 @@
 [project]
 name = "alberi-pubblici"
-version = "0.1.0"
-description = "Strata public-tree detection worker (Lombardy v1)"
+version = "0.2.0"
+description = "Strata public-tree detection worker"
 requires-python = ">=3.12"
+dependencies = []
+
+[project.optional-dependencies]
+live = [
+  "deepforest>=1.4.0",
+  "torch>=2.0",
+  "rasterio>=1.3",
+  "shapely>=2.0",
+  "pillow>=10.0",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

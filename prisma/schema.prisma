@@ -481,6 +481,7 @@ model DataJob {
   creditHoldId         String?            @unique
   creditHold           CreditHold?        @relation(fields: [creditHoldId], references: [id], onDelete: SetNull)
   error                String?
+  quality              Json?
   startedAt            DateTime?
   finishedAt           DateTime?
 

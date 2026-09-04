@@ -1,0 +1,17 @@
+{
+  "scope": "trees-detect",
+  "mvpFormat": "GeoJSON",
+  "algorithms": {
+    "coverageResolve": ["tests/unit/trees.coverage.test.ts", "tests/integration/trees.routes.test.ts"],
+    "publicDetectJob": ["tests/unit/trees.service.test.ts", "tests/integration/trees.routes.test.ts"],
+    "qualityReport": ["tests/unit/trees.service.test.ts", "tests/integration/trees.routes.test.ts"],
+    "cadastreMask": ["tests/unit/trees.service.test.ts", "tests/integration/trees.routes.test.ts", "python/alberi_pubblici/tests/test_pipeline.py"]
+  },
+  "liveDependencies": "python/alberi_pubblici[live]",
+  "outOfScope": [
+    "LiDAR fusion",
+    "species classification",
+    "municipal ground-truth in CI",
+    "full regional AdE zip download per job"
+  ]
+}

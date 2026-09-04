@@ -112,6 +112,27 @@ describe('agents.service authorizeGatewayRequest', () => {
     ).resolves.toEqual({ mode: 'ask', runId: undefined });
   });
 
+  it('allows query_sql and denies execute_sql when mode is omitted', async () => {
+    const { service, repo } = makeService();
+    await expect(
+      service.authorizeGatewayRequest(user, {
+        model: 'managed-plan',
+        tools: ['query_sql'],
+      }),
+    ).resolves.toEqual({ mode: 'ask', runId: undefined });
+    await expect(
+      service.authorizeGatewayRequest(user, {
+        model: 'managed-plan',
+        tools: ['execute_sql'],
+      }),
+    ).rejects.toSatisfy(
+      (error: unknown) => isAppError(error) && error.statusCode === 403 && error.code === 'agent_mode_forbids_edits',
+    );
+    expect(repo.createAuditEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'policy_denied', toolName: 'execute_sql', outcome: 'denied' }),
+    );
+  });
+
   it('allows mutating tools when auto_edit is explicit', async () => {
     const { service } = makeService();
     await expect(

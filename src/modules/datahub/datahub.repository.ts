@@ -86,6 +86,16 @@ export function createDataHubRepository(prisma: Database) {
       });
     },
 
+    findEndpointBySourceSlug(slug: string, protocol?: 'WFS' | 'WMS' | 'ATOM' | 'HTTP' | 'CKAN' | 'CSW' | 'STAC' | 'OGC_API_RECORDS') {
+      return prisma.dataSourceEndpoint.findFirst({
+        where: {
+          ...(protocol ? { protocol } : {}),
+          dataSource: { enabled: true, slug },
+        },
+        include: { dataSource: true },
+      });
+    },
+
     findJobForUser(id: string, userId: string) {
       return prisma.dataJob.findFirst({
         where: { id, userId },
@@ -118,6 +128,7 @@ export function createDataHubRepository(prisma: Database) {
       sha256: string;
       expiresAt: Date;
       format: 'GEOJSON' | 'ZIP';
+      quality?: Prisma.InputJsonValue;
     }) {
       return prisma.$transaction(async (tx) => {
         const artifact = await tx.downloadArtifact.create({
@@ -133,7 +144,12 @@ export function createDataHubRepository(prisma: Database) {
         });
         await tx.dataJob.update({
           where: { id: input.jobId },
-          data: { status: 'SUCCEEDED', finishedAt: new Date(), error: null },
+          data: {
+            status: 'SUCCEEDED',
+            finishedAt: new Date(),
+            error: null,
+            ...(input.quality !== undefined ? { quality: input.quality } : {}),
+          },
         });
         return artifact;
       });

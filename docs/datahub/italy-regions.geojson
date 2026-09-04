@@ -1,0 +1,26 @@
+{
+  "type": "FeatureCollection",
+  "name": "istat-regions-simplified",
+  "features": [
+    {"type":"Feature","properties":{"slug":"valle-aosta"},"geometry":{"type":"Polygon","coordinates":[[[6.80,45.48],[7.95,45.48],[7.95,45.99],[6.80,45.99],[6.80,45.48]]]}},
+    {"type":"Feature","properties":{"slug":"piemonte"},"geometry":{"type":"Polygon","coordinates":[[[6.62,44.06],[9.05,44.06],[9.05,46.46],[6.62,46.46],[6.62,44.06]]]}},
+    {"type":"Feature","properties":{"slug":"liguria"},"geometry":{"type":"Polygon","coordinates":[[[7.49,43.77],[10.08,43.77],[10.08,44.68],[7.49,44.68],[7.49,43.77]]]}},
+    {"type":"Feature","properties":{"slug":"lombardia"},"geometry":{"type":"Polygon","coordinates":[[[8.48,44.67],[11.51,44.67],[11.51,46.64],[8.48,46.64],[8.48,44.67]]]}},
+    {"type":"Feature","properties":{"slug":"trentino-alto-adige"},"geometry":{"type":"Polygon","coordinates":[[[10.40,45.67],[12.48,45.67],[12.48,47.10],[10.40,47.10],[10.40,45.67]]]}},
+    {"type":"Feature","properties":{"slug":"veneto"},"geometry":{"type":"Polygon","coordinates":[[[10.62,44.79],[13.10,44.79],[13.10,46.68],[10.62,46.68],[10.62,44.79]]]}},
+    {"type":"Feature","properties":{"slug":"friuli-venezia-giulia"},"geometry":{"type":"Polygon","coordinates":[[[12.32,45.56],[13.92,45.56],[13.92,46.66],[12.32,46.66],[12.32,45.56]]]}},
+    {"type":"Feature","properties":{"slug":"emilia-romagna"},"geometry":{"type":"Polygon","coordinates":[[[9.19,44.00],[12.76,44.00],[12.76,45.14],[9.19,45.14],[9.19,44.00]]]}},
+    {"type":"Feature","properties":{"slug":"toscana"},"geometry":{"type":"Polygon","coordinates":[[[9.68,42.24],[12.37,42.24],[12.37,44.47],[9.68,44.47],[9.68,42.24]]]}},
+    {"type":"Feature","properties":{"slug":"umbria"},"geometry":{"type":"Polygon","coordinates":[[[11.83,42.36],[13.26,42.36],[13.26,43.62],[11.83,43.62],[11.83,42.36]]]}},
+    {"type":"Feature","properties":{"slug":"marche"},"geometry":{"type":"Polygon","coordinates":[[[12.20,42.78],[13.91,42.78],[13.91,43.97],[12.20,43.97],[12.20,42.78]]]}},
+    {"type":"Feature","properties":{"slug":"lazio"},"geometry":{"type":"Polygon","coordinates":[[[11.45,41.20],[14.12,41.20],[14.12,42.83],[11.45,42.83],[11.45,41.20]]]}},
+    {"type":"Feature","properties":{"slug":"abruzzo"},"geometry":{"type":"Polygon","coordinates":[[[13.00,41.68],[14.78,41.68],[14.78,42.90],[13.00,42.90],[13.00,41.68]]]}},
+    {"type":"Feature","properties":{"slug":"molise"},"geometry":{"type":"Polygon","coordinates":[[[13.89,41.36],[15.15,41.36],[15.15,42.07],[13.89,42.07],[13.89,41.36]]]}},
+    {"type":"Feature","properties":{"slug":"campania"},"geometry":{"type":"Polygon","coordinates":[[[13.76,39.99],[15.80,39.99],[15.80,41.51],[13.76,41.51],[13.76,39.99]]]}},
+    {"type":"Feature","properties":{"slug":"puglia"},"geometry":{"type":"Polygon","coordinates":[[[14.93,39.79],[18.52,39.79],[18.52,42.17],[14.93,42.17],[14.93,39.79]]]}},
+    {"type":"Feature","properties":{"slug":"basilicata"},"geometry":{"type":"Polygon","coordinates":[[[15.33,39.90],[16.87,39.90],[16.87,41.14],[15.33,41.14],[15.33,39.90]]]}},
+    {"type":"Feature","properties":{"slug":"calabria"},"geometry":{"type":"Polygon","coordinates":[[[15.62,37.91],[17.20,37.91],[17.20,40.15],[15.62,40.15],[15.62,37.91]]]}},
+    {"type":"Feature","properties":{"slug":"sicilia"},"geometry":{"type":"Polygon","coordinates":[[[12.42,36.64],[15.65,36.64],[15.65,38.30],[12.42,38.30],[12.42,36.64]]]}},
+    {"type":"Feature","properties":{"slug":"sardegna"},"geometry":{"type":"Polygon","coordinates":[[[8.13,38.86],[9.83,38.86],[9.83,41.32],[8.13,41.32],[8.13,38.86]]]}}
+  ]
+}

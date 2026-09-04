@@ -29,7 +29,17 @@ export interface DataHubExtractTask {
 
 export interface TreesDetectTask {
   jobId: string;
-  region: 'lombardia';
+  region: string;
+  cadastreZipUrl?: string;
+  cadastreWfsUrl?: string;
+  cadastreWfsTypeName?: string;
+  orthoUrl?: string;
+  orthoProtocol?: string;
+  imageryClass?: 'official_ortho' | 'basemap_fallback' | 'synthetic';
+  roadsWfsUrl?: string;
+  roadsTypeName?: string;
+  regionInferred?: boolean;
+  requestedRegion?: string | null;
 }
 
 export type ChatRetentionTask = Record<string, never>;

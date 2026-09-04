@@ -14,6 +14,7 @@ let prisma: Database;
 let token: string;
 const files = new Map<string, Buffer>();
 const originalPlans = new Map<string, string[]>();
+const milan = [9.15, 45.44, 9.22, 45.50];
 
 beforeAll(async () => {
   const config = createConfig();
@@ -93,25 +94,26 @@ afterAll(async () => {
 
 describe('Trees detect routes', () => {
   it('queues and processes a deterministic public-tree detection', async () => {
+    files.clear();
     const queued = await app.inject({
       method: 'POST',
       url: '/v1/trees/detect',
       headers: { authorization: `Bearer ${token}` },
       payload: {
-        bbox: [10.4, 44.9, 10.5, 45.0],
+        bbox: milan,
         region: 'lombardia',
         format: 'geojson',
         agent_mode: 'auto_edit',
       },
     });
     expect(queued.statusCode).toBe(202);
-    expect(queued.json()).toMatchObject({ format: 'geojson' });
+    expect(queued.json()).toMatchObject({ format: 'geojson', region: 'lombardia' });
 
     const task = await app.inject({
       method: 'POST',
       url: '/internal/tasks/trees-detect',
       headers: { 'x-strata-task-secret': createConfig().TASK_HANDLER_SECRET },
-      payload: { jobId: queued.json().id, region: 'lombardia' },
+      payload: { jobId: queued.json().id, region: 'lombardia', cadastreZipUrl: 'local-test://ade-lombardia-zip' },
     });
     expect(task.statusCode).toBe(200);
 
@@ -135,13 +137,86 @@ describe('Trees detect routes', () => {
     ]);
   });
 
+  it('returns quality counts and confidenceKind on a completed job', async () => {
+    files.clear();
+    const queued = await app.inject({
+      method: 'POST',
+      url: '/v1/trees/detect',
+      headers: { authorization: `Bearer ${token}` },
+      payload: { bbox: milan, format: 'geojson', agent_mode: 'auto_edit' },
+    });
+    expect(queued.statusCode).toBe(202);
+    expect(queued.json().region).toBe('lombardia');
+    await app.inject({
+      method: 'POST',
+      url: '/internal/tasks/trees-detect',
+      headers: { 'x-strata-task-secret': createConfig().TASK_HANDLER_SECRET },
+      payload: { jobId: queued.json().id, region: 'lombardia' },
+    });
+    const job = await app.inject({
+      method: 'GET',
+      url: `/v1/trees/jobs/${queued.json().id}`,
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(job.json().quality).toMatchObject({
+      precisionClass: 'method_declared',
+      confidenceKind: 'placeholder',
+      counts: { kept: 2 },
+    });
+    const geojson = JSON.parse([...files.values()].at(-1)!.toString());
+    expect(geojson.provenance.quality.counts.kept).toBe(2);
+  });
+
+  it('infers region when omitted and rejects a bbox outside Italy', async () => {
+    const inferred = await app.inject({
+      method: 'POST',
+      url: '/v1/trees/detect',
+      headers: { authorization: `Bearer ${token}` },
+      payload: { bbox: milan, format: 'geojson', agent_mode: 'auto_edit' },
+    });
+    expect(inferred.statusCode).toBe(202);
+    expect(inferred.json().region).toBe('lombardia');
+
+    const outside = await app.inject({
+      method: 'POST',
+      url: '/v1/trees/detect',
+      headers: { authorization: `Bearer ${token}` },
+      payload: { bbox: [2.2, 48.8, 2.3, 48.9], format: 'geojson', agent_mode: 'auto_edit' },
+    });
+    expect(outside.statusCode).toBe(400);
+    expect(outside.json().error).toBe('region_not_inferred');
+  });
+
+  it('records cadastre usage in the job quality report', async () => {
+    files.clear();
+    const queued = await app.inject({
+      method: 'POST',
+      url: '/v1/trees/detect',
+      headers: { authorization: `Bearer ${token}` },
+      payload: { bbox: milan, format: 'geojson', agent_mode: 'auto_edit' },
+    });
+    await app.inject({
+      method: 'POST',
+      url: '/internal/tasks/trees-detect',
+      headers: { 'x-strata-task-secret': createConfig().TASK_HANDLER_SECRET },
+      payload: {
+        jobId: queued.json().id,
+        region: 'lombardia',
+        cadastreZipUrl: 'local-test://ade-lombardia-zip',
+      },
+    });
+    const stored = JSON.parse([...files.values()].at(-1)!.toString());
+    expect(stored.provenance.cadastreUrl).toBe('local-test://ade-lombardia-zip');
+    expect(stored.provenance.quality.imagery.source).toBe('local-test://ade-lombardia-zip');
+  });
+
   it('denies detect in plan mode', async () => {
     const queued = await app.inject({
       method: 'POST',
       url: '/v1/trees/detect',
       headers: { authorization: `Bearer ${token}` },
       payload: {
-        bbox: [10.4, 44.9, 10.5, 45.0],
+        bbox: milan,
         region: 'lombardia',
         format: 'geojson',
         agent_mode: 'plan',

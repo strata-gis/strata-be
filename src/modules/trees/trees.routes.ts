@@ -2,8 +2,7 @@ import type { FastifyPluginAsync } from 'fastify';
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
 import { errorResponses } from '../../core/schemas.js';
 import type { TreesService } from './trees.service.js';
-import { TreesDetectBody, TreesDetectResponse, TreesIdParams } from './trees.schema.js';
-import { DataHubJobResponse } from '../datahub/datahub.schema.js';
+import { TreesDetectBody, TreesDetectResponse, TreesIdParams, TreesJobResponse } from './trees.schema.js';
 
 export function createTreesRoutes(deps: { treesService: TreesService }): FastifyPluginAsync {
   return async (fastify) => {
@@ -13,7 +12,7 @@ export function createTreesRoutes(deps: { treesService: TreesService }): Fastify
       preHandler: app.authenticate,
       schema: {
         tags: ['trees'],
-        summary: 'Queue a Lombardy public-tree detection job',
+        summary: 'Queue a public-tree detection job for an Italian bbox',
         security: [{ bearerAuth: [] }],
         body: TreesDetectBody,
         response: { 202: TreesDetectResponse, ...errorResponses },
@@ -27,7 +26,7 @@ export function createTreesRoutes(deps: { treesService: TreesService }): Fastify
         summary: 'Poll an owned public-tree detection job',
         security: [{ bearerAuth: [] }],
         params: TreesIdParams,
-        response: { 200: DataHubJobResponse, ...errorResponses },
+        response: { 200: TreesJobResponse, ...errorResponses },
       },
     }, (request) => deps.treesService.getJob(request.user, request.params.id));
   };

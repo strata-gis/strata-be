@@ -50,12 +50,36 @@
       "expected": "HTTP cadastral zip endpoints are stored as ZIP artifacts with SHA-256."
     },
     {
-      "algorithmId": "trees.lombardy_public_detect.v1",
+      "algorithmId": "trees.public_detect.v1",
       "unitFile": "tests/unit/trees.service.test.ts",
-      "unitTest": "queues a Lombardy detection job against the AdE zip endpoint",
+      "unitTest": "queues a detection job against the resolved AdE cadastre endpoint",
       "integrationFile": "tests/integration/trees.routes.test.ts",
       "integrationTest": "queues and processes a deterministic public-tree detection",
-      "expected": "Lombardy public-tree jobs reuse the AdE zip endpoint and return a GeoJSON artifact of significant street/park trees."
+      "expected": "Public-tree jobs resolve the AdE cadastre endpoint from the bbox and return a GeoJSON artifact of significant street/park trees."
+    },
+    {
+      "algorithmId": "trees.coverage_resolve.v1",
+      "unitFile": "tests/unit/trees.coverage.test.ts",
+      "unitTest": "infers the region from a municipal bbox and rejects extents that are too large",
+      "integrationFile": "tests/integration/trees.routes.test.ts",
+      "integrationTest": "infers region when omitted and rejects a bbox outside Italy",
+      "expected": "Region is inferred from the bbox centroid; oversized and extra-Italian extents are rejected."
+    },
+    {
+      "algorithmId": "trees.quality_report.v1",
+      "unitFile": "tests/unit/trees.service.test.ts",
+      "unitTest": "persists a quality report on a succeeded detection job",
+      "integrationFile": "tests/integration/trees.routes.test.ts",
+      "integrationTest": "returns quality counts and confidenceKind on a completed job",
+      "expected": "Each succeeded job stores a machine-readable quality report with counts and confidence kind."
+    },
+    {
+      "algorithmId": "trees.cadastre_mask.v1",
+      "unitFile": "tests/unit/trees.service.test.ts",
+      "unitTest": "passes cadastre WFS and zip URLs into the detection task",
+      "integrationFile": "tests/integration/trees.routes.test.ts",
+      "integrationTest": "records cadastre usage in the job quality report",
+      "expected": "Cadastre URLs are passed into the worker and recorded on the GeoJSON provenance."
     }
   ]
 }

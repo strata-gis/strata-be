@@ -66,7 +66,7 @@ describe('managed agent policies', () => {
     try {
       const agents = await app.inject({ method: 'GET', url: '/v1/agents', headers: auth() });
       expect(agents.statusCode).toBe(200);
-      expect(agents.json().toolCatalogVersion).toBe(7);
+      expect(agents.json().toolCatalogVersion).toBe(8);
       const reviewer = agents.json().items.find((item: { mode: string }) => item.mode === 'reviewer');
       expect(reviewer).toMatchObject({ label: 'Reviewer' });
       expect(reviewer.allowedTools).toContain('search_workspace');
@@ -79,7 +79,7 @@ describe('managed agent policies', () => {
 
       const policy = await app.inject({ method: 'GET', url: '/v1/agents/policy', headers: auth() });
       expect(policy.statusCode).toBe(200);
-      expect(policy.json().toolCatalogVersion).toBe(7);
+      expect(policy.json().toolCatalogVersion).toBe(8);
       expect(policy.json().modes).toContain('ask_before_edits');
       expect(policy.json().allowedTools).toContain('web_search');
       expect(policy.json().allowedTools).not.toContain('run_python');
@@ -106,6 +106,46 @@ describe('managed agent policies', () => {
     });
     expect(omitted.statusCode).toBe(403);
     expect(omitted.json().error).toBe('agent_mode_forbids_edits');
+
+    const original = await prisma.plan.findUniqueOrThrow({ where: { tier: 'FREE' } });
+    await prisma.plan.update({
+      where: { tier: 'FREE' },
+      data: {
+        allowedTools: Array.from(
+          new Set([...original.allowedTools, 'query_sql', 'execute_sql', 'export_layer_to_postgis']),
+        ),
+      },
+    });
+    try {
+      const executeSqlDenied = await app.inject({
+        method: 'POST',
+        url: '/ai/messages',
+        headers: auth(),
+        payload: {
+          model: 'managed-plan',
+          stream: false,
+          messages: [{ role: 'user', content: 'Run SQL' }],
+          tools: [{ name: 'execute_sql' }],
+        },
+      });
+      expect(executeSqlDenied.statusCode).toBe(403);
+      expect(executeSqlDenied.json().error).toBe('agent_mode_forbids_edits');
+
+      const querySqlAllowed = await app.inject({
+        method: 'POST',
+        url: '/ai/messages',
+        headers: auth(),
+        payload: {
+          model: 'managed-plan',
+          stream: false,
+          messages: [{ role: 'user', content: 'Select rows' }],
+          tools: [{ name: 'query_sql' }],
+        },
+      });
+      expect(querySqlAllowed.statusCode).toBe(200);
+    } finally {
+      await prisma.plan.update({ where: { tier: 'FREE' }, data: { allowedTools: original.allowedTools } });
+    }
 
     const allowed = await app.inject({
       method: 'POST',

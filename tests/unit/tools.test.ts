@@ -13,10 +13,18 @@ describe('tools catalog', () => {
     expect(ALL_TOOL_IDS).toContain('echo');
     expect(ALL_TOOL_IDS).toContain('run_python');
     expect(ALL_TOOL_IDS).toContain('trees_detect');
+    expect(ALL_TOOL_IDS).toContain('list_database_connections');
+    expect(ALL_TOOL_IDS).toContain('describe_database_schema');
+    expect(ALL_TOOL_IDS).toContain('query_sql');
+    expect(ALL_TOOL_IDS).toContain('execute_sql');
+    expect(ALL_TOOL_IDS).toContain('export_layer_to_postgis');
     expect(isMutatingTool('echo')).toBe(false);
     expect(isMutatingTool('trees_detect')).toBe(true);
     expect(isMutatingTool('read_file')).toBe(false);
     expect(isMutatingTool('run_python')).toBe(true);
+    expect(isMutatingTool('query_sql')).toBe(false);
+    expect(isMutatingTool('execute_sql')).toBe(true);
+    expect(isMutatingTool('export_layer_to_postgis')).toBe(true);
     const classified = classifyToolCalls(['echo', 'read_file', 'web_search', 'run_python']);
     expect(classified.readOnly).toEqual(['echo', 'read_file', 'web_search']);
     expect(classified.mutating).toEqual(['run_python']);

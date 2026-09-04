@@ -15,10 +15,15 @@ export const READ_ONLY_TOOL_IDS = [
   'query_features',
   'identify_features_at',
   'index_status',
+  'list_database_connections',
+  'describe_database_schema',
+  'query_sql',
 ] as const;
 
 export const MUTATING_TOOL_IDS = [
   'set_canvas_extent',
+  'execute_sql',
+  'export_layer_to_postgis',
   'add_layer_from_file',
   'add_layer_from_service',
   'reorder_layers',

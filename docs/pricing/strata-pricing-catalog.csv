@@ -16,3 +16,6 @@ model,strata-embedding-384,Strata Embeddings 384,strata-embedding-384,,,,strata,
 tool,web-search,Web search,web_search,,,,,,,2,,,Flat per call
 tool,catalog-search,Catalog search,catalog_search,,,,,,,1,,,Flat per call
 tool,web-fetch,Web fetch,web_fetch,,,,,,,3,,,Flat per call
+tool,datahub-extract,Data Hub extract,datahub_extract,,,,,,,1,,,Flat per MiB of artifact; hold estimated from bbox
+tool,trees-detect,Public tree detection,trees_detect,,,,,,,1,,,Flat per MiB of artifact; hold estimated from bbox
+

@@ -20,7 +20,24 @@ const EmptyTaskBody = Type.Object({});
 const UnknownTaskBody = Type.Record(Type.String(), Type.Unknown());
 const GisRunTaskBody = Type.Object({ runId: Type.String() });
 const DataHubExtractTaskBody = Type.Object({ jobId: Type.String(), typeName: Type.String() });
-const TreesDetectTaskBody = Type.Object({ jobId: Type.String(), region: Type.Literal('lombardia') });
+const TreesDetectTaskBody = Type.Object({
+  jobId: Type.String(),
+  region: Type.String({ minLength: 1 }),
+  cadastreZipUrl: Type.Optional(Type.String()),
+  cadastreWfsUrl: Type.Optional(Type.String()),
+  cadastreWfsTypeName: Type.Optional(Type.String()),
+  orthoUrl: Type.Optional(Type.String()),
+  orthoProtocol: Type.Optional(Type.String()),
+  imageryClass: Type.Optional(Type.Union([
+    Type.Literal('official_ortho'),
+    Type.Literal('basemap_fallback'),
+    Type.Literal('synthetic'),
+  ])),
+  roadsWfsUrl: Type.Optional(Type.String()),
+  roadsTypeName: Type.Optional(Type.String()),
+  regionInferred: Type.Optional(Type.Boolean()),
+  requestedRegion: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+});
 
 function requireTaskAuth(config: AppConfig) {
   return async (request: FastifyRequest): Promise<void> => {

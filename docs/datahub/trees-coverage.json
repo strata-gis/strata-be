@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "pipelineVersion": "trees.public_detect.v2",
+  "maxBboxAreaKm2": 150,
+  "cadastreWfsSlug": "agenzia-entrate-catasto",
+  "cadastreWfsTypeName": "CP.CadastralParcel",
+  "fallbackOrtho": {
+    "provider": "esri-world-imagery",
+    "protocol": "XYZ",
+    "url": "https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+    "attribution": "Esri, Maxar, Earthstar Geographics, and the GIS User Community",
+    "license": "Esri Terms of Use",
+    "imageryClass": "basemap_fallback"
+  },
+  "regions": {
+    "valle-aosta": { "enabled": true, "cadastreSlug": "agenzia-entrate-catasto-valle-aosta" },
+    "piemonte": { "enabled": true, "cadastreSlug": "agenzia-entrate-catasto-piemonte" },
+    "liguria": { "enabled": true, "cadastreSlug": "agenzia-entrate-catasto-liguria" },
+    "lombardia": { "enabled": true, "cadastreSlug": "agenzia-entrate-catasto-lombardia" },
+    "trentino-alto-adige": { "enabled": true, "cadastreSlug": "agenzia-entrate-catasto" },
+    "veneto": { "enabled": true, "cadastreSlug": "agenzia-entrate-catasto-veneto" },
+    "friuli-venezia-giulia": { "enabled": true, "cadastreSlug": "agenzia-entrate-catasto-friuli-venezia-giulia" },
+    "emilia-romagna": { "enabled": true, "cadastreSlug": "agenzia-entrate-catasto-emilia-romagna" },
+    "toscana": { "enabled": true, "cadastreSlug": "agenzia-entrate-catasto-toscana" },
+    "umbria": { "enabled": true, "cadastreSlug": "agenzia-entrate-catasto-umbria" },
+    "marche": { "enabled": true, "cadastreSlug": "agenzia-entrate-catasto-marche" },
+    "lazio": { "enabled": true, "cadastreSlug": "agenzia-entrate-catasto-lazio" },
+    "abruzzo": { "enabled": true, "cadastreSlug": "agenzia-entrate-catasto-abruzzo" },
+    "molise": { "enabled": true, "cadastreSlug": "agenzia-entrate-catasto-molise" },
+    "campania": { "enabled": true, "cadastreSlug": "agenzia-entrate-catasto-campania" },
+    "puglia": { "enabled": true, "cadastreSlug": "agenzia-entrate-catasto-puglia" },
+    "basilicata": { "enabled": true, "cadastreSlug": "agenzia-entrate-catasto-basilicata" },
+    "calabria": { "enabled": true, "cadastreSlug": "agenzia-entrate-catasto-calabria" },
+    "sicilia": { "enabled": true, "cadastreSlug": "agenzia-entrate-catasto-sicilia" },
+    "sardegna": { "enabled": true, "cadastreSlug": "agenzia-entrate-catasto-sardegna" }
+  }
+}

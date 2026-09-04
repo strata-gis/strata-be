@@ -1,22 +1,29 @@
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { badGateway } from '../../core/errors.js';
-
-export const ADE_SOURCE_SLUG: Record<'lombardia', string> = {
-  lombardia: 'agenzia-entrate-catasto-lombardia',
-};
+import { placeholderTreesQuality, type TreesQuality } from './trees.quality.js';
 
 export interface TreesPipelineInput {
   bbox: [number, number, number, number];
-  region: 'lombardia';
+  region: string;
   mode: 'local-test' | 'live';
   cadastreUrl?: string;
+  cadastreWfsUrl?: string;
+  cadastreWfsTypeName?: string;
+  orthoUrl?: string;
+  orthoProtocol?: string;
+  imageryClass?: TreesQuality['imageryClass'];
+  roadsWfsUrl?: string;
+  roadsTypeName?: string;
+  regionInferred?: boolean;
+  requestedRegion?: string | null;
+  mismatch?: boolean;
 }
 
 export interface TreesFeatureCollection {
   type: 'FeatureCollection';
   features: Array<Record<string, unknown>>;
-  provenance?: Record<string, unknown>;
+  provenance?: Record<string, unknown> & { quality?: TreesQuality };
 }
 
 export interface TreesPipelineRunner {
@@ -34,6 +41,17 @@ export function createLocalTestTreesRunner(): TreesPipelineRunner {
     async run(input) {
       const street = interpolate(input.bbox, 0.75, 0.35);
       const park = interpolate(input.bbox, 0.55, 0.8);
+      const quality = placeholderTreesQuality({
+        region: input.region,
+        inferred: input.regionInferred ?? true,
+        requested: input.requestedRegion ?? null,
+        mismatch: input.mismatch ?? false,
+        imageryClass: 'synthetic',
+        imagerySource: input.cadastreUrl ?? 'local-test://synthetic',
+        imageryAttribution: 'local-test runner',
+        confidenceKind: 'placeholder',
+        counts: { detected: 2, privateExcluded: 0, closedCanopyExcluded: 0, belowThreshold: 0, kept: 2 },
+      });
       return {
         type: 'FeatureCollection',
         features: [
@@ -44,7 +62,7 @@ export function createLocalTestTreesRunner(): TreesPipelineRunner {
             properties: {
               crown_m: 8, height_m_est: 8.8, dbh_cm_est: 56, method: 'crown_allometry',
               estimate: true, context: 'street_row', closed_canopy: false, confidence: 0.6,
-              region: input.region,
+              confidence_kind: 'placeholder', region: input.region,
             },
           },
           {
@@ -54,17 +72,19 @@ export function createLocalTestTreesRunner(): TreesPipelineRunner {
             properties: {
               crown_m: 9, height_m_est: 9.9, dbh_cm_est: 63, method: 'crown_allometry',
               estimate: true, context: 'park', closed_canopy: false, confidence: 0.6,
-              region: input.region,
+              confidence_kind: 'placeholder', region: input.region,
             },
           },
         ],
         provenance: {
           region: input.region,
-          cadastreDataset: 'LOMBARDIA.zip',
+          cadastreDataset: input.cadastreUrl ?? 'local-test',
+          cadastreUrl: input.cadastreUrl,
           minHeightM: 6,
           minDbhCm: 45,
           mode: 'local-test',
           count: 2,
+          quality,
         },
       };
     },
@@ -95,12 +115,7 @@ export function createPythonTreesRunner(): TreesPipelineRunner {
             reject(badGateway('Trees worker returned invalid JSON', 'trees_worker_failed'));
           }
         });
-        child.stdin.end(JSON.stringify({
-          bbox: input.bbox,
-          region: input.region,
-          mode: input.mode,
-          cadastreUrl: input.cadastreUrl,
-        }));
+        child.stdin.end(JSON.stringify(input));
       });
     },
   };

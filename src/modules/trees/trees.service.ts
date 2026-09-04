@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import type { Prisma } from '../../generated/prisma/index.js';
 import { forbidden, notFound, payloadTooLarge } from '../../core/errors.js';
 import type { TaskQueue, TreesDetectTask } from '../../core/tasks.js';
 import type { UserContext } from '../auth/auth.types.js';
@@ -12,7 +13,9 @@ import type { ArtifactStorage } from '../datahub/artifact-storage.js';
 import type { DataHubRepository } from '../datahub/datahub.repository.js';
 import { creditsForArtifact, estimateExtractHoldCredits } from '../datahub/datahub.service.js';
 import { validateBbox } from '../datahub/connectors/wfs.connector.js';
-import { ADE_SOURCE_SLUG, type TreesPipelineRunner } from './trees.pipeline.js';
+import { resolveTreesCoverage } from './trees.coverage.js';
+import type { TreesPipelineRunner } from './trees.pipeline.js';
+import type { TreesQuality } from './trees.quality.js';
 
 const MAX_ARTIFACT_BYTES = 2 * 1024 * 1024 * 1024;
 const DEFAULT_EXTRACT_CREDITS_PER_MIB = 1;
@@ -54,15 +57,20 @@ export function createTreesService(deps: {
 
   return {
     async requestDetect(user: UserContext, input: {
-      bbox: number[]; region: 'lombardia'; format: 'geojson';
+      bbox: number[]; region?: string; format: 'geojson';
     } & ManagedToolContext) {
       if (!(await featureFlagsService.isToolAllowedForTier(user.tier, 'trees_detect'))) {
         throw forbidden(`Tool trees_detect is not available for tier ${user.tier}`, 'tool_not_allowed');
       }
       await authorizeManagedTool(deps.auditService, user, 'trees_detect', input);
       const bbox = validateBbox(input.bbox);
-      const endpoint = await repo.findHttpEndpointBySourceSlug(ADE_SOURCE_SLUG[input.region]);
+      const coverage = resolveTreesCoverage(bbox, input.region);
+      const endpoint = await repo.findHttpEndpointBySourceSlug(coverage.cadastreSlug);
       if (!endpoint) throw notFound('AdE cadastral zip endpoint is not seeded', 'trees_cadastre_missing');
+      const cadastreWfs = await repo.findEndpointBySourceSlug(coverage.cadastreWfsSlug, 'WFS');
+      const roads = coverage.roadsSlug
+        ? await repo.findEndpointBySourceSlug(coverage.roadsSlug, 'WFS')
+        : null;
       const creditsPerMib = await toolCredits('trees_detect', DEFAULT_EXTRACT_CREDITS_PER_MIB);
       const accountId = await creditsService.resolveAccountId(user.id);
       const holdId = await creditsService.hold(accountId, estimateExtractHoldCredits(bbox, creditsPerMib), {
@@ -80,10 +88,29 @@ export function createTreesService(deps: {
         });
         await taskQueue.enqueue({
           kind: 'trees-detect',
-          payload: { jobId: job.id, region: input.region },
+          payload: {
+            jobId: job.id,
+            region: coverage.region,
+            cadastreZipUrl: endpoint.url,
+            cadastreWfsUrl: cadastreWfs?.url,
+            cadastreWfsTypeName: coverage.cadastreWfsTypeName,
+            orthoUrl: coverage.ortho.url,
+            orthoProtocol: coverage.ortho.protocol,
+            imageryClass: coverage.imageryClass,
+            roadsWfsUrl: roads?.url,
+            roadsTypeName: coverage.roadsTypeName ?? undefined,
+            regionInferred: coverage.inferred,
+            requestedRegion: coverage.requested,
+          },
           taskId: `trees-detect-${job.id}`,
         });
-        return { id: job.id, status: job.status, format: 'geojson' as const, createdAt: job.createdAt.toISOString() };
+        return {
+          id: job.id,
+          status: job.status,
+          format: 'geojson' as const,
+          region: coverage.region,
+          createdAt: job.createdAt.toISOString(),
+        };
       } catch (error) {
         await creditsService.release(holdId);
         throw error;
@@ -109,6 +136,7 @@ export function createTreesService(deps: {
           attribution: job.dataSourceEndpoint.dataSource.attribution,
           trustLevel: job.dataSourceEndpoint.dataSource.trustLevel,
         },
+        quality: (job.quality as TreesQuality | null) ?? null,
       };
     },
 
@@ -123,13 +151,24 @@ export function createTreesService(deps: {
           bbox,
           region: task.region,
           mode: deps.pipelineMode,
-          cadastreUrl: job.dataSourceEndpoint.url,
+          cadastreUrl: task.cadastreZipUrl ?? job.dataSourceEndpoint.url,
+          cadastreWfsUrl: task.cadastreWfsUrl,
+          cadastreWfsTypeName: task.cadastreWfsTypeName,
+          orthoUrl: task.orthoUrl,
+          orthoProtocol: task.orthoProtocol,
+          imageryClass: task.imageryClass,
+          roadsWfsUrl: task.roadsWfsUrl,
+          roadsTypeName: task.roadsTypeName,
+          regionInferred: task.regionInferred,
+          requestedRegion: task.requestedRegion,
+          mismatch: Boolean(task.requestedRegion && task.requestedRegion !== task.region),
         });
         const content = Buffer.from(JSON.stringify(geojson));
         if (content.byteLength > MAX_ARTIFACT_BYTES) throw payloadTooLarge('Trees artifact exceeds 2 GiB', 'artifact_too_large');
         const sha256 = createHash('sha256').update(content).digest('hex');
         const storagePath = `trees/${job.userId}/${job.id}/v1-${sha256.slice(0, 12)}.geojson`;
         await storage.put(storagePath, content, 'application/geo+json');
+        const quality = geojson.provenance?.quality;
         await repo.completeJob({
           jobId: job.id,
           userId: job.userId,
@@ -138,6 +177,7 @@ export function createTreesService(deps: {
           sha256,
           expiresAt: new Date(Date.now() + deps.artifactTtlSeconds * 1000),
           format: 'GEOJSON',
+          quality: quality ? (JSON.parse(JSON.stringify(quality)) as Prisma.InputJsonValue) : undefined,
         });
         const creditsPerMib = await toolCredits('trees_detect', DEFAULT_EXTRACT_CREDITS_PER_MIB);
         if (job.creditHoldId) await creditsService.settle(job.creditHoldId, creditsForArtifact(content.byteLength, creditsPerMib));
