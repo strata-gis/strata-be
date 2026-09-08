@@ -492,6 +492,8 @@ Aggiornamento 2026-09-08: discovery B8 implementata nei branch dedicati backend/
 - [x] DecisionCase compatibile e review ExpertDecision scoped a utente/workspace.
 - [x] Desktop: cinque tool, anteprima e conferma unica, download asincrono, verifiche e importazione QGIS; test Qt/QGIS locali superati su SSD.
 - [x] Smoke pubblico locale separato dai benchmark: Milano CKAN, ISTAT e campione Copernicus, con lacune esplicite.
+- [x] Valutazione backend completa su PostgreSQL e cataloghi reali Milano/Roma: [rapporto di efficacia 2026-09-08](docs/datahub/discovery-efficacy-2026-09-08.md).
+- [ ] Gate di efficacia: 0/4 progetti completi nel campione; correggere ZIP tabellari, pertinenza geografica, perdita di candidati e identificatore CRS legacy del WFS Lazio.
 - [ ] Gate staging su fonti reali per entrambi i profili e importazione dalla UI; abilitazione controllata.
 
 Contratti e rollout: [discovery-release.md](docs/datahub/discovery-release.md). Fuori scope B10, indicatori NBS, rilevamento alberi e clip raster server.

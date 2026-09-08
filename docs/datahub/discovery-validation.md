@@ -2,6 +2,8 @@
 
 Implementazione su checkout isolati. Etichette: `scope:connector`, `change:code`, `reuse:candidate`. I checkout originali e le modifiche desktop locali sono preservati. Compilazioni e output di validazione risiedono sull'SSD di sviluppo.
 
+Aggiornamento successivo: la [valutazione completa backend su Milano/Roma](discovery-efficacy-2026-09-08.md) ha trovato efficacia insufficiente: 0/4 progetti completi e acquisizioni fallite. I risultati dello smoke circoscritto sotto non sostituiscono questa verifica. Il nuovo rapporto include 339 controlli soddisfatti e un difetto noto riprodotto come fallimento atteso.
+
 ## Prove sintetiche locali
 
 | Gate | Esito |

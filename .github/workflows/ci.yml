@@ -53,6 +53,7 @@ jobs:
       - run: npm ci
       - run: npx prisma generate
       - run: npm run typecheck
+      - run: npm run typecheck:discovery-eval
 
   unit:
     name: Unit tests

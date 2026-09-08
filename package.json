@@ -37,7 +37,11 @@
     "test": "npm run test:unit && npm run test:integration",
     "test:unit": "vitest run tests/unit",
     "test:integration": "dotenv -e .env.test -- vitest run tests/integration",
-    "test:integration:ci": "vitest run tests/integration"
+    "test:integration:ci": "vitest run tests/integration",
+    "test:discovery:efficacy": "vitest run tests/integration/discovery.efficacy.test.ts",
+    "eval:discovery": "tsx scripts/discovery-eval.ts",
+    "eval:discovery:supplement": "tsx scripts/discovery-eval-supplement.ts",
+    "typecheck:discovery-eval": "tsc --noEmit -p tsconfig.discovery-eval.json"
   },
   "dependencies": {
     "@fastify/cors": "^11.2.0",
