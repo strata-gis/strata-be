@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { inspectLayerZip } from '../../src/modules/discovery/qgis-kit.js';
 import {
   catalogFormatForEndpoint,
   createHttpZipConnector,
@@ -27,7 +28,11 @@ describe('HTTP zip connector', () => {
     const second = await connector.download();
     expect(first.equals(second)).toBe(true);
     expect(isZipBuffer(first)).toBe(true);
-    expect(first.equals(EMPTY_ZIP)).toBe(true);
+    expect(inspectLayerZip('local-test.zip', first)).toMatchObject({
+      kind: 'shapefile_zip',
+      qgisOpenable: true,
+    });
+    expect(first.equals(EMPTY_ZIP)).toBe(false);
   });
 
   it('downloads a zip from an HTTP endpoint without following host-specific rules', async () => {

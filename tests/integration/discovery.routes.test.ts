@@ -7,6 +7,7 @@ import { createLocalTaskQueue } from '../../src/core/tasks.js';
 import { createCreditsRepository } from '../../src/modules/credits/credits.repository.js';
 import { createCreditsService } from '../../src/modules/credits/credits.service.js';
 import type { ArtifactStorage } from '../../src/modules/datahub/artifact-storage.js';
+import { inspectDiscoveryKit } from '../../src/modules/discovery/qgis-kit.js';
 
 let app: FastifyInstance;
 let prisma: Database;
@@ -174,7 +175,33 @@ describe('Discovery routes', () => {
     expect(job.json().artifact.downloadUrl).toContain('https://download.example.test/');
     const stored = [...files.values()].find((content) => content[0] === 0x50 && content[1] === 0x4b);
     expect(stored).toBeDefined();
-    expect(stored!.toString('utf8')).toContain('manifest.json');
+    const report = inspectDiscoveryKit(stored!);
+    expect(report.qgisOpenable).toBe(true);
+    expect(report.reprojectionRequired).toBe(true);
+    expect(report.manifest).toMatchObject({
+      workflow: 'inquadramento',
+      targetCrs: 'EPSG:25832',
+      nativeCrs: 'EPSG:4326',
+    });
+    expect(report.layers.some((layer) => layer.kind === 'geojson' && layer.featureCount === 1 && layer.geometryType === 'Point')).toBe(true);
+  });
+
+  it('searches the registry with territory without changing CatalogSearchItem shape', async () => {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/v1/tools/catalog-search',
+      headers: { authorization: `Bearer ${token}` },
+      payload: { query: 'Geoportale', territory: 'Emilia-Romagna', bbox: [11.2, 44.4, 11.5, 44.6], limit: 5 },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({ tool: 'catalog_search' });
+    expect(response.json().items[0]).toMatchObject({
+      title: 'Geoportale Emilia-Romagna test',
+      trustLevel: 'official',
+      registryFirst: true,
+    });
+    expect(response.json().items[0]).toHaveProperty('endpointId');
+    expect(response.json().items[0]).toHaveProperty('reason');
   });
 
   it('rejects an incomplete brief and FREE discovery_run', async () => {
