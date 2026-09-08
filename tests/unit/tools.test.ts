@@ -7,6 +7,7 @@ describe('tools catalog', () => {
     expect(tools).toContain('web_search');
     expect(tools).toContain('web_fetch');
     expect(tools).toContain('search_workspace');
+    expect(tools).toContain('discovery_resolve');
   });
 
   it('classifies mutating and read-only tools', () => {
@@ -18,6 +19,10 @@ describe('tools catalog', () => {
     expect(ALL_TOOL_IDS).toContain('query_sql');
     expect(ALL_TOOL_IDS).toContain('execute_sql');
     expect(ALL_TOOL_IDS).toContain('export_layer_to_postgis');
+    expect(ALL_TOOL_IDS).toContain('discovery_resolve');
+    expect(ALL_TOOL_IDS).toContain('discovery_run');
+    expect(isMutatingTool('discovery_resolve')).toBe(false);
+    expect(isMutatingTool('discovery_run')).toBe(true);
     expect(isMutatingTool('echo')).toBe(false);
     expect(isMutatingTool('trees_detect')).toBe(true);
     expect(isMutatingTool('read_file')).toBe(false);
@@ -29,5 +34,6 @@ describe('tools catalog', () => {
     expect(classified.readOnly).toEqual(['echo', 'read_file', 'web_search']);
     expect(classified.mutating).toEqual(['run_python']);
     expect(classified.serverManaged).toEqual(['web_search']);
+    expect(classifyToolCalls(['discovery_resolve']).serverManaged).toEqual(['discovery_resolve']);
   });
 });

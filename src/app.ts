@@ -88,6 +88,11 @@ import { createArtifactStorage, type ArtifactStorage } from './modules/datahub/a
 import { createDataHubRepository } from './modules/datahub/datahub.repository.js';
 import { createDataHubRoutes } from './modules/datahub/datahub.routes.js';
 import { createDataHubService } from './modules/datahub/datahub.service.js';
+import { createHarvestService } from './modules/datahub/harvest.service.js';
+import { createDiscoveryRepository } from './modules/discovery/discovery.repository.js';
+import { createDiscoveryRoutes } from './modules/discovery/discovery.routes.js';
+import { createOpenRouterIntentCompleter } from './modules/discovery/discovery.completer.js';
+import { createDiscoveryService, type DiscoveryService } from './modules/discovery/discovery.service.js';
 import { createTreesRoutes } from './modules/trees/trees.routes.js';
 import { createTreesService } from './modules/trees/trees.service.js';
 import { createLocalTestTreesRunner, createPythonTreesRunner, type TreesPipelineRunner } from './modules/trees/trees.pipeline.js';
@@ -232,6 +237,8 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
   const webSearchProvider = createWebSearchProvider(config);
   const dataHubRepo = createDataHubRepository(prisma);
   const artifactStorage = deps.artifactStorage ?? createArtifactStorage(config);
+  const harvestService = createHarvestService({ repo: dataHubRepo, taskQueue });
+  const discoveryRef: { current?: DiscoveryService } = {};
   const dataHubService = createDataHubService({
     repo: dataHubRepo,
     storage: artifactStorage,
@@ -243,7 +250,25 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
     fallbackSearch: webSearchProvider,
     artifactTtlSeconds: config.DATAHUB_ARTIFACT_TTL_SECONDS,
     auditService: agentsService,
+    harvestService,
+    onExtractSettled: (job) => discoveryRef.current?.onExtractSettled(job) ?? Promise.resolve(),
+    findDiscoveryArtifact: (path) => discoveryRef.current?.findArtifact(path) ?? Promise.resolve(null),
   });
+  const discoveryService = createDiscoveryService({
+    repo: createDiscoveryRepository(prisma),
+    dataHubRepo,
+    storage: artifactStorage,
+    taskQueue,
+    creditsService,
+    featureFlagsService,
+    pricingRepo,
+    eventsService,
+    artifactTtlSeconds: config.DATAHUB_ARTIFACT_TTL_SECONDS,
+    auditService: agentsService,
+    harvestService,
+    intentCompleter: config.OPENROUTER_API_KEY ? createOpenRouterIntentCompleter(config.OPENROUTER_API_KEY) : undefined,
+  });
+  discoveryRef.current = discoveryService;
   const treesService = createTreesService({
     repo: dataHubRepo,
     storage: artifactStorage,
@@ -318,6 +343,7 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(createEnterpriseRoutes({ enterpriseService }), { prefix: '/v1' });
   await app.register(createPublicApiRoutes({ publicApiService }), { prefix: '/v1' });
   await app.register(createDataHubRoutes({ dataHubService }), { prefix: '/v1/datahub' });
+  await app.register(createDiscoveryRoutes({ discoveryService }), { prefix: '/v1' });
   await app.register(createTreesRoutes({ treesService }), { prefix: '/v1/trees' });
   await app.register(
     createTaskRoutes({
@@ -329,6 +355,8 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
       processGisRun: publicApiService.processGisRun,
       runPricingSync: pricingSyncService.run,
       processDataHubExtract: dataHubService.processExtract,
+      processDataHubHarvest: harvestService.processHarvest,
+      processDiscoveryPack: discoveryService.processPack,
       processTreesDetect: treesService.processDetect,
       runChatRetention: createChatRetentionRunner({
         chatService,

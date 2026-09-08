@@ -34,6 +34,13 @@ export const CatalogSearchBody = Type.Intersect([
     query: Type.String({ minLength: 1 }),
     limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 10 })),
     trustedOnly: Type.Optional(Type.Boolean()),
+    territory: Type.Optional(Type.String({ minLength: 1, maxLength: 120 })),
+    bbox: Type.Optional(Type.Tuple([
+      Type.Number({ minimum: -180, maximum: 180 }),
+      Type.Number({ minimum: -90, maximum: 90 }),
+      Type.Number({ minimum: -180, maximum: 180 }),
+      Type.Number({ minimum: -90, maximum: 90 }),
+    ])),
   }),
   ManagedToolContext,
 ]);

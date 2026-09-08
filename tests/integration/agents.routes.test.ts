@@ -66,7 +66,7 @@ describe('managed agent policies', () => {
     try {
       const agents = await app.inject({ method: 'GET', url: '/v1/agents', headers: auth() });
       expect(agents.statusCode).toBe(200);
-      expect(agents.json().toolCatalogVersion).toBe(8);
+      expect(agents.json().toolCatalogVersion).toBe(9);
       const reviewer = agents.json().items.find((item: { mode: string }) => item.mode === 'reviewer');
       expect(reviewer).toMatchObject({ label: 'Reviewer' });
       expect(reviewer.allowedTools).toContain('search_workspace');
@@ -79,7 +79,7 @@ describe('managed agent policies', () => {
 
       const policy = await app.inject({ method: 'GET', url: '/v1/agents/policy', headers: auth() });
       expect(policy.statusCode).toBe(200);
-      expect(policy.json().toolCatalogVersion).toBe(8);
+      expect(policy.json().toolCatalogVersion).toBe(9);
       expect(policy.json().modes).toContain('ask_before_edits');
       expect(policy.json().allowedTools).toContain('web_search');
       expect(policy.json().allowedTools).not.toContain('run_python');

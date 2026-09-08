@@ -11,39 +11,51 @@ export function createDataHubRepository(prisma: Database) {
       });
     },
 
-    findSourceMatches(query: string, limit: number) {
+    findSourceMatches(query: string, limit: number, filters?: { territory?: string; kinds?: string[] }) {
+      const tokens = query.split(/\s+/u).map((token) => token.trim()).filter((token) => token.length >= 2);
+      const terms = tokens.length > 0 ? tokens : [query];
+      const recordMatch = {
+        OR: terms.flatMap((term) => [
+          { title: { contains: term, mode: 'insensitive' as const } },
+          { description: { contains: term, mode: 'insensitive' as const } },
+          { keywords: { has: term.toLowerCase() } },
+        ]),
+      };
       return prisma.dataSource.findMany({
         where: {
           enabled: true,
+          ...(filters?.territory
+            ? { territory: { contains: filters.territory, mode: 'insensitive' } }
+            : {}),
+          ...(filters?.kinds && filters.kinds.length > 0 ? { kind: { in: filters.kinds } } : {}),
           OR: [
-            { name: { contains: query, mode: 'insensitive' } },
-            { territory: { contains: query, mode: 'insensitive' } },
-            { kind: { contains: query, mode: 'insensitive' } },
-            { catalogRecords: {
-              some: {
-                OR: [
-                  { title: { contains: query, mode: 'insensitive' } },
-                  { description: { contains: query, mode: 'insensitive' } },
-                  { keywords: { has: query.toLowerCase() } },
-                ],
-              },
-            } },
+            ...terms.flatMap((term) => [
+              { name: { contains: term, mode: 'insensitive' as const } },
+              { territory: { contains: term, mode: 'insensitive' as const } },
+              { kind: { contains: term, mode: 'insensitive' as const } },
+            ]),
+            { catalogRecords: { some: recordMatch } },
           ],
         },
         include: {
           endpoints: { where: { healthStatus: { not: 'UNAVAILABLE' } }, orderBy: { protocol: 'asc' } },
           catalogRecords: {
-            where: {
-              OR: [
-                { title: { contains: query, mode: 'insensitive' } },
-                { description: { contains: query, mode: 'insensitive' } },
-                { keywords: { has: query.toLowerCase() } },
-              ],
-            },
+            where: recordMatch,
             take: 3,
           },
         },
         take: limit,
+      });
+    },
+
+    findHarvestableEndpoint(id: string) {
+      return prisma.dataSourceEndpoint.findFirst({
+        where: {
+          id,
+          dataSource: { enabled: true },
+          protocol: { in: ['CSW', 'CKAN', 'STAC', 'WFS'] },
+        },
+        include: { dataSource: true },
       });
     },
 
@@ -59,9 +71,10 @@ export function createDataHubRepository(prisma: Database) {
       endpointId: string;
       catalogRecordId?: string;
       bbox: number[];
-      creditHoldId: string;
+      creditHoldId?: string;
       format: 'GEOJSON' | 'ZIP';
       kind?: 'AOI_EXTRACT' | 'TREES_DETECT';
+      discoveryRunId?: string;
     }) {
       return prisma.dataJob.create({
         data: {
@@ -70,6 +83,7 @@ export function createDataHubRepository(prisma: Database) {
           catalogRecordId: input.catalogRecordId,
           bbox: input.bbox,
           creditHoldId: input.creditHoldId,
+          discoveryRunId: input.discoveryRunId,
           kind: input.kind ?? 'AOI_EXTRACT',
           format: input.format,
         },

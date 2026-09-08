@@ -1,4 +1,5 @@
 import { badGateway, badRequest, payloadTooLarge } from '../../../core/errors.js';
+import { createPointShapefileZip } from './shapefile-zip.js';
 
 export const MAX_HTTP_ZIP_BYTES = 2 * 1024 * 1024 * 1024;
 export const HTTP_ZIP_HOLD_MIB = 512;
@@ -70,7 +71,9 @@ export function createHttpZipConnector(endpointUrl: string, fetcher: typeof fetc
   return {
     async download() {
       assertDownloadUrl(endpointUrl);
-      if (endpointUrl.startsWith('local-test://')) return Buffer.from(EMPTY_ZIP);
+      if (endpointUrl.startsWith('local-test://')) {
+        return createPointShapefileZip({ name: 'sample', x: 9.5, y: 45.5 });
+      }
 
       const response = await fetcher(endpointUrl, {
         headers: {

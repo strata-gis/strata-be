@@ -73,6 +73,13 @@ describe('Data Hub service algorithms', () => {
     expect(creditsService.settle).toHaveBeenCalledWith('hold-1', 1);
   });
 
+  it('enqueues harvest when a matched source has no catalog records', async () => {
+    const harvestService = { enqueueMissing: vi.fn().mockResolvedValue(undefined) };
+    const { service } = serviceWith({ harvestService });
+    await service.search(user as never, { query: 'Lombardia', territory: 'Lombardia' });
+    expect(harvestService.enqueueMissing).toHaveBeenCalled();
+  });
+
   it('releases the credit hold if both registry and fallback fail', async () => {
     const { service, creditsService } = serviceWith({
       repo: { findSourceMatches: vi.fn().mockResolvedValue([]) },

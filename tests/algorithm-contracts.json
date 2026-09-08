@@ -74,6 +74,30 @@
       "expected": "Each succeeded job stores a machine-readable quality report with counts and confidence kind."
     },
     {
+      "algorithmId": "discovery.qgis_kit.v1",
+      "unitFile": "tests/unit/discovery.qgis-kit.test.ts",
+      "unitTest": "unpacks a discovery kit that QGIS can add as GeoJSON layers",
+      "integrationFile": "tests/integration/discovery.routes.test.ts",
+      "integrationTest": "queues a kit, extracts child layers, and returns a ZIP artifact",
+      "expected": "Discovery kits unzip to RFC 7946 GeoJSON or shapefile ZIP layers that QGIS can add."
+    },
+    {
+      "algorithmId": "discovery.catalog_territory_search.v1",
+      "unitFile": "tests/unit/datahub.service.test.ts",
+      "unitTest": "enqueues harvest when a matched source has no catalog records",
+      "integrationFile": "tests/integration/discovery.routes.test.ts",
+      "integrationTest": "searches the registry with territory without changing CatalogSearchItem shape",
+      "expected": "catalog_search accepts territory and bbox filters without changing the Desktop item contract."
+    },
+    {
+      "algorithmId": "datahub.http_zip_qgis.v1",
+      "unitFile": "tests/unit/datahub.http-zip.test.ts",
+      "unitTest": "returns a deterministic local-test zip without network access",
+      "integrationFile": "tests/integration/datahub.routes.test.ts",
+      "integrationTest": "queues and processes a deterministic HTTP zip extraction",
+      "expected": "Local-test HTTP ZIP extracts are shapefile archives QGIS can add as a vector layer."
+    },
+    {
       "algorithmId": "trees.cadastre_mask.v1",
       "unitFile": "tests/unit/trees.service.test.ts",
       "unitTest": "passes cadastre WFS and zip URLs into the detection task",

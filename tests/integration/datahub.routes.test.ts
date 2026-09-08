@@ -7,6 +7,7 @@ import { createLocalTaskQueue } from '../../src/core/tasks.js';
 import { createCreditsRepository } from '../../src/modules/credits/credits.repository.js';
 import { createCreditsService } from '../../src/modules/credits/credits.service.js';
 import type { ArtifactStorage } from '../../src/modules/datahub/artifact-storage.js';
+import { inspectLayerZip } from '../../src/modules/discovery/qgis-kit.js';
 
 let app: FastifyInstance;
 let prisma: Database;
@@ -233,8 +234,11 @@ describe('Data Hub routes', () => {
     expect(job.json().artifact.sha256).toMatch(/^[0-9a-f]{64}$/u);
     const stored = [...files.values()].find((content) => content[0] === 0x50 && content[1] === 0x4b);
     expect(stored).toBeDefined();
-    expect(stored![0]).toBe(0x50);
-    expect(stored![1]).toBe(0x4b);
+    expect(inspectLayerZip('cadastre.zip', stored!)).toMatchObject({
+      kind: 'shapefile_zip',
+      qgisOpenable: true,
+      issues: [],
+    });
   });
 
   it('denies extract in plan mode even with desktop agent context', async () => {

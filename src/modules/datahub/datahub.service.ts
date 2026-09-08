@@ -11,70 +11,15 @@ import type { AgentsService } from '../agents/agents.service.js';
 import { authorizeManagedTool, type ManagedToolContext } from '../agents/agents.tool-policy.js';
 import type { CatalogSearchItemResult, CatalogSearchResult } from '../search/search.service.js';
 import type { ArtifactStorage } from './artifact-storage.js';
-import {
-  catalogFormatForEndpoint,
-  createHttpZipConnector,
-  estimateHttpZipHoldCredits,
-} from './connectors/http-zip.connector.js';
+import { createHttpZipConnector, estimateHttpZipHoldCredits } from './connectors/http-zip.connector.js';
 import { createWfsConnector, validateBbox, type Bbox } from './connectors/wfs.connector.js';
 import type { DataHubRepository } from './datahub.repository.js';
+import { formatSourceResults, type RankedCatalogItem } from './datahub.results.js';
+import type { HarvestService } from './harvest.service.js';
 
 const MAX_ARTIFACT_BYTES = 2 * 1024 * 1024 * 1024;
 const DEFAULT_CATALOG_SEARCH_CREDITS = 1;
 const DEFAULT_EXTRACT_CREDITS_PER_MIB = 1;
-
-function trustRank(value: string): number {
-  return value === 'OFFICIAL' ? 3 : value === 'CURATED' ? 2 : 1;
-}
-
-type RankedCatalogItem = CatalogSearchItemResult & { rank: number };
-
-function formatSourceResults(
-  sources: Awaited<ReturnType<DataHubRepository['findSourceMatches']>>,
-): RankedCatalogItem[] {
-  const items: RankedCatalogItem[] = [];
-  for (const source of sources) {
-      const records: RankedCatalogItem[] = source.catalogRecords.map((record) => ({
-        title: record.title,
-        url: record.downloadUrl ?? record.serviceUri ?? source.endpoints[0]?.url ?? '',
-        snippet: record.description ?? `${source.name} — ${source.territory}`,
-        sourceHost: record.serviceUri ? new URL(record.serviceUri).hostname : '',
-        trustLevel: source.trustLevel === 'OFFICIAL' ? 'official' as const : 'known_catalog' as const,
-        format: record.format ?? catalogFormatForEndpoint(source.endpoints[0]?.protocol ?? '', source.endpoints[0]?.url ?? ''),
-        reason: `Registry record from ${source.name}.`,
-        license: source.license,
-        attribution: source.attribution,
-        serviceUri: record.serviceUri ?? undefined,
-        sourceId: source.id,
-        endpointId: record.dataSourceEndpointId ?? undefined,
-        catalogRecordId: record.id,
-        typeName: record.dataSourceEndpointId ? record.externalId : undefined,
-        registryFirst: true as const,
-        rank: trustRank(source.trustLevel) + 1,
-      }));
-      if (records.length > 0) {
-        items.push(...records);
-        continue;
-      }
-      items.push(...source.endpoints.map((endpoint): RankedCatalogItem => ({
-        title: source.name,
-        url: endpoint.url,
-        snippet: `${source.kind} — ${source.territory}`,
-        sourceHost: new URL(endpoint.url).hostname,
-        trustLevel: source.trustLevel === 'OFFICIAL' ? 'official' as const : 'known_catalog' as const,
-        format: catalogFormatForEndpoint(endpoint.protocol, endpoint.url),
-        reason: `Curated ${source.trustLevel.toLowerCase()} registry source.`,
-        license: source.license,
-        attribution: source.attribution,
-        serviceUri: ['WFS', 'WMS'].includes(endpoint.protocol) ? endpoint.url : undefined,
-        sourceId: source.id,
-        endpointId: endpoint.id,
-        registryFirst: true as const,
-        rank: trustRank(source.trustLevel),
-      })));
-  }
-  return items.filter((item) => item.url.length > 0);
-}
 
 export function estimateExtractHoldCredits(bbox: Bbox, creditsPerMib: number): number {
   const area = (bbox[2] - bbox[0]) * (bbox[3] - bbox[1]);
@@ -96,6 +41,9 @@ export function createDataHubService(deps: {
   fallbackSearch: WebSearchProvider;
   artifactTtlSeconds: number;
   auditService?: Pick<AgentsService, 'authorizeGatewayRequest'>;
+  harvestService?: Pick<HarvestService, 'enqueueMissing'>;
+  onExtractSettled?: (job: { id: string; discoveryRunId: string | null; status: 'SUCCEEDED' | 'FAILED' }) => Promise<void>;
+  findDiscoveryArtifact?: (path: string) => Promise<{ storagePath: string; expiresAt: Date; format: 'ZIP' | 'GEOJSON' } | null>;
 }) {
   const { repo, storage, taskQueue, creditsService, featureFlagsService, pricingRepo, eventsService, fallbackSearch } = deps;
 
@@ -139,7 +87,7 @@ export function createDataHubService(deps: {
 
     async search(
       user: UserContext,
-      input: { query: string; limit?: number; trustedOnly?: boolean } & ManagedToolContext,
+      input: { query: string; limit?: number; trustedOnly?: boolean; territory?: string } & ManagedToolContext,
     ): Promise<CatalogSearchResult> {
       if (!(await featureFlagsService.isToolAllowedForTier(user.tier, 'catalog_search'))) {
         throw forbidden(`Tool catalog_search is not available for tier ${user.tier}`, 'tool_not_allowed');
@@ -150,7 +98,11 @@ export function createDataHubService(deps: {
       const accountId = await creditsService.resolveAccountId(user.id);
       const holdId = await creditsService.hold(accountId, credits, { refType: 'tool_request', refId: randomUUID() });
       try {
-        const registryItems = formatSourceResults(await repo.findSourceMatches(input.query, limit));
+        const sources = await repo.findSourceMatches(input.query, limit, {
+          territory: input.territory,
+        });
+        await deps.harvestService?.enqueueMissing(sources, input.query).catch(() => undefined);
+        const registryItems = formatSourceResults(sources);
         const seen = new Set(registryItems.map((item) => item.url));
         const items: RankedCatalogItem[] = [...registryItems];
         if (items.length < limit) {
@@ -312,9 +264,11 @@ export function createDataHubService(deps: {
         }
         const creditsPerMib = await toolCredits('datahub_extract', DEFAULT_EXTRACT_CREDITS_PER_MIB);
         if (job.creditHoldId) await creditsService.settle(job.creditHoldId, creditsForArtifact(content.byteLength, creditsPerMib));
+        await deps.onExtractSettled?.({ id: job.id, discoveryRunId: job.discoveryRunId ?? null, status: 'SUCCEEDED' });
       } catch (error) {
         if (job.creditHoldId) await creditsService.release(job.creditHoldId);
         await repo.failJob(job.id, (error as Error).message);
+        await deps.onExtractSettled?.({ id: job.id, discoveryRunId: job.discoveryRunId ?? null, status: 'FAILED' });
       }
     },
 
@@ -322,7 +276,7 @@ export function createDataHubService(deps: {
       if (!storage.verifyLocalToken?.(path, expires, token)) {
         throw forbidden('Invalid or expired artifact URL', 'invalid_artifact_url');
       }
-      const artifact = await repo.findArtifactByPath(path);
+      const artifact = await repo.findArtifactByPath(path) ?? await deps.findDiscoveryArtifact?.(path);
       if (!artifact || artifact.expiresAt.getTime() <= Date.now()) {
         throw notFound('Artifact not found or expired', 'artifact_not_found');
       }

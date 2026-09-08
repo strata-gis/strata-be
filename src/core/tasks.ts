@@ -27,6 +27,15 @@ export interface DataHubExtractTask {
   typeName: string;
 }
 
+export interface DataHubHarvestTask {
+  endpointId: string;
+  query?: string;
+}
+
+export interface DiscoveryPackTask {
+  runId: string;
+}
+
 export interface TreesDetectTask {
   jobId: string;
   region: string;
@@ -52,6 +61,8 @@ export type TaskKind =
   | 'gis-run'
   | 'pricing-sync'
   | 'datahub-extract'
+  | 'datahub-harvest'
+  | 'discovery-pack'
   | 'trees-detect'
   | 'chat-retention';
 
@@ -63,6 +74,8 @@ export type TaskPayloadByKind = {
   'gis-run': GisRunTask;
   'pricing-sync': PricingSyncTask;
   'datahub-extract': DataHubExtractTask;
+  'datahub-harvest': DataHubHarvestTask;
+  'discovery-pack': DiscoveryPackTask;
   'trees-detect': TreesDetectTask;
   'chat-retention': ChatRetentionTask;
 };
@@ -91,6 +104,8 @@ const TASK_PATHS: Record<TaskKind, string> = {
   'gis-run': '/internal/tasks/gis-run',
   'pricing-sync': '/internal/tasks/pricing-sync',
   'datahub-extract': '/internal/tasks/datahub-extract',
+  'datahub-harvest': '/internal/tasks/datahub-harvest',
+  'discovery-pack': '/internal/tasks/discovery-pack',
   'trees-detect': '/internal/tasks/trees-detect',
   'chat-retention': '/internal/tasks/chat-retention',
 };

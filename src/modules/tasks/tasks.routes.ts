@@ -4,7 +4,7 @@ import { Type } from 'typebox';
 import { unauthorized } from '../../core/errors.js';
 import type { AppConfig } from '../../core/config.js';
 import type { BillingEventProcessor } from '../billing/billing.webhook.js';
-import type { BillingWebhookTask, DataHubExtractTask, GisRunTask, IndexEmbeddingTask, IndexPurgeTask, TreesDetectTask } from '../../core/tasks.js';
+import type { BillingWebhookTask, DataHubExtractTask, DataHubHarvestTask, DiscoveryPackTask, GisRunTask, IndexEmbeddingTask, IndexPurgeTask, TreesDetectTask } from '../../core/tasks.js';
 import type { ChatRetentionRunner } from '../chat/chat-retention.js';
 import type { CreditsGrantRunner } from '../credits/credits-grant.js';
 import type { PricingSyncService } from '../pricing/pricing-sync.service.js';
@@ -20,6 +20,11 @@ const EmptyTaskBody = Type.Object({});
 const UnknownTaskBody = Type.Record(Type.String(), Type.Unknown());
 const GisRunTaskBody = Type.Object({ runId: Type.String() });
 const DataHubExtractTaskBody = Type.Object({ jobId: Type.String(), typeName: Type.String() });
+const DataHubHarvestTaskBody = Type.Object({
+  endpointId: Type.String(),
+  query: Type.Optional(Type.String()),
+});
+const DiscoveryPackTaskBody = Type.Object({ runId: Type.String() });
 const TreesDetectTaskBody = Type.Object({
   jobId: Type.String(),
   region: Type.String({ minLength: 1 }),
@@ -57,6 +62,8 @@ export function createTaskRoutes(deps: {
   processGisRun: (task: GisRunTask) => Promise<void>;
   runPricingSync: PricingSyncService['run'];
   processDataHubExtract: (task: DataHubExtractTask) => Promise<void>;
+  processDataHubHarvest: (task: DataHubHarvestTask) => Promise<void>;
+  processDiscoveryPack: (task: DiscoveryPackTask) => Promise<void>;
   processTreesDetect: (task: TreesDetectTask) => Promise<void>;
   runChatRetention: ChatRetentionRunner;
 }): FastifyPluginAsync {
@@ -168,6 +175,42 @@ export function createTaskRoutes(deps: {
       },
       async (request) => {
         await deps.processDataHubExtract(request.body);
+        return { ok: true };
+      },
+    );
+
+    app.post(
+      '/datahub-harvest',
+      {
+        preHandler: taskAuth,
+        config: { rateLimit: false },
+        schema: {
+          tags: ['internal'],
+          summary: 'Harvest CSW, CKAN, STAC or WFS catalog metadata',
+          body: DataHubHarvestTaskBody,
+          response: { 200: TaskOkResponse },
+        },
+      },
+      async (request) => {
+        await deps.processDataHubHarvest(request.body);
+        return { ok: true };
+      },
+    );
+
+    app.post(
+      '/discovery-pack',
+      {
+        preHandler: taskAuth,
+        config: { rateLimit: false },
+        schema: {
+          tags: ['internal'],
+          summary: 'Scout sources and enqueue discovery extract jobs',
+          body: DiscoveryPackTaskBody,
+          response: { 200: TaskOkResponse },
+        },
+      },
+      async (request) => {
+        await deps.processDiscoveryPack(request.body);
         return { ok: true };
       },
     );
