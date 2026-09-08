@@ -19,7 +19,7 @@ describe('feature-flags catalog', () => {
   it('expands Plan aliases without unlocking the rest of the tool catalog', async () => {
     const service = makeService(['search']);
     const features = await service.getFeatures('FREE');
-    expect(features.allowedTools).toEqual(expect.arrayContaining(['search_workspace', 'web_search', 'web_fetch', 'catalog_search']));
+    expect(features.allowedTools).toEqual(expect.arrayContaining(['search_workspace', 'web_search', 'web_fetch', 'catalog_search', 'discovery_resolve']));
     expect(features.allowedTools).not.toContain('run_python');
     expect(features.allowedTools).not.toContain('echo');
     await expect(service.isToolAllowedForTier('FREE', 'web_search')).resolves.toBe(true);

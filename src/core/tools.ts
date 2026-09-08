@@ -3,6 +3,7 @@ export const READ_ONLY_TOOL_IDS = [
   'web_search',
   'web_fetch',
   'catalog_search',
+  'discovery_resolve',
   'search_workspace',
   'read_file',
   'list_files',
@@ -50,12 +51,13 @@ export const MUTATING_TOOL_IDS = [
   'reindex_workspace',
   'reindex_layers',
   'datahub_extract',
+  'discovery_run',
   'trees_detect',
 ] as const;
 
 export const ALL_TOOL_IDS = [...READ_ONLY_TOOL_IDS, ...MUTATING_TOOL_IDS] as const;
 
-export const SERVER_MANAGED_TOOL_IDS = ['web_search', 'web_fetch', 'catalog_search'] as const;
+export const SERVER_MANAGED_TOOL_IDS = ['web_search', 'web_fetch', 'catalog_search', 'discovery_resolve'] as const;
 
 const READ_ONLY_TOOLS = new Set<string>(READ_ONLY_TOOL_IDS);
 const SERVER_MANAGED_TOOLS = new Set<string>(SERVER_MANAGED_TOOL_IDS);
@@ -69,7 +71,7 @@ export function normalizeAllowedTools(tools: string[]): string[] {
 
   for (const tool of tools) {
     if (tool === 'search') {
-      addMany(['search_workspace', 'web_search', 'web_fetch', 'catalog_search']);
+      addMany(['search_workspace', 'web_search', 'web_fetch', 'catalog_search', 'discovery_resolve']);
     } else if (tool === 'code') {
       addMany([...MUTATING_TOOL_IDS]);
     } else if (tool === 'vision') {
@@ -81,6 +83,7 @@ export function normalizeAllowedTools(tools: string[]): string[] {
   if (normalized.includes('web_search')) {
     add('web_fetch');
     add('catalog_search');
+    add('discovery_resolve');
   }
   return normalized;
 }

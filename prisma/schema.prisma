@@ -79,6 +79,13 @@ enum DataJobStatus {
   FAILED
 }
 
+enum DiscoveryRunStatus {
+  QUEUED
+  RUNNING
+  SUCCEEDED
+  FAILED
+}
+
 enum DataArtifactFormat {
   GEOJSON
   ZIP
@@ -105,6 +112,7 @@ model User {
   indexedFiles    IndexedFile[]   @relation("IndexedFileUploader")
   dataJobs        DataJob[]
   downloadArtifacts DownloadArtifact[]
+  discoveryRuns   DiscoveryRun[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -384,6 +392,7 @@ model CreditHold {
   refId         String?
   settledTokens Int?
   dataJobs      DataJob[]
+  discoveryRuns DiscoveryRun[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -478,6 +487,8 @@ model DataJob {
   status               DataJobStatus      @default(QUEUED)
   format               DataArtifactFormat @default(GEOJSON)
   bbox                 Json
+  discoveryRunId       String?
+  discoveryRun         DiscoveryRun?      @relation(fields: [discoveryRunId], references: [id], onDelete: SetNull)
   creditHoldId         String?            @unique
   creditHold           CreditHold?        @relation(fields: [creditHoldId], references: [id], onDelete: SetNull)
   error                String?
@@ -492,7 +503,34 @@ model DataJob {
 
   @@index([userId, status, createdAt])
   @@index([dataSourceEndpointId, createdAt])
+  @@index([discoveryRunId, status])
   @@map("data_jobs")
+}
+
+model DiscoveryRun {
+  id           String             @id @default(cuid())
+  userId       String
+  user         User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  status       DiscoveryRunStatus @default(QUEUED)
+  brief        Json
+  metadata     Json?
+  creditHoldId String?            @unique
+  creditHold   CreditHold?        @relation(fields: [creditHoldId], references: [id], onDelete: SetNull)
+  error        String?
+  storagePath  String?            @unique
+  sizeBytes    BigInt?
+  sha256       String?
+  expiresAt    DateTime?
+  startedAt    DateTime?
+  finishedAt   DateTime?
+
+  childJobs DataJob[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, status, createdAt])
+  @@map("discovery_runs")
 }
 
 model DownloadArtifact {

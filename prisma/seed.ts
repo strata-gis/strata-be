@@ -17,7 +17,7 @@ import { loadRegistryCsv } from '../src/modules/datahub/registry.js';
  */
 const READ_TOOLS = [...READ_ONLY_TOOL_IDS];
 const ALL_TOOLS = [...ALL_TOOL_IDS];
-const FREE_TOOLS = ALL_TOOLS.filter((tool) => tool !== 'datahub_extract' && tool !== 'trees_detect');
+const FREE_TOOLS = ALL_TOOLS.filter((tool) => tool !== 'datahub_extract' && tool !== 'trees_detect' && tool !== 'discovery_run');
 
 // Prepaid credit packs, not subscriptions: priceCents is the one-off purchase price, monthlyCredits
 // is the credits it grants at the €0.001/credit peg (creditsForCents). FREE grants nothing monthly —
@@ -66,6 +66,8 @@ const TOOL_PRICES = [
   { toolName: 'catalog_search', credits: 1 },
   { toolName: 'web_fetch', credits: 3 },
   { toolName: 'datahub_extract', credits: 1 },
+  { toolName: 'discovery_resolve', credits: 1 },
+  { toolName: 'discovery_run', credits: 1 },
   { toolName: 'trees_detect', credits: 1 },
 ];
 
