@@ -19,7 +19,7 @@ Aggiornamento successivo: la [valutazione completa backend su Milano/Roma](disco
 
 La suite PostgreSQL usa una base dedicata e dati sintetici. Chroma replica la configurazione CI. La configurazione alternativa pgvector ha evidenziato due errori preesistenti nel purge dell'indice managed-cloud, fuori dalla discovery; non è il gate qui dichiarato superato.
 
-La [CI backend completa](https://github.com/strata-gis/strata-be/actions/runs/34255687696), eseguita sul codice finale della serie (`5051e9f`), ha superato tutti i job: build, typecheck, unit, integrazione PostgreSQL, formati/memoria e contratto gallery. I commit backend successivi aggiornano solo documentazione. Sul desktop i test Qt e QGIS sono stati ripetuti dopo gli adeguamenti alle regole CI e risultano verdi; la matrice remota completa resta un gate prima del merge.
+La [CI backend iniziale](https://github.com/strata-gis/strata-be/actions/runs/34255687696), eseguita sul codice applicativo della serie (`5051e9f`), ha superato tutti i job: build, typecheck, unit, integrazione PostgreSQL, formati/memoria e contratto gallery. Dopo l'aggiunta dei test e dei runner di efficacia, anche la [CI completa su `c2a5903`](https://github.com/strata-gis/strata-be/actions/runs/34261901514) è verde. Sul desktop i test Qt e QGIS sono stati ripetuti dopo gli adeguamenti alle regole CI e risultano verdi; la matrice remota completa resta un gate prima del merge.
 
 ## Smoke pubblico locale, separato da staging
 

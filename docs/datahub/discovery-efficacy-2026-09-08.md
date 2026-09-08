@@ -86,6 +86,8 @@ Suite finale unica: **340 casi riportati verdi da Vitest**, di cui **339 control
 
 PostgreSQL reale copre anche outbox, concorrenza, doppia consegna, crash, lease/fencing, ripresa, cancellazione, review, selezione immutabile e accounting. I test dei formati richiedono GDAL e falliscono se manca. Typecheck del prodotto e dei runner superato. Pipeline sintetica da 256 MiB con heap Node 64 MiB: picco RSS 128.080 KiB, hash verificato.
 
+La [CI remota completa sul commit `c2a5903`](https://github.com/strata-gis/strata-be/actions/runs/34261901514) ha superato tutti i sei job: typecheck, unit, integrazione PostgreSQL, formati/memoria, contratto gallery e build. I cataloghi reali restano una valutazione locale separata; il verde della CI non chiude il gate di efficacia.
+
 Restano da misurare: fallback web/LLM con provider reale, Cloud Tasks e GCS distribuiti, carico multiutente, kit da 2 GiB nel volume di staging, QGIS dalla UI e qualità scientifica/date/risoluzione dei dataset. Non attribuire a questi test una certificazione metodologica o normativa. La prova su otto ricerche non è un load test.
 
 `DISCOVERY_ENABLED=false` resta il default. Il gate di efficacia è aperto per i difetti sopra, oltre al gate di staging. Nessun merge, deploy o migrazione su ambienti condivisi è stato eseguito.
