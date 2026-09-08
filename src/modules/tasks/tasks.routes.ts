@@ -63,6 +63,7 @@ export function createTaskRoutes(deps: {
   runPricingSync: PricingSyncService['run'];
   processDataHubExtract: (task: DataHubExtractTask) => Promise<void>;
   processDataHubHarvest: (task: DataHubHarvestTask) => Promise<unknown>;
+  processDiscoveryStep: (task: { stepId: string }) => Promise<void>;
   processDiscoveryPack: (task: DiscoveryPackTask) => Promise<void>;
   processTreesDetect: (task: TreesDetectTask) => Promise<void>;
   runChatRetention: ChatRetentionRunner;
@@ -196,6 +197,11 @@ export function createTaskRoutes(deps: {
         return { ok: true };
       },
     );
+
+    app.post('/discovery-step', { preHandler: taskAuth, config: { rateLimit: false },
+      schema: { tags: ['internal'], summary: 'Process a persisted discovery step',
+        body: Type.Object({ stepId: Type.String() }), response: { 200: TaskOkResponse } } },
+    async (request) => { await deps.processDiscoveryStep(request.body); return { ok: true }; });
 
     app.post(
       '/discovery-pack',

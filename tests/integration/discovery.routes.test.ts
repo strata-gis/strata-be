@@ -18,7 +18,6 @@ const files = new Map<string, Buffer>();
 const originalPlans = new Map<string, string[]>();
 
 const brief = {
-  comune: 'Bologna',
   territory: 'Emilia-Romagna',
   targetCrs: 'EPSG:25832',
   workflow: 'inquadramento' as const,
@@ -28,7 +27,7 @@ const brief = {
 };
 
 beforeAll(async () => {
-  const config = createConfig();
+  const config = { ...createConfig(), DISCOVERY_ENABLED: true };
   if (!config.isTest) throw new Error(`Refusing integration with NODE_ENV=${config.NODE_ENV}`);
   prisma = createPrisma(config.DATABASE_URL);
   await prisma.$executeRawUnsafe('TRUNCATE TABLE users, data_sources, discovery_runs, rate_limit_buckets CASCADE');
@@ -149,41 +148,41 @@ describe('Discovery routes', () => {
     expect(clarify.json().questions.length).toBeGreaterThan(0);
   });
 
-  it('queues a kit, extracts child layers, and returns a ZIP artifact', async () => {
-    const queued = await app.inject({
-      method: 'POST',
-      url: '/v1/discovery/runs',
-      headers: { authorization: `Bearer ${token}` },
-      payload: { brief, agent_mode: 'auto_edit' },
-    });
-    expect(queued.statusCode).toBe(202);
-    expect(queued.json()).toMatchObject({ format: 'zip' });
-    await taskQueue.drain(app);
+  it('rejects brief-only runs without credits or dispatch', async () => {
+    const before = await prisma.creditHold.count();
+    const pending = taskQueue.pendingCount();
+    const result = await app.inject({ method: 'POST', url: '/v1/discovery/runs',
+      headers: { authorization: `Bearer ${token}` }, payload: { brief, agent_mode: 'auto_edit' } });
+    expect(result.statusCode).toBe(409);
+    expect(result.json().error).toBe('discovery_plan_required');
+    expect(await prisma.creditHold.count()).toBe(before);
+    expect(taskQueue.pendingCount()).toBe(pending);
+  });
 
-    const job = await app.inject({
-      method: 'GET',
-      url: `/v1/discovery/runs/${queued.json().id}`,
-      headers: { authorization: `Bearer ${token}` },
-    });
-    expect(job.statusCode).toBe(200);
-    expect(job.json()).toMatchObject({
-      status: 'SUCCEEDED',
-      artifact: { format: 'ZIP', version: 1 },
-      brief: { workflow: 'inquadramento' },
-    });
-    expect(job.json().layers.length).toBeGreaterThan(0);
-    expect(job.json().artifact.downloadUrl).toContain('https://download.example.test/');
-    const stored = [...files.values()].find((content) => content[0] === 0x50 && content[1] === 0x4b);
-    expect(stored).toBeDefined();
-    const report = inspectDiscoveryKit(stored!);
-    expect(report.qgisOpenable).toBe(true);
-    expect(report.reprojectionRequired).toBe(true);
-    expect(report.manifest).toMatchObject({
-      workflow: 'inquadramento',
-      targetCrs: 'EPSG:25832',
-      nativeCrs: 'EPSG:4326',
-    });
-    expect(report.layers.some((layer) => layer.kind === 'geojson' && layer.featureCount === 1 && layer.geometryType === 'Point')).toBe(true);
+  it('creates one preview under concurrent duplicate requests, with explicit gaps and no download', async () => {
+    const request = { method: 'POST' as const, url: '/v1/discovery/plans',
+      headers: { authorization: `Bearer ${token}`, 'idempotency-key': 'preview-race' },
+      payload: { brief, maxCredits: 1, agent_mode: 'auto_edit' } };
+    const results = await Promise.all([app.inject(request), app.inject(request)]);
+    expect(results.map((r) => r.statusCode)).toEqual([202, 202]);
+    const id = results[0]!.json().id;
+    expect(results[1]!.json().id).toBe(id);
+    expect(await prisma.discoveryPlan.count()).toBe(1);
+    expect(await prisma.discoveryDispatch.count()).toBe(1);
+    const changed = await app.inject({ ...request, payload: { ...request.payload, maxCredits: 2 } });
+    expect(changed.statusCode).toBe(409);
+    expect(changed.json().error).toBe('idempotency_conflict');
+    await taskQueue.drain(app);
+    const response = await app.inject({ method: 'GET', url: `/v1/discovery/plans/${id}`, headers: { authorization: `Bearer ${token}` } });
+    expect(response.json()).toMatchObject({ status: 'SUCCEEDED', coverage: { complete: false, missing: ['basemap'] },
+      budget: { maxCredits: 1, creditsCharged: 1 } });
+    expect(response.json().candidates).toHaveLength(1);
+    expect(response.json().candidates[0]).toMatchObject({ modes: ['file', 'service'], requirements: ['boundary'] });
+    expect(await prisma.dataJob.count()).toBe(0);
+    const plan = await prisma.discoveryPlan.findUniqueOrThrow({ where: { id } });
+    expect((await prisma.creditHold.findUniqueOrThrow({ where: { id: plan.creditHoldId! } })).status).toBe('SETTLED');
+    const outsider = await app.inject({ method: 'GET', url: `/v1/discovery/plans/${id}`, headers: { authorization: `Bearer ${freeToken}` } });
+    expect(outsider.statusCode).toBe(404);
   });
 
   it('searches the registry with territory without changing CatalogSearchItem shape', async () => {
@@ -214,14 +213,14 @@ describe('Discovery routes', () => {
         agent_mode: 'auto_edit',
       },
     });
-    expect(incomplete.statusCode).toBe(400);
-    expect(incomplete.json().error).toBe('discovery_brief_incomplete');
+    expect(incomplete.statusCode).toBe(409);
+    expect(incomplete.json().error).toBe('discovery_plan_required');
 
     const denied = await app.inject({
       method: 'POST',
       url: '/v1/discovery/runs',
-      headers: { authorization: `Bearer ${freeToken}` },
-      payload: { brief, agent_mode: 'auto_edit' },
+      headers: { authorization: `Bearer ${freeToken}`, 'idempotency-key': 'free-run' },
+      payload: { planId: 'missing-plan', maxCredits: 1, agent_mode: 'auto_edit' },
     });
     expect(denied.statusCode).toBe(403);
     expect(denied.json().error).toBe('tool_not_allowed');

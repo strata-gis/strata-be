@@ -1,8 +1,14 @@
+import { createDiscoveryRequestsRepository } from './discovery.requests.repository.js';
+import { createDiscoveryPlansRepository } from './discovery.plans.repository.js';
+import { createDiscoveryStepsRepository } from './discovery.steps.repository.js';
 import type { Prisma } from '../../generated/prisma/index.js';
 import type { Database } from '../../core/prisma.js';
 
 export function createDiscoveryRepository(prisma: Database) {
   return {
+    ...createDiscoveryRequestsRepository(prisma),
+    ...createDiscoveryPlansRepository(prisma),
+    ...createDiscoveryStepsRepository(prisma),
     createRun(input: {
       userId: string;
       brief: Prisma.InputJsonValue;

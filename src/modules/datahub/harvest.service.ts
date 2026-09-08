@@ -4,7 +4,7 @@ import type { TaskQueue } from '../../core/tasks.js';
 import type { DataHubRepository } from './datahub.repository.js';
 import { firstHarvestUrl, harvestPage } from './harvest.pages.js';
 
-const HARVESTABLE = new Set(['CSW', 'CKAN', 'STAC', 'WFS']);
+const HARVESTABLE = new Set(['CSW', 'CKAN', 'STAC', 'WFS', 'WMS']);
 export function createHarvestService(deps: {
   repo: Pick<DataHubRepository, 'findHarvestableEndpoint' | 'upsertCatalogRecord'>
     & Partial<Pick<DataHubRepository, 'findHarvest' | 'claimHarvest' | 'finishHarvest' | 'refreshHarvestRecords'>>;

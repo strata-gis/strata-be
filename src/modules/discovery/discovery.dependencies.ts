@@ -9,6 +9,8 @@ import type { ArtifactStorage } from '../datahub/artifact-storage.js';
 import type { DataHubRepository } from '../datahub/datahub.repository.js';
 import type { HarvestService } from '../datahub/harvest.service.js';
 import type { IntentCompleter } from './discovery.intent.js';
+import type { WebSearchProvider } from '../search/search.provider.js';
+import type { WebFetchProvider } from '../fetch/fetch.provider.js';
 import type { DiscoveryRepository } from './discovery.repository.js';
 
 export type DiscoveryDeps = {
@@ -24,4 +26,8 @@ export type DiscoveryDeps = {
   auditService?: Pick<AgentsService, 'authorizeGatewayRequest'>;
   harvestService?: Pick<HarvestService, 'enqueueMissing' | 'processHarvest'>;
   intentCompleter?: IntentCompleter;
+  enabled?: boolean;
+  localTest?: boolean;
+  webSearchProvider?: WebSearchProvider;
+  webFetchProvider?: WebFetchProvider;
 };

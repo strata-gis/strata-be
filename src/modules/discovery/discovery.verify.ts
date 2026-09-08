@@ -1,0 +1,42 @@
+import { openPublicStream, publicMetadata } from '../../core/public-http.js';
+import { parseWfsTypeNames } from '../datahub/connectors/catalog-harvest.js';
+import { parseWmsLayers } from '../datahub/connectors/catalog-wms.js';
+import type { DiscoveryCandidate } from './discovery.candidates.js';
+
+export function createCandidateVerifier(options: { localTest?: boolean } = {}) {
+  const capabilities = new Map<string, Promise<Array<{ externalId: string }>>>();
+  async function protocol(candidate: DiscoveryCandidate) {
+    const d = candidate.distribution;
+    if (options.localTest && d.url.startsWith('local-test://')) return true;
+    if (d.protocol === 'WFS' || d.protocol === 'WMS') {
+      if (!d.typeName) return false;
+      const target = new URL(d.url);
+      target.searchParams.set('service', d.protocol); target.searchParams.set('request', 'GetCapabilities');
+      const key = target.href;
+      if (!capabilities.has(key)) capabilities.set(key, publicMetadata(key).then((result) => {
+        if (result.status !== 200) throw new Error(`Capabilities HTTP ${result.status}`);
+        return d.protocol === 'WFS' ? parseWfsTypeNames(result.text, d.url) : parseWmsLayers(result.text, d.url);
+      }));
+      return (await capabilities.get(key))?.some((record) => record.externalId === d.typeName) ?? false;
+    }
+    if (d.protocol !== 'HTTP') return false;
+    const response = await openPublicStream(d.url, { method: 'HEAD' });
+    try {
+      const contentType = response.headers['content-type'] ?? '';
+      const size = Number(response.headers['content-length']);
+      if (size > 0 && Number.isSafeInteger(size)) candidate.estimatedBytes = size;
+      // HTML landing pages do not establish a file distribution even if the URL has a .zip suffix.
+      return response.statusCode === 200 && /application\/(zip|x-zip-compressed|geo\+json|geopackage\+sqlite3|octet-stream)|image\/tiff/iu.test(contentType);
+    } finally { response.destroy(); }
+  }
+  return async (candidate: DiscoveryCandidate): Promise<DiscoveryCandidate> => {
+    let passed = false;
+    let reason = 'Distribution unavailable or not a GIS resource';
+    try { passed = await protocol(candidate); if (passed) reason = 'Distribution protocol verified'; }
+    catch (error) { reason = `Verification failed: ${(error as Error).message}`; }
+    candidate.checks = candidate.checks.filter((c) => c.id !== 'protocol').concat({ id: 'protocol', passed, reason, level: 'L0', evidence: candidate.distribution.url });
+    candidate.modes = passed ? candidate.distribution.protocol === 'WFS' ? ['file', 'service']
+      : candidate.distribution.protocol === 'WMS' ? ['service'] : ['file'] : ['reference'];
+    return candidate;
+  };
+}

@@ -1,3 +1,4 @@
+import { parseWmsLayers } from './connectors/catalog-wms.js';
 import { publicMetadata } from '../../core/public-http.js';
 import { parseCkanPackages, parseCswRecords, parseStacItems, parseWfsTypeNames, fakeHarvestRecords } from './connectors/catalog-harvest.js';
 import { array, object, string, type HarvestedRecord } from './connectors/catalog.types.js';
@@ -13,10 +14,10 @@ export function firstHarvestUrl(endpoint: { url: string; protocol: string }) {
     : protocol === 'STAC' && !endpoint.url.includes('/search') ? `${endpoint.url.replace(/\/$/u, '')}/search` : endpoint.url);
   if (protocol === 'CKAN') { url.searchParams.set('rows', String(PAGE_SIZE)); url.searchParams.set('start', '0'); }
   if (protocol === 'STAC') url.searchParams.set('limit', String(PAGE_SIZE));
-  if (protocol === 'WFS' || protocol === 'CSW') {
+  if (['WFS', 'WMS', 'CSW'].includes(protocol)) {
     url.searchParams.set('service', protocol);
-    url.searchParams.set('request', protocol === 'WFS' ? 'GetCapabilities' : 'GetRecords');
-    url.searchParams.set('version', protocol === 'WFS' ? '2.0.0' : '2.0.2');
+    url.searchParams.set('request', protocol === 'CSW' ? 'GetRecords' : 'GetCapabilities');
+    url.searchParams.set('version', protocol === 'WMS' ? '1.3.0' : protocol === 'WFS' ? '2.0.0' : '2.0.2');
     if (protocol === 'CSW') {
       url.searchParams.set('resultType', 'results'); url.searchParams.set('elementSetName', 'full');
       url.searchParams.set('maxRecords', String(PAGE_SIZE)); url.searchParams.set('startPosition', '1');
@@ -35,6 +36,7 @@ export async function harvestPage(url: string, protocol: string, options: {
   if (response.status === 304) return { records: [], notModified: true };
   if (response.status < 200 || response.status >= 300) throw new Error(`${protocol} harvest HTTP ${response.status}`);
   const metadata = { etag: string(response.headers.etag), lastModified: string(response.headers['last-modified']) };
+  if (protocol === 'WMS') return { ...metadata, records: parseWmsLayers(response.text, options.endpointUrl) };
   if (protocol === 'WFS') return { ...metadata, records: parseWfsTypeNames(response.text, options.endpointUrl) };
   if (protocol === 'CSW') {
     const result = object(descendants(parseCatalogXml(response.text), 'SearchResults')[0]);

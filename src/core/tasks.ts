@@ -63,6 +63,7 @@ export type TaskKind =
   | 'datahub-extract'
   | 'datahub-harvest'
   | 'discovery-pack'
+  | 'discovery-step'
   | 'trees-detect'
   | 'chat-retention';
 
@@ -76,6 +77,7 @@ export type TaskPayloadByKind = {
   'datahub-extract': DataHubExtractTask;
   'datahub-harvest': DataHubHarvestTask;
   'discovery-pack': DiscoveryPackTask;
+  'discovery-step': { stepId: string };
   'trees-detect': TreesDetectTask;
   'chat-retention': ChatRetentionTask;
 };
@@ -106,6 +108,7 @@ const TASK_PATHS: Record<TaskKind, string> = {
   'datahub-extract': '/internal/tasks/datahub-extract',
   'datahub-harvest': '/internal/tasks/datahub-harvest',
   'discovery-pack': '/internal/tasks/discovery-pack',
+  'discovery-step': '/internal/tasks/discovery-step',
   'trees-detect': '/internal/tasks/trees-detect',
   'chat-retention': '/internal/tasks/chat-retention',
 };

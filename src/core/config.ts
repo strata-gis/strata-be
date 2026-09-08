@@ -29,6 +29,7 @@ const EnvSchema = Type.Object({
 
   // Data Hub artifacts use a deterministic filesystem adapter in tests/development and GCS in
   // production. Public download links are short-lived and never expose filesystem paths.
+  DISCOVERY_ENABLED: Type.Boolean({ default: false }),
   DATAHUB_STORAGE_DRIVER: Type.Union([Type.Literal('local-test'), Type.Literal('gcs')], { default: 'local-test' }),
   DATAHUB_LOCAL_STORAGE_PATH: Type.String({ default: '.datahub-artifacts' }),
   DATAHUB_GCS_BUCKET: Type.Optional(Type.String()),
@@ -90,6 +91,7 @@ export type AppConfig = Static<typeof EnvSchema> & {
 export function createConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const raw = {
     NODE_ENV: env.NODE_ENV,
+    DISCOVERY_ENABLED: env.DISCOVERY_ENABLED,
     PORT: env.PORT,
     DATABASE_URL: env.DATABASE_URL,
     DIRECT_URL: env.DIRECT_URL,

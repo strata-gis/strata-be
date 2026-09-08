@@ -80,6 +80,8 @@ enum DataJobStatus {
 }
 
 enum DiscoveryRunStatus {
+  PARTIAL
+  CANCELLED
   QUEUED
   RUNNING
   SUCCEEDED
@@ -113,6 +115,9 @@ model User {
   dataJobs        DataJob[]
   downloadArtifacts DownloadArtifact[]
   discoveryRuns   DiscoveryRun[]
+  discoveryPlans DiscoveryPlan[]
+  discoveryRequests DiscoveryRequest[]
+  discoveryReviews DiscoveryReview[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -509,6 +514,19 @@ model DataJob {
 }
 
 model DiscoveryRun {
+  planId       String?
+  plan         DiscoveryPlan? @relation(fields: [planId], references: [id], onDelete: Restrict)
+  planVersion  Int?
+  selection    Json?
+  budgetCredits Int @default(0)
+  spentCredits Int @default(0)
+  cancelRequested Boolean @default(false)
+  leaseToken   String?
+  leaseUntil   DateTime?
+  attempts     Int @default(0)
+  deadline     DateTime?
+  steps        DiscoveryStep[]
+  reviews      DiscoveryReview[]
   phase        String             @default("scout")
   expectedJobs Int                @default(0)
   planningComplete Boolean        @default(false)
@@ -1076,4 +1094,109 @@ model CatalogHarvest {
   error        String?
   updatedAt    DateTime @updatedAt
   @@map("catalog_harvests")
+}
+
+model DiscoveryPlan {
+  id           String @id @default(cuid())
+  userId       String
+  user         User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspaceId  String?
+  status       DiscoveryRunStatus @default(QUEUED)
+  phase        String @default("registry")
+  version      Int @default(1)
+  brief        Json
+  profile      Json
+  budgetCredits Int
+  spentCredits Int @default(0)
+  prices       Json
+  coverage     Json
+  creditHoldId String? @unique
+  cancelRequested Boolean @default(false)
+  deadline     DateTime
+  expiresAt    DateTime
+  error        String?
+  candidates   DiscoveryCandidate[]
+  steps        DiscoveryStep[]
+  runs         DiscoveryRun[]
+  reviews      DiscoveryReview[]
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  finishedAt   DateTime?
+  @@index([userId, createdAt])
+  @@map("discovery_plans")
+}
+model DiscoveryCandidate {
+  id           String @id @default(cuid())
+  planId       String
+  plan         DiscoveryPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  key          String
+  data         Json
+  rank         Int
+  createdAt    DateTime @default(now())
+  @@unique([planId, key])
+  @@map("discovery_candidates")
+}
+model DiscoveryRequest {
+  id           String @id @default(cuid())
+  userId       String
+  user         User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  key          String
+  payloadHash  String
+  kind         String
+  resourceId   String @unique
+  createdAt    DateTime @default(now())
+  @@unique([userId, key])
+  @@map("discovery_requests")
+}
+model DiscoveryStep {
+  id           String @id @default(cuid())
+  planId       String?
+  plan         DiscoveryPlan? @relation(fields: [planId], references: [id], onDelete: Cascade)
+  runId        String?
+  run          DiscoveryRun? @relation(fields: [runId], references: [id], onDelete: Cascade)
+  key          String
+  kind         String
+  status       DiscoveryRunStatus @default(QUEUED)
+  input        Json
+  output       Json?
+  error        String?
+  costCredits  Int @default(0)
+  attempts     Int @default(0)
+  leaseToken   String?
+  leaseUntil   DateTime?
+  nextAttemptAt DateTime @default(now())
+  dispatch     DiscoveryDispatch?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  finishedAt   DateTime?
+  @@unique([planId, key])
+  @@unique([runId, key])
+  @@index([status, leaseUntil, nextAttemptAt])
+  @@map("discovery_steps")
+}
+model DiscoveryDispatch {
+  id           String @id @default(cuid())
+  stepId       String @unique
+  step         DiscoveryStep @relation(fields: [stepId], references: [id], onDelete: Cascade)
+  generation   Int @default(0)
+  sentAt       DateTime?
+  nextAttemptAt DateTime @default(now())
+  attempts     Int @default(0)
+  error        String?
+  @@index([sentAt, nextAttemptAt])
+  @@map("discovery_dispatches")
+}
+model DiscoveryReview {
+  id           String @id @default(cuid())
+  userId       String
+  user         User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspaceId  String?
+  planId       String
+  plan         DiscoveryPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  runId        String?
+  run          DiscoveryRun? @relation(fields: [runId], references: [id], onDelete: Cascade)
+  decision     Json
+  createdAt    DateTime @default(now())
+  @@index([userId, workspaceId, createdAt])
+  @@map("discovery_reviews")
 }

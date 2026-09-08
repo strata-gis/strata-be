@@ -1,3 +1,6 @@
+import { createDiscoveryPreviewService } from './discovery.preview-service.js';
+import { createDiscoveryDispatcher } from './discovery.dispatch.js';
+import { createDiscoveryWorker } from './discovery.worker.js';
 import { randomUUID } from 'node:crypto';
 import type { DiscoveryDeps } from './discovery.dependencies.js';
 import { createRunView } from './discovery.run-view.js';
@@ -20,11 +23,16 @@ const DEFAULT_RESOLVE_CREDITS = 1;
 const DEFAULT_EXTRACT_CREDITS_PER_MIB = 1;
 
 export function createDiscoveryService(deps: DiscoveryDeps) {
+  const dispatch = createDiscoveryDispatcher(deps);
+  const preview = createDiscoveryPreviewService(deps, dispatch);
   async function toolCredits(name: string, fallback: number): Promise<number> {
     return (await deps.pricingRepo.findToolPrice(name))?.credits ?? fallback;
   }
 
   return {
+    ...preview,
+    dispatch,
+    processStep: createDiscoveryWorker(deps),
     async resolve(user: UserContext, input: {
       intent: string;
       comune?: string; administrativeCode?: string; profile?: DiscoveryBrief['profile']; aoiSource?: DiscoveryBrief['aoiSource'];
@@ -80,38 +88,7 @@ export function createDiscoveryService(deps: DiscoveryDeps) {
       }
     },
 
-    async requestRun(user: UserContext, input: { brief: unknown } & ManagedToolContext) {
-      if (!(await deps.featureFlagsService.isToolAllowedForTier(user.tier, 'discovery_run'))) {
-        throw forbidden(`Tool discovery_run is not available for tier ${user.tier}`, 'tool_not_allowed');
-      }
-      await authorizeManagedTool(deps.auditService, user, 'discovery_run', input);
-      const brief = assertCompleteBrief(input.brief);
-      if (brief.bbox) validateBbox(brief.bbox);
-      const creditsPerMib = await toolCredits('datahub_extract', DEFAULT_EXTRACT_CREDITS_PER_MIB);
-      const holdCredits = estimateExtractHoldCredits(validateBbox(brief.bbox ?? []), creditsPerMib) * 4;
-      const accountId = await deps.creditsService.resolveAccountId(user.id);
-      const holdId = await deps.creditsService.hold(accountId, holdCredits, {
-        refType: 'discovery_run',
-        refId: randomUUID(),
-      });
-      try {
-        const run = await deps.repo.createRun({
-          userId: user.id,
-          brief: toJsonValue(brief),
-          metadata: toJsonValue({ layerCount: 0 }),
-          creditHoldId: holdId,
-        });
-        await deps.taskQueue.enqueue({
-          kind: 'discovery-pack',
-          payload: { runId: run.id },
-          taskId: `discovery-pack-${run.id}`,
-        });
-        return { id: run.id, status: run.status, format: 'zip' as const, createdAt: run.createdAt.toISOString() };
-      } catch (error) {
-        await deps.creditsService.release(holdId);
-        throw error;
-      }
-    },
+    requestRun: preview.requestSelectedRun,
 
     getRun: createRunView(deps),
 

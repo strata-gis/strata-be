@@ -43,7 +43,7 @@ export function createDataHubRepository(prisma: Database) {
         where: {
           id,
           dataSource: { enabled: true },
-          protocol: { in: ['CSW', 'CKAN', 'STAC', 'WFS'] },
+          protocol: { in: ['CSW', 'CKAN', 'STAC', 'WFS', 'WMS'] },
         },
         include: { dataSource: true },
       });
