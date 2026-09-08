@@ -2,9 +2,11 @@ import type { Prisma } from '../../generated/prisma/index.js';
 import type { Database } from '../../core/prisma.js';
 import { sourceQuery, type SourceFilters } from './datahub.search-query.js';
 import { asBbox, intersects } from './spatial.js';
+import { createHarvestRepository } from './harvest.repository.js';
 
 export function createDataHubRepository(prisma: Database) {
   return {
+    ...createHarvestRepository(prisma),
     listSources() {
       return prisma.dataSource.findMany({
         where: { enabled: true },

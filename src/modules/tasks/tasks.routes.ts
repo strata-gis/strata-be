@@ -62,7 +62,7 @@ export function createTaskRoutes(deps: {
   processGisRun: (task: GisRunTask) => Promise<void>;
   runPricingSync: PricingSyncService['run'];
   processDataHubExtract: (task: DataHubExtractTask) => Promise<void>;
-  processDataHubHarvest: (task: DataHubHarvestTask) => Promise<void>;
+  processDataHubHarvest: (task: DataHubHarvestTask) => Promise<unknown>;
   processDiscoveryPack: (task: DiscoveryPackTask) => Promise<void>;
   processTreesDetect: (task: TreesDetectTask) => Promise<void>;
   runChatRetention: ChatRetentionRunner;

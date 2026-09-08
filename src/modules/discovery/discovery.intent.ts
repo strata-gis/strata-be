@@ -1,9 +1,18 @@
+import { resolveAoi, type AoiProvenance } from './discovery.aoi.js';
+import { profileFor, profileHint, type GreenProfile } from './discovery.profiles.js';
 import { asBbox } from '../datahub/spatial.js';
 import { badRequest } from '../../core/errors.js';
 import { isDiscoveryWorkflow, type DiscoveryWorkflow } from './playbooks.js';
 
 export interface DiscoveryBrief {
   comune?: string;
+  administrativeCode?: string;
+  profile?: GreenProfile;
+  profileVersion?: number;
+  aoi?: AoiProvenance;
+  aoiSource?: 'map' | 'explicit_bbox';
+  aoiConflict?: boolean;
+  aoiChoices?: Array<{ code: string; name: string; province: string; region: string }>;
   territory?: string;
   bbox?: [number, number, number, number];
   targetCrs: string;
@@ -21,50 +30,8 @@ export interface IntentCompleter {
   complete(input: { intent: string; hints: Partial<DiscoveryBrief> }): Promise<Partial<DiscoveryBrief> | null>;
 }
 
-const REGIONS: Array<{ name: string; crs: string }> = [
-  { name: 'Abruzzo', crs: 'EPSG:25833' },
-  { name: 'Basilicata', crs: 'EPSG:25833' },
-  { name: 'Calabria', crs: 'EPSG:25833' },
-  { name: 'Campania', crs: 'EPSG:25833' },
-  { name: 'Emilia-Romagna', crs: 'EPSG:25832' },
-  { name: 'Friuli Venezia Giulia', crs: 'EPSG:25833' },
-  { name: 'Lazio', crs: 'EPSG:25833' },
-  { name: 'Liguria', crs: 'EPSG:25832' },
-  { name: 'Lombardia', crs: 'EPSG:25832' },
-  { name: 'Marche', crs: 'EPSG:25833' },
-  { name: 'Molise', crs: 'EPSG:25833' },
-  { name: 'Piemonte', crs: 'EPSG:25832' },
-  { name: 'Puglia', crs: 'EPSG:25833' },
-  { name: 'Sardegna', crs: 'EPSG:25832' },
-  { name: 'Sicilia', crs: 'EPSG:25833' },
-  { name: 'Toscana', crs: 'EPSG:25832' },
-  { name: 'Trentino-Alto Adige', crs: 'EPSG:25832' },
-  { name: 'Umbria', crs: 'EPSG:25833' },
-  { name: "Valle d'Aosta", crs: 'EPSG:25832' },
-  { name: 'Veneto', crs: 'EPSG:25832' },
-];
-
-const COMUNE_TERRITORY: Record<string, string> = {
-  bologna: 'Emilia-Romagna',
-  milano: 'Lombardia',
-  brescia: 'Lombardia',
-  parma: 'Emilia-Romagna',
-  modena: 'Emilia-Romagna',
-  roma: 'Lazio',
-  firenze: 'Toscana',
-  torino: 'Piemonte',
-  genova: 'Liguria',
-  venezia: 'Veneto',
-  napoli: 'Campania',
-  bari: 'Puglia',
-  palermo: 'Sicilia',
-  cagliari: 'Sardegna',
-  arezzo: 'Toscana',
-  ferrara: 'Emilia-Romagna',
-};
-
 const WORKFLOW_HINTS: Array<{ workflow: DiscoveryWorkflow; pattern: RegExp }> = [
-  { workflow: 'verde_urbano', pattern: /\b(verde|alberi|tree|canopy|urban green|giardini)/iu },
+  { workflow: 'verde_urbano', pattern: /\b(verde|alberi|tree|canopy|urban green|giardini|nbs|clima urbano)/iu },
   { workflow: 'vincoli', pattern: /\b(vincol|paesagg|\bpai\b|sic|zps|constraint)/iu },
   { workflow: 'fotovoltaico', pattern: /\b(fotovolta|photovolta|solare|\bpv\b)/iu },
   { workflow: 'forestale', pattern: /\b(forest|bosco|selvicolt)/iu },
@@ -75,28 +42,22 @@ export function extractDeterministicBrief(
   intent: string,
   hints: Partial<DiscoveryBrief>,
 ): Partial<DiscoveryBrief> {
-  const text = intent.normalize('NFC');
-  const lower = text.toLowerCase();
-  const region = REGIONS.find((item) => lower.includes(item.name.toLowerCase()));
-  const comuneEntry = Object.entries(COMUNE_TERRITORY).find(([comune]) => lower.includes(comune));
-  const workflowHint = WORKFLOW_HINTS.find((item) => item.pattern.test(text));
-  const comune = hints.comune ?? (comuneEntry ? capitalize(comuneEntry[0]) : undefined);
-  const territory = hints.territory ?? region?.name ?? (comuneEntry ? comuneEntry[1] : undefined);
-  const targetCrs = hints.targetCrs
-    ?? REGIONS.find((item) => item.name === territory)?.crs
-    ?? 'EPSG:25832';
+  const area = resolveAoi(intent, hints);
+  const workflows = WORKFLOW_HINTS.filter((item) => item.pattern.test(intent));
+  const profile = hints.profile ?? profileHint(intent);
   return {
-    comune,
-    territory,
-    bbox: hints.bbox,
-    targetCrs,
-    workflow: hints.workflow ?? workflowHint?.workflow,
+    ...hints,
+    comune: area.place?.name ?? hints.comune,
+    territory: area.place?.region ?? hints.territory,
+    bbox: area.bbox,
+    aoi: area.provenance,
+    aoiConflict: area.conflict,
+    aoiChoices: area.ambiguous ? area.choices : undefined,
+    targetCrs: hints.targetCrs ?? 'EPSG:4326',
+    workflow: hints.workflow ?? (profile ? 'verde_urbano' : workflows.length === 1 ? workflows[0]?.workflow : undefined),
+    profile,
     trustedOnly: hints.trustedOnly ?? true,
   };
-}
-
-function capitalize(value: string): string {
-  return value.charAt(0).toUpperCase() + value.slice(1);
 }
 
 export function finalizeBrief(partial: Partial<DiscoveryBrief>): {
@@ -111,7 +72,9 @@ export function finalizeBrief(partial: Partial<DiscoveryBrief>): {
     missing.push('aoi');
     questions.push({
       id: 'aoi',
-      prompt: 'Select the area on the map or provide a verified bounding box.',
+      prompt: partial.aoiConflict ? 'The named place and selected area conflict. Correct the place or area.'
+        : partial.aoiChoices?.length ? `Choose an administrative code: ${partial.aoiChoices.map((p) => `${p.code} ${p.name} (${p.province}, ${p.region})`).join('; ')}`
+        : 'Select the area on the map, provide an explicit bounding box, or an unambiguous municipality.',
     });
   }
   if (!partial.workflow || !isDiscoveryWorkflow(partial.workflow)) {
@@ -121,14 +84,22 @@ export function finalizeBrief(partial: Partial<DiscoveryBrief>): {
       prompt: 'Which project kit do you need: inquadramento, verde_urbano, vincoli, fotovoltaico, or forestale?',
     });
   }
+  if (partial.workflow === 'verde_urbano' && !profileFor(partial.workflow, partial.profile)) {
+    missing.push('profile');
+    questions.push({ id: 'profile', prompt: 'Choose public_green_trees or nbs_urban_climate.' });
+  }
   if (missing.length > 0) return { missing, questions };
   const workflow = partial.workflow as DiscoveryWorkflow;
   return {
     brief: {
       comune: partial.comune,
+      administrativeCode: partial.aoi?.code ?? partial.administrativeCode,
+      aoi: partial.aoi ?? { kind: 'explicit_bbox', crs: 'EPSG:4326' },
+      profile: partial.profile,
+      profileVersion: profileFor(workflow, partial.profile)?.version,
       territory: partial.territory,
       bbox: partial.bbox,
-      targetCrs: partial.targetCrs ?? 'EPSG:25832',
+      targetCrs: partial.targetCrs ?? 'EPSG:4326',
       workflow,
       layerTypes: partial.layerTypes ?? [],
       trustedOnly: partial.trustedOnly ?? true,
@@ -148,7 +119,9 @@ export async function resolveDiscoveryIntent(input: {
   if (first.brief) return { ...first, status: 'ready' };
   if (input.completer) {
     const extra = await input.completer.complete({ intent: input.intent, hints: partial }).catch(() => null);
-    if (extra) partial = { ...partial, ...Object.fromEntries(Object.entries(extra).filter(([, value]) => value !== undefined)), ...input.hints, bbox: partial.bbox };
+    if (extra?.workflow && isDiscoveryWorkflow(extra.workflow) && !partial.workflow) {
+      partial.workflow = extra.workflow;
+    }
   }
   const resolved = finalizeBrief(partial);
   return { ...resolved, status: resolved.brief ? 'ready' : 'needs_clarification' };

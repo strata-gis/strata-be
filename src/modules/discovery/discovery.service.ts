@@ -14,7 +14,7 @@ import {
   type DiscoveryBrief,
   type IntentCompleter,
 } from './discovery.intent.js';
-import { defaultLayerTypes, scoutQuery, selectScoutLayers } from './discovery.scout.js';
+import { profileFor } from './discovery.profiles.js';
 
 const DEFAULT_RESOLVE_CREDITS = 1;
 const DEFAULT_EXTRACT_CREDITS_PER_MIB = 1;
@@ -27,6 +27,7 @@ export function createDiscoveryService(deps: DiscoveryDeps) {
   return {
     async resolve(user: UserContext, input: {
       intent: string;
+      comune?: string; administrativeCode?: string; profile?: DiscoveryBrief['profile']; aoiSource?: DiscoveryBrief['aoiSource'];
       bbox?: number[];
       territory?: string;
       workflow?: DiscoveryBrief['workflow'];
@@ -47,6 +48,7 @@ export function createDiscoveryService(deps: DiscoveryDeps) {
         const resolved = await resolveDiscoveryIntent({
           intent: input.intent,
           hints: {
+            comune: input.comune, administrativeCode: input.administrativeCode, profile: input.profile, aoiSource: input.aoiSource,
             bbox,
             territory: input.territory,
             workflow: input.workflow,
@@ -55,7 +57,8 @@ export function createDiscoveryService(deps: DiscoveryDeps) {
           completer: deps.intentCompleter,
         });
         if (resolved.brief && resolved.brief.layerTypes.length === 0) {
-          resolved.brief.layerTypes = defaultLayerTypes(resolved.brief.workflow);
+          const profile = profileFor(resolved.brief.workflow, resolved.brief.profile)!;
+          resolved.brief.layerTypes = [...profile.required, ...profile.complementary];
         }
         await deps.creditsService.settle(holdId, credits);
         await deps.eventsService.ingest(user, [{

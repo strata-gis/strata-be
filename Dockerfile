@@ -21,6 +21,7 @@ COPY package*.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 
 COPY --from=builder /app/dist ./dist
+COPY assets ./assets
 
 # Cloud Run injects PORT (default 8080); core/config.ts reads it via env.PORT.
 CMD ["node", "dist/server.js"]

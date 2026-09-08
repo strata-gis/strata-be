@@ -437,6 +437,7 @@ model DataSourceEndpoint {
 
   catalogRecords CatalogRecord[]
   dataJobs       DataJob[]
+  harvest        CatalogHarvest?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1060,4 +1061,19 @@ model GisWorkerRun {
 
   @@index([userId, createdAt])
   @@map("gis_worker_runs")
+}
+
+model CatalogHarvest {
+  endpointId   String @id
+  endpoint     DataSourceEndpoint @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+  status       String @default("PENDING")
+  leaseUntil   DateTime?
+  expiresAt    DateTime?
+  etag         String?
+  lastModified String?
+  recordCount  Int @default(0)
+  pageCount    Int @default(0)
+  error        String?
+  updatedAt    DateTime @updatedAt
+  @@map("catalog_harvests")
 }

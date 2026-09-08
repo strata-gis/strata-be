@@ -1,4 +1,5 @@
 import type { Bbox } from './connectors/wfs.connector.js';
+export type { Bbox } from './connectors/wfs.connector.js';
 
 export function asBbox(value: unknown): Bbox | undefined {
   if (!Array.isArray(value) || value.length !== 4 || !value.every((v) => typeof v === 'number' && Number.isFinite(v))) return;

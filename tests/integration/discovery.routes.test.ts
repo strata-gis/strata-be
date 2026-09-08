@@ -24,7 +24,7 @@ const brief = {
   workflow: 'inquadramento' as const,
   layerTypes: ['boundary'],
   trustedOnly: true,
-  bbox: [11.2, 44.4, 11.5, 44.6] as [number, number, number, number],
+  bbox: [1, 1, 2, 2] as [number, number, number, number],
 };
 
 beforeAll(async () => {
@@ -129,7 +129,7 @@ describe('Discovery routes', () => {
       method: 'POST',
       url: '/v1/tools/discovery-resolve',
       headers: { authorization: `Bearer ${token}` },
-      payload: { intent: 'inquadramento urbanistico di Bologna', bbox: [1, 1, 2, 2] },
+      payload: { intent: 'inquadramento urbanistico di Bologna' },
     });
     expect(ready.statusCode).toBe(200);
     expect(ready.json()).toMatchObject({

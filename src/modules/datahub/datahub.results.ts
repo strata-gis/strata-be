@@ -25,9 +25,9 @@ export function formatSourceResults(
       attribution: source.attribution,
       serviceUri: record.serviceUri ?? undefined,
       sourceId: source.id,
-      endpointId: record.dataSourceEndpointId ?? undefined,
+      endpointId: source.endpoints.find((e) => e.id === record.dataSourceEndpointId && ['WFS', 'HTTP'].includes(e.protocol))?.id,
       catalogRecordId: record.id,
-      typeName: record.dataSourceEndpointId ? record.externalId : undefined,
+      typeName: source.endpoints.some((e) => e.id === record.dataSourceEndpointId && e.protocol === 'WFS') ? record.externalId : undefined,
       registryFirst: true as const,
       rank: trustRank(source.trustLevel) + 1,
     }));

@@ -15,8 +15,18 @@ const Bbox = Type.Tuple([
   Type.Number({ minimum: -180, maximum: 180 }),
   Type.Number({ minimum: -90, maximum: 90 }),
 ]);
+const Profile = Type.Union([Type.Literal('public_green_trees'), Type.Literal('nbs_urban_climate')]);
+const AoiSource = Type.Union([Type.Literal('explicit_bbox'), Type.Literal('map')]);
+const Aoi = Type.Object({
+  kind: Type.Union([Type.Literal('istat'), AoiSource]), crs: Type.Literal('EPSG:4326'),
+  code: Type.Optional(Type.String()), name: Type.Optional(Type.String()), province: Type.Optional(Type.String()),
+  region: Type.Optional(Type.String()), version: Type.Optional(Type.String()),
+  sourceUrl: Type.Optional(Type.String()), sourceSha256: Type.Optional(Type.String()),
+});
 
 export const DiscoveryBriefSchema = Type.Object({
+  profile: Type.Optional(Profile), profileVersion: Type.Optional(Type.Integer()),
+  aoi: Type.Optional(Aoi), administrativeCode: Type.Optional(Type.String()),
   comune: Type.Optional(Type.String()),
   territory: Type.Optional(Type.String()),
   bbox: Type.Optional(Bbox),
@@ -29,6 +39,9 @@ export const DiscoveryBriefSchema = Type.Object({
 export const DiscoveryResolveBody = Type.Intersect([
   Type.Object({
     intent: Type.String({ minLength: 1, maxLength: 4_000 }),
+    comune: Type.Optional(Type.String({ minLength: 1, maxLength: 120 })),
+    administrativeCode: Type.Optional(Type.String({ pattern: '^[0-9]{6}$' })),
+    profile: Type.Optional(Profile), aoiSource: Type.Optional(AoiSource),
     bbox: Type.Optional(Bbox),
     territory: Type.Optional(Type.String({ minLength: 1, maxLength: 120 })),
     workflow: Type.Optional(Workflow),
