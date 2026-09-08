@@ -17,6 +17,8 @@ Implementazione su checkout isolati. Etichette: `scope:connector`, `change:code`
 
 La suite PostgreSQL usa una base dedicata e dati sintetici. Chroma replica la configurazione CI. La configurazione alternativa pgvector ha evidenziato due errori preesistenti nel purge dell'indice managed-cloud, fuori dalla discovery; non è il gate qui dichiarato superato.
 
+La [CI backend completa](https://github.com/strata-gis/strata-be/actions/runs/34255687696), eseguita sul codice finale della serie (`5051e9f`), ha superato tutti i job: build, typecheck, unit, integrazione PostgreSQL, formati/memoria e contratto gallery. I commit backend successivi aggiornano solo documentazione. Sul desktop i test Qt e QGIS sono stati ripetuti dopo gli adeguamenti alle regole CI e risultano verdi; la matrice remota completa resta un gate prima del merge.
+
 ## Smoke pubblico locale, separato da staging
 
 Eseguito con `node --import tsx scripts/discovery-public-smoke.mjs <report.json>`. Legge metadati pubblici e verifica le distribuzioni; nessun account applicativo, LLM, provider di ricerca a pagamento o acquisizione di dataset. Campione: Milano, codice ISTAT 015146; due profili verde urbano.
