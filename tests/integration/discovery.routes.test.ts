@@ -129,7 +129,7 @@ describe('Discovery routes', () => {
       method: 'POST',
       url: '/v1/tools/discovery-resolve',
       headers: { authorization: `Bearer ${token}` },
-      payload: { intent: 'inquadramento urbanistico di Bologna' },
+      payload: { intent: 'inquadramento urbanistico di Bologna', bbox: [1, 1, 2, 2] },
     });
     expect(ready.statusCode).toBe(200);
     expect(ready.json()).toMatchObject({

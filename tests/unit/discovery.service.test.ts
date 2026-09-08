@@ -29,7 +29,7 @@ describe('discovery service', () => {
   it('resolves a complete Italian intent without asking questions', async () => {
     const { service, creditsService } = serviceWith();
     const result = await service.resolve(user as never, {
-      intent: 'inquadramento urbanistico di Bologna',
+      intent: 'inquadramento urbanistico di Bologna', bbox: [1, 1, 2, 2],
     });
     expect(result).toMatchObject({
       tool: 'discovery_resolve',

@@ -14,10 +14,7 @@ describe('discovery intent', () => {
       workflow: 'inquadramento',
       targetCrs: 'EPSG:25832',
     });
-    expect(finalizeBrief(partial).brief).toMatchObject({
-      territory: 'Emilia-Romagna',
-      workflow: 'inquadramento',
-    });
+    expect(finalizeBrief(partial).missing).toContain('aoi');
   });
 
   it('asks for AOI and workflow when the intent is too vague', async () => {
@@ -31,7 +28,7 @@ describe('discovery intent', () => {
   it('uses an optional completer only after deterministic extraction fails', async () => {
     const resolved = await resolveDiscoveryIntent({
       intent: 'serve un kit territoriale',
-      hints: {},
+      hints: { bbox: [1, 1, 2, 2] },
       completer: {
         async complete() {
           return { territory: 'Lombardia', workflow: 'vincoli' };

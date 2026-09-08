@@ -25,6 +25,7 @@ export function createDiscoveryRepository(prisma: Database) {
         include: {
           childJobs: {
             include: {
+              catalogRecord: true,
               artifacts: { orderBy: { version: 'desc' }, take: 1 },
               dataSourceEndpoint: { include: { dataSource: true } },
             },
@@ -40,6 +41,7 @@ export function createDiscoveryRepository(prisma: Database) {
         include: {
           childJobs: {
             include: {
+              catalogRecord: true,
               artifacts: { orderBy: { version: 'desc' }, take: 1 },
               dataSourceEndpoint: { include: { dataSource: true } },
             },
@@ -52,6 +54,17 @@ export function createDiscoveryRepository(prisma: Database) {
       return prisma.discoveryRun.updateMany({
         where: { id, status: 'QUEUED' },
         data: { status: 'RUNNING', startedAt: new Date(), error: null },
+      });
+    },
+
+    closePlanning(id: string, expectedJobs: number) {
+      return prisma.discoveryRun.update({ where: { id }, data: { planningComplete: true, expectedJobs, phase: 'extracting' } });
+    },
+
+    claimPackaging(id: string) {
+      return prisma.discoveryRun.updateMany({
+        where: { id, status: 'RUNNING', phase: 'extracting', planningComplete: true, childJobs: { none: { status: { in: ['QUEUED', 'RUNNING'] } } } },
+        data: { phase: 'packaging' },
       });
     },
 

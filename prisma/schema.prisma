@@ -508,6 +508,9 @@ model DataJob {
 }
 
 model DiscoveryRun {
+  phase        String             @default("scout")
+  expectedJobs Int                @default(0)
+  planningComplete Boolean        @default(false)
   id           String             @id @default(cuid())
   userId       String
   user         User               @relation(fields: [userId], references: [id], onDelete: Cascade)

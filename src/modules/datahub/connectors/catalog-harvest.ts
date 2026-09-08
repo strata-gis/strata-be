@@ -97,7 +97,7 @@ export function fakeHarvestRecords(endpointUrl: string, protocol: string): Harve
   const slug = endpointUrl.replace(/^local-test:\/\//u, '');
   return [{
     externalId: `${slug}-layer-1`,
-    title: `${slug} harvested layer`,
+    title: `${slug} ${protocol === 'WFS' ? 'boundary ' : ''}harvested layer`,
     description: `Synthetic ${protocol} harvest for local tests.`,
     keywords: [slug.toLowerCase(), protocol.toLowerCase(), 'harvest'],
     format: protocol,

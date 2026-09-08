@@ -1,3 +1,4 @@
+import { asBbox } from '../datahub/spatial.js';
 import { badRequest } from '../../core/errors.js';
 import { isDiscoveryWorkflow, type DiscoveryWorkflow } from './playbooks.js';
 
@@ -105,12 +106,12 @@ export function finalizeBrief(partial: Partial<DiscoveryBrief>): {
 } {
   const missing: string[] = [];
   const questions: DiscoveryQuestion[] = [];
-  const hasAoi = Boolean(partial.bbox) || Boolean(partial.comune) || Boolean(partial.territory);
+  const hasAoi = Boolean(asBbox(partial.bbox));
   if (!hasAoi) {
     missing.push('aoi');
     questions.push({
       id: 'aoi',
-      prompt: 'Which municipality, region, or bounding box should I search?',
+      prompt: 'Select the area on the map or provide a verified bounding box.',
     });
   }
   if (!partial.workflow || !isDiscoveryWorkflow(partial.workflow)) {
@@ -147,7 +148,7 @@ export async function resolveDiscoveryIntent(input: {
   if (first.brief) return { ...first, status: 'ready' };
   if (input.completer) {
     const extra = await input.completer.complete({ intent: input.intent, hints: partial }).catch(() => null);
-    if (extra) partial = { ...partial, ...extra, bbox: extra.bbox ?? partial.bbox };
+    if (extra) partial = { ...partial, ...Object.fromEntries(Object.entries(extra).filter(([, value]) => value !== undefined)), ...input.hints, bbox: partial.bbox };
   }
   const resolved = finalizeBrief(partial);
   return { ...resolved, status: resolved.brief ? 'ready' : 'needs_clarification' };

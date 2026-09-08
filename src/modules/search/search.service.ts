@@ -48,7 +48,7 @@ export function createSearchService(deps: {
   auditService?: Pick<AgentsService, 'authorizeGatewayRequest'>;
   dataHubSearch?: (
     user: UserContext,
-    input: { query: string; limit?: number; trustedOnly?: boolean; territory?: string } & ManagedToolContext,
+    input: { query: string; limit?: number; trustedOnly?: boolean; territory?: string; bbox?: number[] } & ManagedToolContext,
   ) => Promise<CatalogSearchResult>;
 }) {
   const { provider, featureFlagsService, creditsService, eventsService, pricingRepo } = deps;
@@ -146,7 +146,7 @@ export function createSearchService(deps: {
       };
     },
 
-    async catalogSearch(user: UserContext, input: { query: string; limit?: number; trustedOnly?: boolean; territory?: string } & ManagedToolContext) {
+    async catalogSearch(user: UserContext, input: { query: string; limit?: number; trustedOnly?: boolean; territory?: string; bbox?: number[] } & ManagedToolContext) {
       if (deps.dataHubSearch) {
         return deps.dataHubSearch(user, input);
       }

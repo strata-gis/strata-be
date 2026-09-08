@@ -1,5 +1,7 @@
 import type { Prisma } from '../../generated/prisma/index.js';
 import type { Database } from '../../core/prisma.js';
+import { sourceQuery, type SourceFilters } from './datahub.search-query.js';
+import { asBbox, intersects } from './spatial.js';
 
 export function createDataHubRepository(prisma: Database) {
   return {
@@ -11,41 +13,27 @@ export function createDataHubRepository(prisma: Database) {
       });
     },
 
-    findSourceMatches(query: string, limit: number, filters?: { territory?: string; kinds?: string[] }) {
-      const tokens = query.split(/\s+/u).map((token) => token.trim()).filter((token) => token.length >= 2);
-      const terms = tokens.length > 0 ? tokens : [query];
-      const recordMatch = {
-        OR: terms.flatMap((term) => [
-          { title: { contains: term, mode: 'insensitive' as const } },
-          { description: { contains: term, mode: 'insensitive' as const } },
-          { keywords: { has: term.toLowerCase() } },
-        ]),
-      };
-      return prisma.dataSource.findMany({
-        where: {
-          enabled: true,
-          ...(filters?.territory
-            ? { territory: { contains: filters.territory, mode: 'insensitive' } }
-            : {}),
-          ...(filters?.kinds && filters.kinds.length > 0 ? { kind: { in: filters.kinds } } : {}),
-          OR: [
-            ...terms.flatMap((term) => [
-              { name: { contains: term, mode: 'insensitive' as const } },
-              { territory: { contains: term, mode: 'insensitive' as const } },
-              { kind: { contains: term, mode: 'insensitive' as const } },
-            ]),
-            { catalogRecords: { some: recordMatch } },
-          ],
-        },
+    async findSourceMatches(query: string, limit: number, filters: SourceFilters = {}) {
+      const { where, recordMatch } = sourceQuery(query, filters);
+      const sources = await prisma.dataSource.findMany({
+        where,
         include: {
           endpoints: { where: { healthStatus: { not: 'UNAVAILABLE' } }, orderBy: { protocol: 'asc' } },
-          catalogRecords: {
-            where: recordMatch,
-            take: 3,
-          },
+          catalogRecords: { where: recordMatch, take: filters.discovery ? 500 : 50, orderBy: { externalId: 'asc' } },
         },
-        take: limit,
+        orderBy: [{ trustLevel: 'asc' }, { slug: 'asc' }],
+        take: filters.discovery ? limit : Math.max(limit, 100),
       });
+      const bbox = asBbox(filters.bbox);
+      const ranked = filters.discovery ? sources : sources.sort((left, right) => {
+        const score = (name: string) => name.toLowerCase() === query.toLowerCase() ? 100
+          : query.toLowerCase().split(/\s+/u).filter((term) => name.toLowerCase().includes(term)).length;
+        return score(right.name) - score(left.name) || left.slug.localeCompare(right.slug);
+      });
+      return ranked.slice(0, limit).map((source) => ({ ...source, catalogRecords: source.catalogRecords.filter((record) => {
+        const extent = asBbox(record.bbox);
+        return !bbox || !extent || intersects(bbox, extent);
+      }) }));
     },
 
     findHarvestableEndpoint(id: string) {
