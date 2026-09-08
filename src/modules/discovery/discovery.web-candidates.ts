@@ -32,6 +32,6 @@ export async function candidatesFromWeb(item: WebSearchItem, page: WebFetchPage,
       dataSourceEndpointId: 'web-page', harvestedAt: new Date(), expiresAt: new Date(Date.now() + 86_400_000) })) };
   return registryCandidates([source], brief, profile, creditsPerMib).map((candidate) => ({ ...candidate, origin: 'web' as const,
     sourceId: publisher?.id, checks: candidate.checks.map((check) => check.id === 'publisher' ? { ...check,
-      level: publisher ? 'L1' as const : 'L2' as const, passed: Boolean(publisher), evidence: item.url,
-      reason: publisher ? 'Publisher host matches curated registry' : 'New publisher requires explicit review' } : check) }));
+      level: publisher ? 'L1' as const : 'L2' as const, passed: Boolean(publisher && (new URL(candidate.distribution.url).hostname === pageHost || publisher.endpoints.some((e) => { try { return new URL(e.url).hostname === new URL(candidate.distribution.url).hostname; } catch { return false; } }))), evidence: item.url,
+      reason: 'Publisher and distribution host must match curated ownership; external hosts require review' } : check) }));
 }

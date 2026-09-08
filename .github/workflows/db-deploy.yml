@@ -10,6 +10,12 @@ on:
     types: [completed]
     branches: [main]
   workflow_dispatch:
+    inputs:
+      migration_phase:
+        description: 'Expand before backend rollout; contract only after draining old API/worker revisions'
+        type: choice
+        options: [expand, contract]
+        default: expand
 
 permissions:
   contents: read
@@ -78,8 +84,9 @@ jobs:
         run: npx prisma generate
 
       - name: Apply migrations
-        run: npx prisma migrate deploy
+        run: node scripts/discovery-migrate.mjs "${{ inputs.migration_phase || 'expand' }}"
         env:
+          DISCOVERY_BACKEND_ROLLED_OUT: ${{ inputs.migration_phase == 'contract' && 'true' || 'false' }}
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
 
       - name: Seed catalog

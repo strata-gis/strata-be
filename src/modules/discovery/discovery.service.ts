@@ -1,3 +1,4 @@
+import { createDiscoveryReviewService } from './discovery.review-service.js';
 import { createDiscoveryReconciler } from './discovery.reconciler.js';
 import { createDiscoveryCancellation } from './discovery.cancel.js';
 import { createSelectedExecution } from './discovery.selected-execution.js';
@@ -35,6 +36,7 @@ export function createDiscoveryService(deps: DiscoveryDeps) {
 
   return {
     ...preview,
+    review: createDiscoveryReviewService(deps),
     dispatch,
     reconcile,
     cancel: createDiscoveryCancellation(deps, reconcile),

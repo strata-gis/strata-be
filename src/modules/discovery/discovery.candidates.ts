@@ -27,7 +27,7 @@ export function licenseKnown(value?: string | null) {
 export function registryCandidates(sources: CandidateSource[],
   brief: DiscoveryBrief, profile: DiscoveryProfile, creditsPerMib: number): DiscoveryCandidate[] {
   const result: DiscoveryCandidate[] = [];
-  for (const source of sources) for (const record of source.catalogRecords) {
+  for (const source of sources) for (const record of [...source.catalogRecords, ...directRecords(source)]) {
     const metadata = object(record.metadata);
     const endpoint = source.endpoints.find((e) => e.id === record.dataSourceEndpointId);
     const distributions = array(metadata.distributions).map(object) as unknown as Distribution[];
@@ -41,13 +41,14 @@ export function registryCandidates(sources: CandidateSource[],
     for (const d of distributions) {
       if (!d.url || !['WFS', 'WMS', 'HTTP', 'REFERENCE'].includes(d.protocol)) continue;
       const title = distributions.length > 1 ? `${record.title} · ${d.id}` : record.title;
-      const requirements = matchThemes([record.title, record.description, ...record.keywords, d.id].join(' '), [...profile.required, ...profile.complementary]);
+      // Incidental mentions in a map description are not evidence of a thematic dataset.
+      const requirements = matchThemes([record.title, ...record.keywords, d.id].join(' '), [...profile.required, ...profile.complementary]);
       if (!requirements.length || (brief.layerTypes.length && !requirements.some((r) => brief.layerTypes.includes(r)))) continue;
       const bbox = asBbox(record.bbox ?? metadata.bbox);
       const license = string(metadata.license) ?? source.license;
       const trusted = ['OFFICIAL', 'CURATED'].includes(source.trustLevel);
       const fresh = !record.expiresAt || record.expiresAt > new Date();
-      const datasetId = stableId(`${source.id}|${record.externalId}`);
+      const datasetId = stableId(`${source.id}|${record.dataSourceEndpointId ?? ''}|${record.externalId}`);
       result.push({ key: stableId(`${datasetId}|${d.url}|${d.id}`), datasetId, title, sourceId: source.id,
         sourceName: source.name, origin: 'registry', distribution: d, license, attribution: source.attribution,
         bbox, publishedAt: string(metadata.updatedAt), resolutionMeters: typeof metadata.resolutionMeters === 'number' ? metadata.resolutionMeters : undefined,
@@ -64,6 +65,14 @@ export function registryCandidates(sources: CandidateSource[],
   }
   return [...new Map(result.map((c) => [c.key, c])).values()];
 }
+function directRecords(source: CandidateSource): CandidateSource['catalogRecords'] {
+  return source.endpoints.filter((e) => e.protocol === 'HTTP' && !source.catalogRecords.some((r) => r.dataSourceEndpointId === e.id))
+    .flatMap((endpoint) => {
+      const d = distribution(endpoint.url);
+      return d?.protocol === 'HTTP' ? [{ id: endpoint.id, externalId: endpoint.url, title: source.name,
+        keywords: [], dataSourceEndpointId: endpoint.id, harvestedAt: new Date(), metadata: { distributions: [d] } }] : [];
+    });
+}
 export function compareCandidates(a: DiscoveryCandidate, b: DiscoveryCandidate) {
   return b.rank - a.rank || ((Date.parse(b.publishedAt ?? '') || 0) - (Date.parse(a.publishedAt ?? '') || 0)) || a.key.localeCompare(b.key);
 }
@@ -73,7 +82,8 @@ export function rankCandidate(candidate: DiscoveryCandidate, profile: DiscoveryP
   const timestamp = Date.parse(candidate.publishedAt ?? '');
   const recent = Number.isFinite(timestamp) ? Math.max(0, 20 - Math.floor(Math.max(0, Date.now() - timestamp) / 31_536_000_000)) : 0;
   const verified = ['publisher', 'license', 'protocol', 'freshness'].every(passed);
-  candidate.rank = (verified ? 100_000 : 0) + requirements * 1000 + (passed('coverage') ? 100 : 0)
+  const availableProtocol = candidate.distribution.protocol !== 'REFERENCE' && !candidate.distribution.access;
+  candidate.rank = (verified ? 100_000 : 0) + (availableProtocol ? 20_000 : 0) + requirements * 1000 + (passed('coverage') ? 100 : 0)
     + recent + (candidate.trustLevel === 'OFFICIAL' ? 30 : 10) - Math.min(candidate.maxCredits, 20);
   candidate.reasons = [`${requirements} required themes matched`, passed('coverage') ? 'AOI covered' : 'Coverage incomplete or unknown',
     Number.isFinite(timestamp) ? `Latest recorded date: ${candidate.publishedAt}` : 'Date unavailable',

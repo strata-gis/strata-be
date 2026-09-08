@@ -6,12 +6,14 @@ export interface SourceFilters {
   bbox?: number[];
   trustedOnly?: boolean;
   discovery?: boolean;
+  datasetTerms?: string[];
 }
 
 export function sourceQuery(query: string, filters: SourceFilters = {}) {
   const terms = query.split(/\s+/u).map((v) => v.trim()).filter((v) => v.length >= 2);
-  const recordMatch: Prisma.CatalogRecordWhereInput = terms.length ? {
-    OR: terms.flatMap((term) => [
+  const datasetTerms = filters.datasetTerms?.filter((t) => t.length >= 3) ?? terms;
+  const recordMatch: Prisma.CatalogRecordWhereInput = datasetTerms.length ? {
+    OR: datasetTerms.flatMap((term) => [
       { title: { contains: term, mode: 'insensitive' as const } },
       { description: { contains: term, mode: 'insensitive' as const } },
       { keywords: { has: term.toLowerCase() } },
@@ -34,5 +36,5 @@ export function sourceQuery(query: string, filters: SourceFilters = {}) {
       { catalogRecords: { some: recordMatch } },
     ] }])],
   };
-  return { where, recordMatch: filters.discovery ? {} : recordMatch };
+  return { where, recordMatch: filters.discovery && !filters.datasetTerms?.length ? {} : recordMatch };
 }

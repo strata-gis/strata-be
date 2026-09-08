@@ -44,9 +44,14 @@ export function createDiscoveryStepsRepository(prisma: Database) {
         return tx.discoveryStep.create({ data: { planId, key, kind, input: toJsonValue(input), status: 'RUNNING', costCredits: cost, attempts: 1 } });
       });
     },
-    finishOperation(id: string, output: unknown, error?: string) {
-      return prisma.discoveryStep.update({ where: { id }, data: { status: error ? 'FAILED' : 'SUCCEEDED',
-        output: toJsonValue(output), error: error ?? null, finishedAt: new Date() } });
+    async finishOperation(id: string, output: unknown, worker: { id: string; token: string }, error?: string) {
+      return prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM discovery_steps WHERE id = ${worker.id} FOR UPDATE`;
+        const parent = await tx.discoveryStep.findUniqueOrThrow({ where: { id: worker.id } });
+        if (parent.leaseToken !== worker.token || !parent.leaseUntil || parent.leaseUntil < new Date()) throw conflict('Worker lease lost', 'discovery_lease_lost');
+        return tx.discoveryStep.update({ where: { id }, data: { status: error ? 'FAILED' : 'SUCCEEDED',
+          output: toJsonValue(output), error: error ?? null, finishedAt: new Date() } });
+      });
     },
     pendingDispatches() {
       return prisma.discoveryDispatch.findMany({ where: { sentAt: null, nextAttemptAt: { lte: new Date() } },

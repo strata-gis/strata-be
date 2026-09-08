@@ -37,4 +37,19 @@ describe('versioned workflow coverage oracle', () => {
     expect(candidates.flatMap((c) => c.requirements)).not.toContain('thermal');
     expect(candidates.flatMap((c) => c.requirements)).not.toContain('public_green');
   });
+  it('does not classify incidental description mentions as required datasets', () => {
+    const s = source();
+    s.catalogRecords = [{ ...s.catalogRecords[0]!, title: 'Carta tecnica comunale',
+      description: 'The map depicts confini amministrativi, verde pubblico, censimento arboreo and ortofoto.' }];
+    expect(registryCandidates([s], { layerTypes: [] } as unknown as DiscoveryBrief,
+      profileFor('verde_urbano', 'public_green_trees')!, 1)).toEqual([]);
+  });
+  it('retains explicit curated file endpoints without inventing geographic coverage', () => {
+    const s = source(); s.name = 'Confini amministrativi'; s.catalogRecords = [];
+    s.endpoints = [{ id: 'file', protocol: 'HTTP', url: 'https://example.test/boundaries.zip' }];
+    const result = registryCandidates([s], { layerTypes: [], bbox: [1, 1, 2, 2] } as unknown as DiscoveryBrief,
+      profileFor('verde_urbano', 'public_green_trees')!, 1);
+    expect(result).toHaveLength(1);
+    expect(result[0]?.checks.find((c) => c.id === 'coverage')?.passed).toBeNull();
+  });
 });

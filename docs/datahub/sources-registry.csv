@@ -46,3 +46,5 @@ copernicus-data-space,Copernicus Data Space Ecosystem,satellite,Europe,Copernicu
 dati-gov-it,dati.gov.it,national_catalog,Italia,CC-BY-4.0,Agenzia per l'Italia Digitale,OFFICIAL,true,CKAN,https://www.dati.gov.it/opendata/api/3,3
 geodati-gov-it,RNDT geodati.gov.it,national_catalog,Italia,IODL-2.0,Agenzia per l'Italia Digitale,OFFICIAL,true,CSW,https://geodati.gov.it/RNDT/csw,2.0.2
 data-europa-eu,European Data Portal,european_catalog,Europe,CC-BY-4.0,European Union,OFFICIAL,true,CKAN,https://data.europa.eu/api/hub/search,3
+comune-milano-open-data,Comune di Milano Open Data,municipal_catalog,"Lombardia, Milano",CC-BY-4.0,Comune di Milano,OFFICIAL,true,CKAN,https://dati.comune.milano.it/api/3,3
+istat-confini-2026,ISTAT Confini amministrativi 2026,national_statistics,Italia,CC-BY-4.0,ISTAT,OFFICIAL,true,HTTP,https://www.istat.it/storage/cartografia/confini_amministrativi/generalizzati/2026/Limiti01012026_g.zip,2026

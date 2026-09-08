@@ -453,6 +453,7 @@ model DataSourceEndpoint {
 }
 
 model CatalogRecord {
+  identityKey String @unique @default(dbgenerated())
   id                   String              @id @default(cuid())
   dataSourceId         String
   dataSource           DataSource          @relation(fields: [dataSourceId], references: [id], onDelete: Cascade)
@@ -475,7 +476,7 @@ model CatalogRecord {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  @@unique([dataSourceId, externalId])
+  @@index([dataSourceId, externalId])
   @@index([dataSourceId, title])
   @@index([expiresAt])
   @@map("catalog_records")
@@ -1086,6 +1087,8 @@ model CatalogHarvest {
   endpoint     DataSourceEndpoint @relation(fields: [endpointId], references: [id], onDelete: Cascade)
   status       String @default("PENDING")
   leaseUntil   DateTime?
+  leaseToken   String?
+  nextUrl      String?
   expiresAt    DateTime?
   etag         String?
   lastModified String?

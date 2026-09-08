@@ -77,6 +77,8 @@ export const DiscoveryRunResponse = Type.Object({
 export const DiscoveryIdParams = Type.Object({ id: Type.String({ minLength: 1 }) });
 
 export const DiscoveryJobResponse = Type.Object({
+  artifactExpired: Type.Boolean(),
+  decisionCase: Type.Union([Type.Record(Type.String(), Type.Unknown()), Type.Null()]),
   phase: Type.String(), planId: Type.Union([Type.String(), Type.Null()]), planVersion: Type.Union([Type.Integer(), Type.Null()]),
   cancelRequested: Type.Boolean(), coverage: Type.Record(Type.String(), Type.Unknown()),
   projectCoverage: Type.Record(Type.String(), Type.Unknown()), results: Type.Array(Type.Unknown()),

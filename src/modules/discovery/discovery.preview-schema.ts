@@ -13,6 +13,7 @@ export const DiscoverySelectedRunBody = Type.Intersect([Type.Object({
     maxBytes: Type.Optional(Type.Integer({ minimum: 1, maximum: 2_147_483_648 })) }), { minItems: 1, maxItems: 48 })),
 }), ManagedToolContext]);
 export const DiscoveryPlanResponse = Type.Object({
+  decisionCase: Json,
   id: Type.String(), version: Type.Integer(), status: Type.String(), phase: Type.String(), brief: DiscoveryBriefSchema,
   profile: Json, coverage: Json, candidates: Type.Array(Json), budget: Json, limits: Json,
   steps: Type.Array(Json), error: Type.Union([Type.String(), Type.Null()]), cancelRequested: Type.Boolean(),

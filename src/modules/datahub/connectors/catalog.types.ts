@@ -2,6 +2,7 @@ import type { Bbox } from '../spatial.js';
 export interface Distribution {
   id: string; url: string; protocol: 'WFS' | 'WMS' | 'HTTP' | 'REFERENCE';
   format?: string; typeName?: string; nativeCrs?: string; estimatedBytes?: number;
+  access?: 'authentication_required'; originalUrl?: string;
 }
 export interface HarvestedRecord {
   externalId: string; title: string; description?: string; keywords: string[];
@@ -21,7 +22,8 @@ export function distribution(url: unknown, format?: unknown, id = 'default'): Di
   try { target = new URL(url); } catch { return; }
   if (!['http:', 'https:'].includes(target.protocol)) return;
   const hint = `${string(format) ?? ''} ${target.search} ${target.pathname}`;
-  const protocol = /\bwfs\b/iu.test(hint) ? 'WFS' : /\bwms\b/iu.test(hint) ? 'WMS'
+  const unsupported = /^(csv|json|jpe?g|png|pdf|xlsx?|application\/json)$/iu.test(string(format) ?? '') && !/\.geojson(?:$|[?])/iu.test(target.href);
+  const protocol = /\bwfs\b/iu.test(hint) ? 'WFS' : /\bwms\b/iu.test(hint) ? 'WMS' : unsupported ? 'REFERENCE'
     : /\b(zip|geojson|gpkg|tiff?|geotiff|shp)\b/iu.test(hint) ? 'HTTP' : 'REFERENCE';
   return { id, url: target.href, protocol, format: string(format) };
 }

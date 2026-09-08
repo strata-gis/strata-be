@@ -484,7 +484,19 @@ Backlog `WRK-00x` allineato agli item GIS Workers della roadmap desktop.
 
 ## B8 — Data Hub — 0%
 
-> Orizzonte: breve–medio · Area 8 (reperimento dati territoriali) · Bisogno #1 dalle interviste (need: 15). Vive **solo nel backend**; client invariato via `catalog_search`, `download_file`, `add_layer_from_service`.
+Aggiornamento 2026-09-08: discovery B8 implementata nei branch dedicati backend/desktop, con nuovi avvii disabilitati fino ai gate. Il backlog storico sottostante non costituisce lo stato di rilascio della discovery.
+
+- [x] AOI ISTAT versionata, profili e requisiti espliciti; cataloghi normalizzati con filtri e harvest persistito.
+- [x] Piani asincroni, anteprima, budget separati, selezione immutabile e idempotenza per utente.
+- [x] Outbox, lease, recupero dopo crash, streaming, verifiche GDAL e retention.
+- [x] DecisionCase compatibile e review ExpertDecision scoped a utente/workspace.
+- [x] Desktop: cinque tool, anteprima e conferma unica, download asincrono, verifiche e importazione QGIS; test Qt/QGIS locali superati su SSD.
+- [x] Smoke pubblico locale separato dai benchmark: Milano CKAN, ISTAT e campione Copernicus, con lacune esplicite.
+- [ ] Gate staging su fonti reali per entrambi i profili e importazione dalla UI; abilitazione controllata.
+
+Contratti e rollout: [discovery-release.md](docs/datahub/discovery-release.md). Fuori scope B10, indicatori NBS, rilevamento alberi e clip raster server.
+
+> Orizzonte: breve–medio · Area 8 (reperimento dati territoriali) · Bisogno #1 dalle interviste (need: 15). La discovery include il desktop con anteprima e importazione verificata; gli endpoint Data Hub esistenti restano compatibili.
 
 - [ ] Modulo `src/modules/datahub/` — assente
 - [ ] Modelli Prisma (HUB)

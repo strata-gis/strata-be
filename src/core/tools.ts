@@ -88,7 +88,8 @@ export function normalizeAllowedTools(tools: string[]): string[] {
     add('catalog_search');
     add('discovery_resolve');
   }
-  if (normalized.includes('discovery_resolve')) addMany(['discovery_search', 'discovery_status', 'discovery_cancel']);
+  if (normalized.includes('discovery_resolve')) addMany(['discovery_search', 'discovery_status']);
+  if (normalized.includes('discovery_run')) add('discovery_cancel');
   return normalized;
 }
 

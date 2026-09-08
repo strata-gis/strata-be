@@ -16,7 +16,7 @@ function crs(system: unknown): string | undefined {
   const matches = [...wkt.matchAll(/(?:AUTHORITY|ID)\s*\[\s*"EPSG"\s*,\s*"?(\d+)/gu)];
   return matches.length ? `EPSG:${matches.at(-1)![1]}` : wkt;
 }
-async function inspect(file: ExpandedFile): Promise<GisInspection> {
+async function inspect(file: ExpandedFile): Promise<GisInspection[]> {
   const raster = /\.tiff?$/iu.test(file.name);
   const driver = /\.shp$/iu.test(file.name) ? 'ESRI Shapefile' : /\.gpkg$/iu.test(file.name) ? 'GPKG' : 'GeoJSON';
   const args = raster ? ['-json', '-nomd', '-norat', '-noct', '-if', 'GTiff', file.path]
@@ -30,20 +30,21 @@ async function inspect(file: ExpandedFile): Promise<GisInspection> {
     const corners = object(result.cornerCoordinates);
     const lower = array(corners.lowerLeft).map(Number);
     const upper = array(corners.upperRight).map(Number);
-    if (!nativeCrs || array(result.size).length !== 2 || !array(result.bands).length || [...lower, ...upper].some((n) => !Number.isFinite(n))) throw new Error('Raster CRS or dimensions missing');
-    return { path: file.name, kind: 'raster', nativeCrs, extent: [...lower, ...upper], readable: true, checks: ['gdal_open', 'native_crs', 'raster_dimensions'] };
+    if (lower.length !== 2 || upper.length !== 2 || !nativeCrs || array(result.size).length !== 2 || !array(result.bands).length || [...lower, ...upper].some((n) => !Number.isFinite(n))) throw new Error('Raster CRS or dimensions missing');
+    return [{ path: file.name, kind: 'raster', nativeCrs, extent: [...lower, ...upper], readable: true, checks: ['gdal_open', 'native_crs', 'raster_dimensions'] }];
   }
   const layers = array(result.layers).map(object);
-  const geometries = layers.flatMap((layer) => array(layer.geometryFields).map(object));
-  const systems = geometries.map((g) => crs(g.coordinateSystem));
-  const extents = geometries.map((g) => array(g.extent).map(Number));
-  if (!layers.length || !systems.length || systems.some((s) => !s) || new Set(systems).size !== 1
-    || extents.some((e) => e.length !== 4 || e.some((n) => !Number.isFinite(n)))) throw new Error('Vector geometry, CRS or extent missing or heterogeneous');
-  const extent = [Math.min(...extents.map((e) => e[0]!)), Math.min(...extents.map((e) => e[1]!)),
-    Math.max(...extents.map((e) => e[2]!)), Math.max(...extents.map((e) => e[3]!))];
-  const featureCount = layers.reduce((sum, layer) => sum + Number(layer.featureCount ?? 0), 0);
-  return { path: file.name, kind: 'vector', nativeCrs: systems[0]!, extent, featureCount, readable: true,
-    layers: layers.map((l) => string(l.name) ?? ''), checks: ['gdal_open', 'native_crs', 'extent', 'feature_count'] };
+  if (!layers.length) throw new Error('Vector dataset has no layers');
+  return layers.map((layer): GisInspection => {
+    const geometry = array(layer.geometryFields).map(object);
+    if (geometry.length !== 1) throw new Error('Each vector sublayer must have one unambiguous geometry field');
+    const nativeCrs = crs(geometry[0]!.coordinateSystem);
+    const extent = array(geometry[0]!.extent).map(Number);
+    const featureCount = Number(layer.featureCount);
+    if (!nativeCrs || extent.length !== 4 || extent.some((n) => !Number.isFinite(n)) || !Number.isSafeInteger(featureCount) || featureCount < 0) throw new Error('Vector CRS, extent or count missing');
+    return { path: file.name, kind: 'vector', nativeCrs, extent, featureCount, readable: true,
+      layers: [string(layer.name) ?? ''], checks: ['gdal_open', 'native_crs', 'extent', 'feature_count'] };
+  });
 }
 export async function inspectGisFiles(files: ExpandedFile[]) {
   const spatial = files.filter((file) => /\.(shp|gpkg|geojson|tiff?)$/iu.test(file.name));
@@ -54,7 +55,7 @@ export async function inspectGisFiles(files: ExpandedFile[]) {
       const sidecar = file.name.replace(/\.shp$/iu, `.${extension}`).toLowerCase();
       if (!files.some((item) => item.name.toLowerCase() === sidecar)) throw new Error(`Missing shapefile ${extension} sidecar`);
     }
-    inspections.push(await inspect(file));
+    inspections.push(...await inspect(file));
   }
   return inspections;
 }

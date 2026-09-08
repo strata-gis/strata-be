@@ -97,7 +97,7 @@ export function createSelectedExecution(deps: DiscoveryDeps) {
     } finally {
       clearInterval(monitor); controller.abort();
       await rm(directory, { recursive: true, force: true });
-      if (terminal) await cleanupRunObjects(deps, runId, delivered);
+      if (terminal) await cleanupRunObjects(deps, runId, delivered).catch(() => undefined); // Durable object retention retries failed deletions.
     }
   };
 }

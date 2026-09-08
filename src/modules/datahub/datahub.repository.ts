@@ -1,4 +1,5 @@
-import type { Prisma } from '../../generated/prisma/index.js';
+import { createHash } from 'node:crypto';
+import { Prisma } from '../../generated/prisma/index.js';
 import type { Database } from '../../core/prisma.js';
 import { sourceQuery, type SourceFilters } from './datahub.search-query.js';
 import { asBbox, intersects } from './spatial.js';
@@ -17,16 +18,22 @@ export function createDataHubRepository(prisma: Database) {
 
     async findSourceMatches(query: string, limit: number, filters: SourceFilters = {}) {
       const { where, recordMatch } = sourceQuery(query, filters);
+      const bbox = asBbox(filters.bbox);
+      const spatialMatch: Prisma.CatalogRecordWhereInput = bbox ? { OR: [
+        { bbox: { equals: Prisma.DbNull } }, { bbox: { equals: Prisma.JsonNull } },
+        { AND: [{ bbox: { path: ['0'], lte: bbox[2] } }, { bbox: { path: ['2'], gte: bbox[0] } },
+          { bbox: { path: ['1'], lte: bbox[3] } }, { bbox: { path: ['3'], gte: bbox[1] } }] },
+      ] } : {};
       const sources = await prisma.dataSource.findMany({
         where,
         include: {
           endpoints: { where: { healthStatus: { not: 'UNAVAILABLE' } }, orderBy: { protocol: 'asc' } },
-          catalogRecords: { where: recordMatch, take: filters.discovery ? 500 : 50, orderBy: { externalId: 'asc' } },
+          catalogRecords: { where: { AND: [recordMatch, spatialMatch] }, take: filters.discovery ? 500 : 50,
+            orderBy: filters.discovery ? [{ harvestedAt: 'desc' }, { externalId: 'asc' }] : { externalId: 'asc' } },
         },
         orderBy: [{ trustLevel: 'asc' }, { slug: 'asc' }],
         take: filters.discovery ? limit : Math.max(limit, 100),
       });
-      const bbox = asBbox(filters.bbox);
       const ranked = filters.discovery ? sources : sources.sort((left, right) => {
         const score = (name: string) => name.toLowerCase() === query.toLowerCase() ? 100
           : query.toLowerCase().split(/\s+/u).filter((term) => name.toLowerCase().includes(term)).length;
@@ -195,7 +202,7 @@ export function createDataHubRepository(prisma: Database) {
     }) {
       const { dataSourceId, externalId, ...data } = input;
       return prisma.catalogRecord.upsert({
-        where: { dataSourceId_externalId: { dataSourceId, externalId } },
+        where: { identityKey: createHash('sha256').update(`${dataSourceId}|${input.dataSourceEndpointId}|${externalId}`).digest('hex') },
         create: { dataSourceId, externalId, ...data },
         update: { ...data, harvestedAt: new Date() },
       });

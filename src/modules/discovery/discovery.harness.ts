@@ -1,3 +1,5 @@
+import { discoverySearchTerms } from './discovery.search-terms.js';
+import { publicDestination } from '../../core/public-http.js';
 import { isAppError } from '../../core/errors.js';
 import type { DiscoveryDeps } from './discovery.dependencies.js';
 import type { DiscoveryPriceSnapshot } from './discovery.requests.repository.js';
@@ -17,6 +19,8 @@ export function createDiscoveryHarness(deps: DiscoveryDeps) {
     if (!plan) return;
     const brief = plan.brief as unknown as DiscoveryBrief;
     const profile = plan.profile as unknown as DiscoveryProfile;
+    const datasetTerms = discoverySearchTerms(profile);
+    const datasetQuery = `title:(${datasetTerms.map((term) => `"${term}"`).join(' OR ')})`;
     const prices = plan.prices as unknown as DiscoveryPriceSnapshot;
     const controller = new AbortController();
     const monitor = setInterval(() => {
@@ -30,8 +34,8 @@ export function createDiscoveryHarness(deps: DiscoveryDeps) {
       const op = await deps.repo.beginPlanOperation(planId, stepId, token, key, kind, input, cost);
       if (op.status === 'SUCCEEDED') return op.output as unknown as T;
       if (op.status === 'FAILED') throw new Error(op.error ?? 'Previous operation failed');
-      try { const value = await work(); await deps.repo.finishOperation(op.id, value); return value; }
-      catch (error) { await deps.repo.finishOperation(op.id, null, String(error)); throw error; }
+      try { const value = await work(); await deps.repo.finishOperation(op.id, value, { id: stepId, token }); return value; }
+      catch (error) { await deps.repo.finishOperation(op.id, null, { id: stepId, token }, String(error)); throw error; }
     }
     const verifier = createCandidateVerifier({ localTest: deps.localTest, signal: controller.signal });
     async function add(items: DiscoveryCandidate[], key: string) {
@@ -45,7 +49,7 @@ export function createDiscoveryHarness(deps: DiscoveryDeps) {
         });
       });
       for (const candidate of verified) candidates.set(candidate.key, candidate);
-      await deps.repo.saveCandidates(planId, verified);
+      await deps.repo.saveCandidates(planId, verified, { id: stepId, token });
     }
     let error: string | undefined;
     try {
@@ -56,19 +60,23 @@ export function createDiscoveryHarness(deps: DiscoveryDeps) {
       });
       const sources = await deps.dataHubRepo.findSourceMatches('', 100, { territory: brief.territory,
         bbox: brief.bbox, trustedOnly: brief.trustedOnly, discovery: true });
-      for (const source of sources) for (const endpoint of source.endpoints) {
-        if (!['WFS', 'WMS', 'CSW', 'CKAN', 'STAC'].includes(endpoint.protocol)) continue;
+      const endpoints = sources.flatMap((source) => source.endpoints).filter((endpoint) => ['WFS', 'WMS', 'CSW', 'CKAN', 'STAC'].includes(endpoint.protocol));
+      for (let offset = 0; offset < endpoints.length; offset += 4) await Promise.all(endpoints.slice(offset, offset + 4).map(async (endpoint) => {
         await operation(`harvest:${endpoint.id}`, 'harvest', 0, { endpointId: endpoint.id },
-          () => deps.harvestService!.processHarvest({ endpointId: endpoint.id, signal: controller.signal })).catch((e) => {
+          () => deps.harvestService!.processHarvest({ endpointId: endpoint.id, bbox: brief.bbox, datasetQuery, signal: controller.signal })).catch((e) => {
             if (isAppError(e) && ['discovery_stopped', 'discovery_lease_lost'].includes(e.code)) throw e;
           });
-      }
+      }));
       const fresh = await deps.dataHubRepo.findSourceMatches('', 100, { territory: brief.territory,
-        bbox: brief.bbox, trustedOnly: brief.trustedOnly, discovery: true });
+        bbox: brief.bbox, trustedOnly: brief.trustedOnly, discovery: true, datasetTerms });
       const ranked = registryCandidates(fresh, brief, profile, prices.datahub_extract).map((c) => rankCandidate(c, profile))
         .sort(compareCandidates);
-      await add(ranked.slice(0, 48), 'verify:registry');
+      const balanced = new Map<string, DiscoveryCandidate>();
+      for (const requirement of profile.required) for (const candidate of ranked.filter((c) => c.requirements.includes(requirement)).slice(0, 4)) balanced.set(candidate.key, candidate);
+      for (const candidate of ranked) { if (balanced.size >= 48) break; balanced.set(candidate.key, candidate); }
+      await add([...balanced.values()], 'verify:registry');
       const publishers = await deps.dataHubRepo.listSources();
+      const visited = new Set<string>();
       let queries = 0;
       let pages = 0;
       for (let pass = 0; pass < 3 && queries < 4 && pages < 4; pass++) {
@@ -79,11 +87,13 @@ export function createDiscoveryHarness(deps: DiscoveryDeps) {
           const query = `${brief.comune ?? brief.territory ?? ''} ${labels[gap] ?? gap} ${['geoportale WFS WMS dati aperti', 'open data download GIS', 'catalogo nazionale europeo'][pass]}`;
           const result = await operation(`web:query:${queries++}`, 'web_search', prices.web_search, { query },
             () => deps.webSearchProvider!.search({ query, limit: 3 }));
-          const item = result.items.find((i) => /^https?:\/\//u.test(i.url));
+          const item = result.items.find((i) => /^https?:\/\//u.test(i.url) && !visited.has(i.url));
           if (!item) continue;
+          visited.add(item.url);
           const pageIndex = pages++;
           const discovered = await operation(`web:page:${pageIndex}`, 'web_fetch', prices.web_fetch, { url: item.url }, async () => {
-            const page = await deps.webFetchProvider!.fetchPage({ url: item.url });
+            if (!deps.localTest) await publicDestination(item.url, controller.signal);
+            const page = await deps.webFetchProvider!.fetchPage({ url: item.url, signal: controller.signal });
             return candidatesFromWeb(item, page, publishers, brief, profile, prices.datahub_extract);
           }).catch((e) => {
             if (isAppError(e)) throw e;

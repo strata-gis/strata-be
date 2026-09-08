@@ -52,6 +52,7 @@ describe('discovery regression gates', () => {
       claimPackaging: vi.fn(async () => { if (run.phase !== 'extracting') return { count: 0 }; run.phase = 'packaging'; return { count: 1 }; }),
       completeRun: vi.fn(async () => { run.status = 'SUCCEEDED'; }),
       failRun: vi.fn(),
+      registerObject: vi.fn(),
     };
     const findSourceMatches = vi.fn().mockResolvedValueOnce([{ ...source, catalogRecords: [] }]).mockResolvedValue([source]);
     const harvest = vi.fn();

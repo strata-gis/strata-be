@@ -37,6 +37,14 @@ describe('catalog normalization and acquisition state', () => {
     await harvest.processHarvest({ endpointId: 'ep' });
     expect(repo.finishHarvest).toHaveBeenLastCalledWith('ep', expect.objectContaining({ status: 'SUCCEEDED', recordCount: 0 }));
   });
+  it('retains authenticated STAC alternatives and their native CRS as references', () => {
+    const [record] = parseStacItems({ features: [{ id: 'scene', assets: {
+      band: { href: 's3://public-bucket/band.jp2', type: 'image/jp2', 'proj:code': 'EPSG:32632',
+        alternate: { https: { href: 'https://example.test/band.jp2', 'auth:refs': ['oidc'] } } },
+    } }] });
+    expect(record?.distributions?.[0]).toMatchObject({ url: 'https://example.test/band.jp2', originalUrl: 's3://public-bucket/band.jp2',
+      access: 'authentication_required', nativeCrs: 'EPSG:32632', protocol: 'REFERENCE' });
+  });
   it('rejects private, mapped and reserved addresses and credentials in URLs', () => {
     for (const address of ['127.0.0.1', '10.0.0.1', '169.254.169.254', '::1', '::ffff:127.0.0.1', '2001:db8::1', '100.64.1.1']) expect(isPublicAddress(address)).toBe(false);
     expect(isPublicAddress('8.8.8.8')).toBe(true);

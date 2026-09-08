@@ -35,13 +35,17 @@ export function parseStacItems(payload: unknown): HarvestedRecord[] {
     if (!id) return [];
     const distributions = Object.entries(object(record.assets)).flatMap(([key, value]): Distribution[] => {
       const asset = object(value);
-      const d = distribution(asset.href, asset.type, key);
+      const alternate = object(object(asset.alternate).https);
+      const href = string(alternate.href ?? asset.href);
+      const d = distribution(href, asset.type, key) ?? (href?.startsWith('s3://')
+        ? { id: key, url: href, protocol: 'REFERENCE' as const, format: string(asset.type) } : undefined);
       if (!d) return [];
       const roles = array(asset.roles);
       return [{ ...d, protocol: roles.includes('thumbnail') || roles.includes('metadata') ? 'REFERENCE' : d.protocol,
+        originalUrl: string(asset.href), access: array(alternate['auth:refs'] ?? asset['auth:refs']).length ? 'authentication_required' : undefined,
         estimatedBytes: typeof asset['file:size'] === 'number' ? asset['file:size'] : undefined,
-        nativeCrs: typeof (asset['proj:epsg'] ?? properties['proj:epsg']) === 'number'
-          ? `EPSG:${asset['proj:epsg'] ?? properties['proj:epsg']}` : undefined }];
+        nativeCrs: string(asset['proj:code'] ?? properties['proj:code']) ?? (typeof (asset['proj:epsg'] ?? properties['proj:epsg']) === 'number'
+          ? `EPSG:${asset['proj:epsg'] ?? properties['proj:epsg']}` : undefined) }];
     });
     return [{ externalId: `${string(record.collection) ?? 'item'}:${id}`,
       title: string(properties.title) ?? id, description: string(properties.description),

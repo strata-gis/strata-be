@@ -30,7 +30,8 @@ export function createDiscoveryRunsRepository(prisma: Database) {
         await tx.$queryRaw`SELECT id FROM discovery_steps WHERE id = ${worker.id} FOR UPDATE`;
         const parent = await tx.discoveryStep.findUniqueOrThrow({ where: { id: worker.id } });
         if (parent.leaseToken !== worker.token || !parent.leaseUntil || parent.leaseUntil < new Date()) throw conflict('Worker lease lost', 'discovery_lease_lost');
-        if (['SUCCEEDED', 'FAILED'].includes(step.status)) return step;
+        const current = await tx.discoveryStep.findUniqueOrThrow({ where: { id } });
+        if (['SUCCEEDED', 'FAILED'].includes(current.status)) return current;
         const updated = await tx.discoveryRun.updateMany({ where: { id: step.runId!, spentCredits: { lte: (await tx.discoveryRun.findUniqueOrThrow({ where: { id: step.runId! } })).budgetCredits - credits } },
           data: { spentCredits: { increment: credits } } });
         if (!updated.count) throw new Error('Acquisition budget exceeded');

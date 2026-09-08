@@ -1,3 +1,5 @@
+import { allocateSelectionBudget } from './discovery.selection-budget.js';
+import { discoveryDecision } from './discovery.decision.js';
 import { badRequest, conflict, forbidden, notFound } from '../../core/errors.js';
 import type { UserContext } from '../auth/auth.types.js';
 import { authorizeManagedTool, type ManagedToolContext } from '../agents/agents.tool-policy.js';
@@ -28,7 +30,7 @@ export function createDiscoveryPreviewService(deps: DiscoveryDeps, dispatch: () 
   async function getPlan(user: UserContext, id: string) {
     const plan = await deps.repo.findPlanForUser(id, user.id);
     if (!plan) throw notFound('Plan not found', 'discovery_plan_not_found');
-    return { id: plan.id, version: plan.version, status: plan.status, phase: plan.phase, brief: plan.brief as unknown as DiscoveryBrief,
+    return { decisionCase: discoveryDecision(plan), id: plan.id, version: plan.version, status: plan.status, phase: plan.phase, brief: plan.brief as unknown as DiscoveryBrief,
       profile: object(plan.profile), coverage: object(plan.coverage), candidates: plan.candidates.map((row) => ({ ...(row.data as unknown as DiscoveryCandidate), id: row.id })).sort(compareCandidates),
       budget: { maxCredits: plan.budgetCredits, creditsUsed: plan.spentCredits,
         creditsCharged: ['QUEUED', 'RUNNING'].includes(plan.status) ? 0 : plan.spentCredits,
@@ -84,21 +86,18 @@ export function createDiscoveryPreviewService(deps: DiscoveryDeps, dispatch: () 
     const previewPrices = plan.prices as unknown as DiscoveryPriceSnapshot;
     if (currentPrices.datahub_extract !== previewPrices.datahub_extract) throw conflict('Acquisition price changed; refresh the preview', 'discovery_price_changed');
     const snapshots: Array<DiscoveryCandidate & { id: string }> = [];
-    const fileCount = chosen.filter((c) => c.mode === 'file').length;
-    const perFileCredits = fileCount ? Math.floor(maxCredits! / fileCount) : 0;
-    const selection: SelectionItem[] = chosen.map((item) => {
+    const selected = chosen.map((item) => {
       const row = plan.candidates.find((c) => c.id === item.candidateId);
       if (!row) throw badRequest('Candidate does not belong to this plan');
       const candidate = row.data as unknown as DiscoveryCandidate;
       if (!candidate.modes.includes(item.mode) || !['publisher', 'license', 'protocol', 'freshness'].every((id) => candidate.checks.some((c) => c.id === id && c.passed))) {
         throw conflict('Candidate needs verification or review', 'discovery_candidate_unverified');
       }
-      const maxBytes = item.mode === 'service' ? 0 : Math.min(item.maxBytes ?? 2_147_483_648,
-        currentPrices.datahub_extract ? Math.floor(perFileCredits / currentPrices.datahub_extract) * 1_048_576 : 2_147_483_648);
-      if (item.mode === 'file' && (!maxBytes || (candidate.estimatedBytes ?? 0) > maxBytes)) throw conflict('Budget does not cover the selected file', 'discovery_budget_insufficient');
       snapshots.push({ ...candidate, id: row.id });
-      return { candidateId: row.id, mode: item.mode, maxBytes, maxCredits: item.mode === 'file' ? perFileCredits : 0 };
+      return { candidateId: row.id, mode: item.mode, maxBytes: item.maxBytes, estimatedBytes: candidate.estimatedBytes };
     });
+    const limits = allocateSelectionBudget(selected, maxCredits!, currentPrices.datahub_extract);
+    const selection: SelectionItem[] = selected.map((item, index) => ({ candidateId: item.candidateId, mode: item.mode, ...limits[index]! }));
     const accountId = await deps.creditsService.resolveAccountId(user.id);
     try {
       const run = await deps.repo.createSelectedRun(identity, { accountId, planId: plan.id, planVersion: input.planVersion ?? 0,

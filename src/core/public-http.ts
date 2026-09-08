@@ -42,10 +42,20 @@ export interface PublicRequestOptions {
   method?: 'GET' | 'POST' | 'HEAD'; headers?: Record<string, string>; body?: string;
   timeoutMs?: number; signal?: AbortSignal;
 }
-async function open(url: URL, options: PublicRequestOptions): Promise<IncomingMessage> {
+export async function publicDestination(value: string, signal?: AbortSignal) {
+  const url = publicUrl(value);
   const host = url.hostname.replace(/^\[|\]$/gu, '');
-  const addresses = await lookup(host, { all: true, verbatim: true });
+  const timeout = AbortSignal.any([AbortSignal.timeout(30_000), ...(signal ? [signal] : [])]);
+  timeout.throwIfAborted();
+  let aborted: (() => void) | undefined;
+  const addresses = await Promise.race([lookup(host, { all: true, verbatim: true }), new Promise<never>((_, reject) => {
+    aborted = () => reject(timeout.reason); timeout.addEventListener('abort', aborted, { once: true });
+  })]).finally(() => { if (aborted) timeout.removeEventListener('abort', aborted); });
   if (!addresses.length || addresses.some((a) => !isPublicAddress(a.address))) throw new Error('Non-public DNS destination rejected');
+  return { url, host, addresses };
+}
+async function open(url: URL, options: PublicRequestOptions): Promise<IncomingMessage> {
+  const { host, addresses } = await publicDestination(url.href, options.signal);
   const address = addresses[0]!;
   const release = await acquire(host);
   return new Promise((resolve, reject) => {

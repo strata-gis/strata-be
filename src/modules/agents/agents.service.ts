@@ -12,7 +12,7 @@ import { agentToolRoundsForModel } from '../pricing/curated-models.js';
 
 const MODES = ['reviewer', 'planner', 'editor'];
 const RUNTIME_MODES = ['ask', 'plan', 'ask_before_edits', 'auto_edit'];
-const TOOL_CATALOG_VERSION = 9;
+const TOOL_CATALOG_VERSION = 10;
 const DEFAULT_SESSION_TTL_MS = 15 * 60_000;
 const DEFAULT_SESSION_MAX_AGE_MS = 4 * 60 * 60_000;
 const TERMINAL: ReadonlySet<AgentRunStatus> = new Set(['completed', 'revoked', 'expired']);

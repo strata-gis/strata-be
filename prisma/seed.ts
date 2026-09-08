@@ -2,6 +2,7 @@ import { createPrisma } from '../src/core/prisma.js';
 import { ALL_TOOL_IDS, READ_ONLY_TOOL_IDS } from '../src/core/tools.js';
 import { allowedModelsForTier, CURATED_MODELS } from '../src/modules/pricing/curated-models.js';
 import { DEFAULT_PRICING_CONSTANTS } from '../src/modules/pricing/pricing-converter.js';
+import { seedDiscovery } from './seed-discovery.js';
 import { loadRegistryCsv } from '../src/modules/datahub/registry.js';
 
 /**
@@ -152,6 +153,7 @@ async function main(): Promise<void> {
         update: { version },
       });
     }
+    await seedDiscovery(prisma);
     process.stdout.write(
       `[seed] upserted ${PLANS.length} plans, ${MODEL_PRICES.length} model prices, ${TOOL_PRICES.length} tool prices, ${AGENT_PRESETS.length} agent presets, ${registryRows.length} data sources\n`,
     );

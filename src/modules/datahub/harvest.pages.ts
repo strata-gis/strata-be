@@ -6,14 +6,18 @@ import { descendants, parseCatalogXml } from './connectors/catalog.xml.js';
 
 const PAGE_SIZE = 100;
 export interface HarvestPage { records: HarvestedRecord[]; next?: string; etag?: string; lastModified?: string; notModified?: boolean }
-export function firstHarvestUrl(endpoint: { url: string; protocol: string }) {
+export function firstHarvestUrl(endpoint: { url: string; protocol: string }, bbox?: number[], datasetQuery?: string) {
   if (endpoint.url.startsWith('local-test://')) return endpoint.url;
   const { protocol } = endpoint;
   const url = new URL(protocol === 'CKAN' && !endpoint.url.includes('package_search')
     ? `${endpoint.url.replace(/\/$/u, '')}/action/package_search`
     : protocol === 'STAC' && !endpoint.url.includes('/search') ? `${endpoint.url.replace(/\/$/u, '')}/search` : endpoint.url);
-  if (protocol === 'CKAN') { url.searchParams.set('rows', String(PAGE_SIZE)); url.searchParams.set('start', '0'); }
-  if (protocol === 'STAC') url.searchParams.set('limit', String(PAGE_SIZE));
+  if (protocol === 'CKAN') { url.searchParams.set('rows', String(PAGE_SIZE)); url.searchParams.set('start', '0');
+    if (datasetQuery) url.searchParams.set('q', datasetQuery); }
+  if (protocol === 'STAC') {
+    url.searchParams.set('limit', String(PAGE_SIZE));
+    if (bbox) url.searchParams.set('bbox', bbox.join(','));
+  }
   if (['WFS', 'WMS', 'CSW'].includes(protocol)) {
     url.searchParams.set('service', protocol);
     url.searchParams.set('request', protocol === 'CSW' ? 'GetRecords' : 'GetCapabilities');

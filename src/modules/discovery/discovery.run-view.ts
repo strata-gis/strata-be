@@ -1,3 +1,4 @@
+import { discoveryDecision } from './discovery.decision.js';
 import { notFound } from '../../core/errors.js';
 import type { UserContext } from '../auth/auth.types.js';
 import { object } from '../datahub/connectors/catalog.types.js';
@@ -18,10 +19,14 @@ export function createRunView(deps: DiscoveryDeps) {
         childJobId: job.id,
       }));
       const first = run.childJobs[0];
-      const downloadUrl = run.storagePath && run.expiresAt
+      const downloadUrl = run.storagePath && run.expiresAt && run.expiresAt > new Date()
         ? await deps.storage.signedUrl(run.storagePath, run.expiresAt)
         : null;
+      const plan = run.planId ? await deps.repo.findPlanForUser(run.planId, user.id) : null;
+      const snapshot = Array.isArray(metadata.candidates) ? metadata.candidates.map((c) => ({ id: String(object(c).id), data: c })) : [];
       return {
+        artifactExpired: Boolean(run.storagePath && run.expiresAt && run.expiresAt <= new Date()),
+        decisionCase: plan ? discoveryDecision({ ...plan, version: run.planVersion!, candidates: snapshot }, run) : null,
         id: run.id,
         status: run.status,
         phase: run.phase,

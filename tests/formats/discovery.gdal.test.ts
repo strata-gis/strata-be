@@ -20,6 +20,17 @@ describe('mandatory GDAL format gate', () => {
     expect(result[0]).toMatchObject({ nativeCrs: 'EPSG:3857', readable: true, featureCount: 1 });
     expect(result[0]!.extent[0]).toBeGreaterThan(100_000);
   });
+  it('retains distinct native CRSs for sublayers in one GeoPackage', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'strata-mixed-crs-')); temporary.push(root);
+    const source = join(root, 'synthetic.geojson');
+    await writeFile(source, JSON.stringify({ type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [1.5, 1.5] } }] }));
+    const target = join(root, 'mixed.gpkg');
+    await exec('ogr2ogr', ['-f', 'GPKG', '-nln', 'geographic', target, source]);
+    await exec('ogr2ogr', ['-update', '-f', 'GPKG', '-nln', 'projected', '-t_srs', 'EPSG:3857', target, source]);
+    const layers = await inspectGisFiles([{ path: target, name: 'mixed.gpkg', sizeBytes: 0, sha256: 'synthetic' }]);
+    expect(layers.map((layer) => layer.nativeCrs).sort()).toEqual(['EPSG:3857', 'EPSG:4326']);
+    expect(layers.every((layer) => layer.featureCount === 1)).toBe(true);
+  });
   it('rejects corrupt datasets, even if their filename is a supported format', async () => {
     const root = await mkdtemp(join(tmpdir(), 'strata-gdal-test-')); temporary.push(root);
     const path = join(root, 'corrupt.gpkg');

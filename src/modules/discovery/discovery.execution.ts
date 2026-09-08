@@ -116,6 +116,7 @@ export function createDiscoveryExecution(deps: DiscoveryDeps) {
       const sha256 = createHash('sha256').update(zip).digest('hex');
       const storagePath = `discovery/${run.userId}/${run.id}/v1-${sha256.slice(0, 12)}.zip`;
       const expiresAt = new Date(Date.now() + deps.artifactTtlSeconds * 1000);
+      await deps.repo.registerObject({ path: storagePath, runId: run.id, kind: 'kit', sha256, sizeBytes: zip.byteLength, expiresAt });
       await deps.storage.put(storagePath, zip, 'application/zip');
       if (run.creditHoldId) {
         const creditsPerMib = await toolCredits('datahub_extract', DEFAULT_EXTRACT_CREDITS_PER_MIB);

@@ -1,3 +1,4 @@
+import { DiscoveryReviewBody, DiscoveryReviewResponse } from './discovery.review-schema.js';
 import { DiscoveryPlanBody, DiscoveryPlanResponse, DiscoverySelectedRunBody, DiscoverySelectedRunResponse, DiscoveryCancelResponse } from './discovery.preview-schema.js';
 import type { FastifyPluginAsync } from 'fastify';
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
@@ -8,8 +9,6 @@ import {
   DiscoveryJobResponse,
   DiscoveryResolveBody,
   DiscoveryResolveResponse,
-  DiscoveryRunBody,
-  DiscoveryRunResponse,
 } from './discovery.schema.js';
 
 export function createDiscoveryRoutes(deps: { discoveryService: DiscoveryService }): FastifyPluginAsync {
@@ -32,6 +31,13 @@ export function createDiscoveryRoutes(deps: { discoveryService: DiscoveryService
         summary: 'Cancel an owned discovery resource idempotently', security: [{ bearerAuth: [] }],
         params: DiscoveryIdParams, response: { 200: DiscoveryCancelResponse, ...errorResponses } } },
       (request) => deps.discoveryService.cancel(request.user, kind, request.params.id));
+    }
+
+    for (const kind of ['plans', 'runs'] as const) {
+      app.post(`/discovery/${kind}/:id/reviews`, { preHandler: app.authenticate, schema: { tags: ['discovery'],
+        summary: 'Record a versioned human correction or desktop import outcome', security: [{ bearerAuth: [] }],
+        params: DiscoveryIdParams, body: DiscoveryReviewBody, response: { 201: DiscoveryReviewResponse, ...errorResponses } } },
+      async (request, reply) => reply.code(201).send(await deps.discoveryService.review(request.user, kind, request.params.id, request.body, request.headers['idempotency-key'])));
     }
 
     app.post('/discovery/plans', { preHandler: app.authenticate, schema: { tags: ['discovery'],

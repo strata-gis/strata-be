@@ -180,6 +180,9 @@ export function createConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   if (parsed.WEB_SEARCH_PROVIDER === 'serper' && !parsed.SERPER_API_KEY) {
     throw new Error('Invalid environment configuration:\n  /SERPER_API_KEY: required when WEB_SEARCH_PROVIDER=serper');
   }
+  if (parsed.NODE_ENV === 'production' && parsed.DISCOVERY_ENABLED && !parsed.DISCOVERY_SCRATCH_PATH) {
+    throw new Error('DISCOVERY_SCRATCH_PATH is required before enabling discovery in production');
+  }
   return {
     ...parsed,
     isProduction: parsed.NODE_ENV === 'production',
