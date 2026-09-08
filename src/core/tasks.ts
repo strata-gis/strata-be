@@ -64,6 +64,7 @@ export type TaskKind =
   | 'datahub-harvest'
   | 'discovery-pack'
   | 'discovery-step'
+  | 'discovery-reconcile'
   | 'trees-detect'
   | 'chat-retention';
 
@@ -78,6 +79,7 @@ export type TaskPayloadByKind = {
   'datahub-harvest': DataHubHarvestTask;
   'discovery-pack': DiscoveryPackTask;
   'discovery-step': { stepId: string };
+  'discovery-reconcile': Record<string, never>;
   'trees-detect': TreesDetectTask;
   'chat-retention': ChatRetentionTask;
 };
@@ -109,6 +111,7 @@ const TASK_PATHS: Record<TaskKind, string> = {
   'datahub-harvest': '/internal/tasks/datahub-harvest',
   'discovery-pack': '/internal/tasks/discovery-pack',
   'discovery-step': '/internal/tasks/discovery-step',
+  'discovery-reconcile': '/internal/tasks/discovery-reconcile',
   'trees-detect': '/internal/tasks/trees-detect',
   'chat-retention': '/internal/tasks/chat-retention',
 };
@@ -141,6 +144,7 @@ export function createCloudTaskQueue(config: AppConfig): TaskQueue {
           parent,
           task: {
             name: taskName,
+            ...(input.kind === 'discovery-step' ? { dispatchDeadline: { seconds: 1800 } } : {}),
             scheduleTime: input.scheduleAt
               ? {
                   seconds: Math.floor(input.scheduleAt.getTime() / 1000),

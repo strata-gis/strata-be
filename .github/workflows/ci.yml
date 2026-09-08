@@ -116,7 +116,25 @@ jobs:
         run: PGPASSWORD=postgres psql -h localhost -U postgres -d strata -c "CREATE DATABASE strata_test;"
       - run: npm run migrate:ci
       - run: npm run db:seed:ci
+      - name: Install required GIS format readers
+        run: sudo apt-get update && sudo apt-get install -y gdal-bin
       - run: npm run test:integration:ci
+
+  discovery-formats:
+    name: Discovery formats and bounded memory
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Install mandatory GDAL readers
+        run: sudo apt-get update && sudo apt-get install -y gdal-bin
+      - run: ogrinfo --version && gdalinfo --version
+      - run: npx vitest run tests/formats
+      - run: node --max-old-space-size=64 --import tsx scripts/discovery-stream-memory.mjs
 
   build:
     name: Build
@@ -126,6 +144,7 @@ jobs:
       - typecheck
       - unit
       - integration
+      - discovery-formats
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

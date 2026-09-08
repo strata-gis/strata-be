@@ -28,6 +28,7 @@ export type DiscoveryDeps = {
   intentCompleter?: IntentCompleter;
   enabled?: boolean;
   localTest?: boolean;
+  scratchPath?: string;
   webSearchProvider?: WebSearchProvider;
   webFetchProvider?: WebFetchProvider;
 };

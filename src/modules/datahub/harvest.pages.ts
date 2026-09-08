@@ -26,13 +26,13 @@ export function firstHarvestUrl(endpoint: { url: string; protocol: string }) {
   return url.href;
 }
 export async function harvestPage(url: string, protocol: string, options: {
-  fetcher?: typeof fetch; etag?: string | null; lastModified?: string | null; endpointUrl: string;
+  signal?: AbortSignal; fetcher?: typeof fetch; etag?: string | null; lastModified?: string | null; endpointUrl: string;
 }): Promise<HarvestPage> {
   if (url.startsWith('local-test://')) return { records: fakeHarvestRecords(url, protocol) };
   const headers: Record<string, string> = {};
   if (options.etag) headers['if-none-match'] = options.etag;
   if (options.lastModified) headers['if-modified-since'] = options.lastModified;
-  const response = options.fetcher ? await fixtureResponse(options.fetcher, url, headers) : await publicMetadata(url, { headers });
+  const response = options.fetcher ? await fixtureResponse(options.fetcher, url, headers) : await publicMetadata(url, { headers, signal: options.signal });
   if (response.status === 304) return { records: [], notModified: true };
   if (response.status < 200 || response.status >= 300) throw new Error(`${protocol} harvest HTTP ${response.status}`);
   const metadata = { etag: string(response.headers.etag), lastModified: string(response.headers['last-modified']) };

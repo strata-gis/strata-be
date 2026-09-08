@@ -1200,3 +1200,16 @@ model DiscoveryReview {
   @@index([userId, workspaceId, createdAt])
   @@map("discovery_reviews")
 }
+
+model DiscoveryObject {
+  path       String @id
+  runId      String
+  kind       String
+  sha256     String
+  sizeBytes  BigInt
+  expiresAt  DateTime
+  deletedAt  DateTime?
+  @@index([expiresAt, deletedAt])
+  @@index([runId, kind])
+  @@map("discovery_objects")
+}

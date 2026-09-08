@@ -3,7 +3,7 @@ import { parseWfsTypeNames } from '../datahub/connectors/catalog-harvest.js';
 import { parseWmsLayers } from '../datahub/connectors/catalog-wms.js';
 import type { DiscoveryCandidate } from './discovery.candidates.js';
 
-export function createCandidateVerifier(options: { localTest?: boolean } = {}) {
+export function createCandidateVerifier(options: { localTest?: boolean; signal?: AbortSignal } = {}) {
   const capabilities = new Map<string, Promise<Array<{ externalId: string }>>>();
   async function protocol(candidate: DiscoveryCandidate) {
     const d = candidate.distribution;
@@ -13,14 +13,14 @@ export function createCandidateVerifier(options: { localTest?: boolean } = {}) {
       const target = new URL(d.url);
       target.searchParams.set('service', d.protocol); target.searchParams.set('request', 'GetCapabilities');
       const key = target.href;
-      if (!capabilities.has(key)) capabilities.set(key, publicMetadata(key).then((result) => {
+      if (!capabilities.has(key)) capabilities.set(key, publicMetadata(key, { signal: options.signal }).then((result) => {
         if (result.status !== 200) throw new Error(`Capabilities HTTP ${result.status}`);
         return d.protocol === 'WFS' ? parseWfsTypeNames(result.text, d.url) : parseWmsLayers(result.text, d.url);
       }));
       return (await capabilities.get(key))?.some((record) => record.externalId === d.typeName) ?? false;
     }
     if (d.protocol !== 'HTTP') return false;
-    const response = await openPublicStream(d.url, { method: 'HEAD' });
+    const response = await openPublicStream(d.url, { method: 'HEAD', signal: options.signal });
     try {
       const contentType = response.headers['content-type'] ?? '';
       const size = Number(response.headers['content-length']);

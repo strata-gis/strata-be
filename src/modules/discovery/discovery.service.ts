@@ -1,3 +1,6 @@
+import { createDiscoveryReconciler } from './discovery.reconciler.js';
+import { createDiscoveryCancellation } from './discovery.cancel.js';
+import { createSelectedExecution } from './discovery.selected-execution.js';
 import { createDiscoveryPreviewService } from './discovery.preview-service.js';
 import { createDiscoveryDispatcher } from './discovery.dispatch.js';
 import { createDiscoveryWorker } from './discovery.worker.js';
@@ -24,6 +27,7 @@ const DEFAULT_EXTRACT_CREDITS_PER_MIB = 1;
 
 export function createDiscoveryService(deps: DiscoveryDeps) {
   const dispatch = createDiscoveryDispatcher(deps);
+  const reconcile = createDiscoveryReconciler(deps, dispatch);
   const preview = createDiscoveryPreviewService(deps, dispatch);
   async function toolCredits(name: string, fallback: number): Promise<number> {
     return (await deps.pricingRepo.findToolPrice(name))?.credits ?? fallback;
@@ -32,7 +36,9 @@ export function createDiscoveryService(deps: DiscoveryDeps) {
   return {
     ...preview,
     dispatch,
-    processStep: createDiscoveryWorker(deps),
+    reconcile,
+    cancel: createDiscoveryCancellation(deps, reconcile),
+    processStep: createDiscoveryWorker(deps, createSelectedExecution(deps)),
     async resolve(user: UserContext, input: {
       intent: string;
       comune?: string; administrativeCode?: string; profile?: DiscoveryBrief['profile']; aoiSource?: DiscoveryBrief['aoiSource'];

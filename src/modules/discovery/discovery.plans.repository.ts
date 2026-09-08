@@ -22,6 +22,7 @@ export function createDiscoveryPlansRepository(prisma: Database) {
         const plan = await tx.discoveryPlan.findUniqueOrThrow({ where: { id } });
         if (!['QUEUED', 'RUNNING'].includes(plan.status)) return plan;
         if (worker) {
+          await tx.$queryRaw`SELECT id FROM discovery_steps WHERE id = ${worker.id} FOR UPDATE`;
           const step = await tx.discoveryStep.findUniqueOrThrow({ where: { id: worker.id } });
           if (step.leaseToken !== worker.token || !step.leaseUntil || step.leaseUntil < new Date()) throw conflict('Worker lease lost', 'discovery_lease_lost');
         }

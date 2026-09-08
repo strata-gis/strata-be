@@ -281,7 +281,7 @@ export function createDataHubService(deps: {
         throw notFound('Artifact not found or expired', 'artifact_not_found');
       }
       return {
-        content: await storage.read(path),
+        content: storage.readStream ? storage.readStream(path) : await storage.read(path),
         contentType: artifact.format === 'ZIP' ? 'application/zip' : 'application/geo+json',
       };
     },

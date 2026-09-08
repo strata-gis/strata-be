@@ -1,0 +1,29 @@
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { inspectGisFiles } from '../../src/modules/discovery/discovery.gdal.js';
+const exec = promisify(execFile);
+const temporary: string[] = [];
+beforeAll(async () => { await exec('ogrinfo', ['--version']); await exec('gdalinfo', ['--version']); });
+afterEach(async () => { for (const path of temporary.splice(0)) await rm(path, { recursive: true, force: true }); });
+describe('mandatory GDAL format gate', () => {
+  it('reads native projected CRS from the actual GeoPackage', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'strata-gdal-test-')); temporary.push(root);
+    const source = join(root, 'synthetic.geojson');
+    await writeFile(source, JSON.stringify({ type: 'FeatureCollection', features: [{ type: 'Feature', properties: { label: 'Synthetic' }, geometry: { type: 'Point', coordinates: [1.5, 1.5] } }] }));
+    const target = join(root, 'projected.gpkg');
+    await exec('ogr2ogr', ['-f', 'GPKG', '-t_srs', 'EPSG:3857', target, source]);
+    const result = await inspectGisFiles([{ path: target, name: 'projected.gpkg', sizeBytes: 0, sha256: 'synthetic' }]);
+    expect(result[0]).toMatchObject({ nativeCrs: 'EPSG:3857', readable: true, featureCount: 1 });
+    expect(result[0]!.extent[0]).toBeGreaterThan(100_000);
+  });
+  it('rejects corrupt datasets, even if their filename is a supported format', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'strata-gdal-test-')); temporary.push(root);
+    const path = join(root, 'corrupt.gpkg');
+    await writeFile(path, 'SQLite format 3\0 this is not a database');
+    await expect(inspectGisFiles([{ path, name: 'corrupt.gpkg', sizeBytes: 39, sha256: 'synthetic' }])).rejects.toThrow();
+  });
+});

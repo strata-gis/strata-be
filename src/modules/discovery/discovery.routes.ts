@@ -1,4 +1,4 @@
-import { DiscoveryPlanBody, DiscoveryPlanResponse, DiscoverySelectedRunBody, DiscoverySelectedRunResponse } from './discovery.preview-schema.js';
+import { DiscoveryPlanBody, DiscoveryPlanResponse, DiscoverySelectedRunBody, DiscoverySelectedRunResponse, DiscoveryCancelResponse } from './discovery.preview-schema.js';
 import type { FastifyPluginAsync } from 'fastify';
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
 import { errorResponses } from '../../core/schemas.js';
@@ -26,6 +26,13 @@ export function createDiscoveryRoutes(deps: { discoveryService: DiscoveryService
         response: { 200: DiscoveryResolveResponse, ...errorResponses },
       },
     }, (request) => deps.discoveryService.resolve(request.user, request.body));
+
+    for (const [path, kind] of [['plans', 'plan'], ['runs', 'run']] as const) {
+      app.post(`/discovery/${path}/:id/cancel`, { preHandler: app.authenticate, schema: { tags: ['discovery'],
+        summary: 'Cancel an owned discovery resource idempotently', security: [{ bearerAuth: [] }],
+        params: DiscoveryIdParams, response: { 200: DiscoveryCancelResponse, ...errorResponses } } },
+      (request) => deps.discoveryService.cancel(request.user, kind, request.params.id));
+    }
 
     app.post('/discovery/plans', { preHandler: app.authenticate, schema: { tags: ['discovery'],
       summary: 'Start a bounded discovery search and preview', security: [{ bearerAuth: [] }],

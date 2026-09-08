@@ -1,3 +1,5 @@
+import { createDiscoveryRecoveryRepository } from './discovery.recovery.repository.js';
+import { createDiscoveryRunsRepository } from './discovery.runs.repository.js';
 import { createDiscoveryRequestsRepository } from './discovery.requests.repository.js';
 import { createDiscoveryPlansRepository } from './discovery.plans.repository.js';
 import { createDiscoveryStepsRepository } from './discovery.steps.repository.js';
@@ -7,6 +9,8 @@ import type { Database } from '../../core/prisma.js';
 export function createDiscoveryRepository(prisma: Database) {
   return {
     ...createDiscoveryRequestsRepository(prisma),
+    ...createDiscoveryRecoveryRepository(prisma),
+    ...createDiscoveryRunsRepository(prisma),
     ...createDiscoveryPlansRepository(prisma),
     ...createDiscoveryStepsRepository(prisma),
     createRun(input: {

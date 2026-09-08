@@ -18,15 +18,22 @@ export function createDiscoveryHarness(deps: DiscoveryDeps) {
     const brief = plan.brief as unknown as DiscoveryBrief;
     const profile = plan.profile as unknown as DiscoveryProfile;
     const prices = plan.prices as unknown as DiscoveryPriceSnapshot;
+    const controller = new AbortController();
+    const monitor = setInterval(() => {
+      void deps.repo.findPlan(planId).then((current) => {
+        if (current?.cancelRequested || (current?.deadline && current.deadline < new Date())) controller.abort(new Error('Research cancelled or expired'));
+      }).catch(() => undefined);
+    }, 3000);
     const candidates = new Map<string, DiscoveryCandidate>(plan.candidates.map((row) => [row.key, row.data as unknown as DiscoveryCandidate]));
     async function operation<T>(key: string, kind: string, cost: number, input: unknown, work: () => Promise<T>): Promise<T> {
+      controller.signal.throwIfAborted();
       const op = await deps.repo.beginPlanOperation(planId, stepId, token, key, kind, input, cost);
       if (op.status === 'SUCCEEDED') return op.output as unknown as T;
       if (op.status === 'FAILED') throw new Error(op.error ?? 'Previous operation failed');
       try { const value = await work(); await deps.repo.finishOperation(op.id, value); return value; }
       catch (error) { await deps.repo.finishOperation(op.id, null, String(error)); throw error; }
     }
-    const verifier = createCandidateVerifier({ localTest: deps.localTest });
+    const verifier = createCandidateVerifier({ localTest: deps.localTest, signal: controller.signal });
     async function add(items: DiscoveryCandidate[], key: string) {
       const verified = await operation(key, 'verification', 0, { candidates: items.map((c) => c.key) }, async () => {
         const results: DiscoveryCandidate[] = [];
@@ -52,7 +59,7 @@ export function createDiscoveryHarness(deps: DiscoveryDeps) {
       for (const source of sources) for (const endpoint of source.endpoints) {
         if (!['WFS', 'WMS', 'CSW', 'CKAN', 'STAC'].includes(endpoint.protocol)) continue;
         await operation(`harvest:${endpoint.id}`, 'harvest', 0, { endpointId: endpoint.id },
-          () => deps.harvestService!.processHarvest({ endpointId: endpoint.id })).catch((e) => {
+          () => deps.harvestService!.processHarvest({ endpointId: endpoint.id, signal: controller.signal })).catch((e) => {
             if (isAppError(e) && ['discovery_stopped', 'discovery_lease_lost'].includes(e.code)) throw e;
           });
       }
@@ -87,9 +94,11 @@ export function createDiscoveryHarness(deps: DiscoveryDeps) {
       }
     } catch (e) {
       // Budget exhaustion produces a useful partial preview. Lost leases must never publish terminal state.
+      clearInterval(monitor);
       if (isAppError(e) && e.code === 'discovery_lease_lost') throw e;
       if (!(isAppError(e) && ['discovery_budget_exhausted', 'discovery_stopped'].includes(e.code))) error = String(e);
     }
+    clearInterval(monitor);
     const coverage = coverageFor(profile, [...candidates.values()]);
     await deps.repo.finishPlan(planId, coverage, error, { id: stepId, token });
   };

@@ -30,7 +30,9 @@ export function createDiscoveryPreviewService(deps: DiscoveryDeps, dispatch: () 
     if (!plan) throw notFound('Plan not found', 'discovery_plan_not_found');
     return { id: plan.id, version: plan.version, status: plan.status, phase: plan.phase, brief: plan.brief as unknown as DiscoveryBrief,
       profile: object(plan.profile), coverage: object(plan.coverage), candidates: plan.candidates.map((row) => ({ ...(row.data as unknown as DiscoveryCandidate), id: row.id })).sort(compareCandidates),
-      budget: { maxCredits: plan.budgetCredits, creditsCharged: plan.spentCredits, prices: plan.prices },
+      budget: { maxCredits: plan.budgetCredits, creditsUsed: plan.spentCredits,
+        creditsCharged: ['QUEUED', 'RUNNING'].includes(plan.status) ? 0 : plan.spentCredits,
+        reservedCredits: ['QUEUED', 'RUNNING'].includes(plan.status) ? plan.budgetCredits : 0, prices: plan.prices },
       limits: { passes: 3, webQueries: 4, pagesRead: 4, llmCompletions: 2 },
       steps: plan.steps.map((s) => ({ id: s.id, kind: s.kind, status: s.status, error: s.error, costCredits: s.costCredits })),
       error: plan.error, cancelRequested: plan.cancelRequested, createdAt: plan.createdAt.toISOString(), expiresAt: plan.expiresAt.toISOString() };

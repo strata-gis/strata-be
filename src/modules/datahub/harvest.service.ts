@@ -22,7 +22,7 @@ export function createHarvestService(deps: {
           taskId: `datahub-harvest-${endpoint.id}-${Math.floor(Date.now() / 300_000)}` });
       }
     },
-    async processHarvest(task: { endpointId: string; query?: string }) {
+    async processHarvest(task: { endpointId: string; query?: string; signal?: AbortSignal }) {
       const endpoint = await deps.repo.findHarvestableEndpoint(task.endpointId);
       if (!endpoint) throw notFound('Harvestable endpoint not found', 'datahub_endpoint_not_found');
       const previous = await deps.repo.findHarvest?.(endpoint.id);
@@ -36,9 +36,10 @@ export function createHarvestService(deps: {
       try {
         let url: string | undefined = firstHarvestUrl(endpoint);
         while (url && pageCount < 20) {
+          task.signal?.throwIfAborted();
           if (seen.has(url)) throw new Error('Catalog pagination loop');
           seen.add(url);
-          const page = await harvestPage(url, endpoint.protocol, { endpointUrl: endpoint.url, fetcher: deps.fetcher,
+          const page = await harvestPage(url, endpoint.protocol, { endpointUrl: endpoint.url, fetcher: deps.fetcher, signal: task.signal,
             etag: endpoint.protocol === 'WFS' ? previous?.etag : undefined,
             lastModified: endpoint.protocol === 'WFS' ? previous?.lastModified : undefined });
           pageCount++;

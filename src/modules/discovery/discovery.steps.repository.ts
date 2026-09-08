@@ -13,9 +13,15 @@ export function createDiscoveryStepsRepository(prisma: Database) {
         data: { status: 'RUNNING', leaseToken: token, leaseUntil: leaseUntil(), attempts: { increment: 1 } } });
       return claim.count ? token : undefined;
     },
-    renewStep(id: string, token: string) {
-      return prisma.discoveryStep.updateMany({ where: { id, status: 'RUNNING', leaseToken: token, leaseUntil: { gt: new Date() } },
-        data: { leaseUntil: leaseUntil() } });
+    async renewStep(id: string, token: string) {
+      const until = leaseUntil();
+      const renewed = await prisma.discoveryStep.updateMany({ where: { id, status: 'RUNNING', leaseToken: token, leaseUntil: { gt: new Date() } },
+        data: { leaseUntil: until } });
+      if (renewed.count) {
+        const step = await prisma.discoveryStep.findUnique({ where: { id }, select: { runId: true } });
+        if (step?.runId) await prisma.discoveryRun.updateMany({ where: { id: step.runId, leaseToken: token, status: 'RUNNING' }, data: { leaseUntil: until } });
+      }
+      return renewed;
     },
     finishStep(id: string, token: string, output: unknown, error?: string) {
       return prisma.discoveryStep.updateMany({ where: { id, status: 'RUNNING', leaseToken: token },
@@ -25,6 +31,7 @@ export function createDiscoveryStepsRepository(prisma: Database) {
     async beginPlanOperation(planId: string, parentId: string, token: string, key: string, kind: string, input: unknown, cost: number) {
       return prisma.$transaction(async (tx) => {
         await tx.$queryRaw`SELECT id FROM discovery_plans WHERE id = ${planId} FOR UPDATE`;
+        await tx.$queryRaw`SELECT id FROM discovery_steps WHERE id = ${parentId} FOR UPDATE`;
         const parent = await tx.discoveryStep.findUniqueOrThrow({ where: { id: parentId } });
         if (parent.leaseToken !== token || !parent.leaseUntil || parent.leaseUntil < new Date()) throw conflict('Worker lease lost', 'discovery_lease_lost');
         const existing = await tx.discoveryStep.findUnique({ where: { planId_key: { planId, key } } });

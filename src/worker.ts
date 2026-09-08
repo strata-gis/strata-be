@@ -26,6 +26,8 @@ async function main(): Promise<void> {
     payload: {},
     taskId: 'chat-retention-bootstrap',
   });
+  await taskQueue.enqueue({ kind: 'discovery-reconcile', payload: {},
+    taskId: `discovery-reconcile-${Math.floor(Date.now() / 60_000)}` });
   process.stdout.write(`[tasks] bootstrap ok (driver=${config.TASK_QUEUE_DRIVER})\n`);
 }
 
