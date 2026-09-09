@@ -18,4 +18,6 @@ La ricerca paginata seleziona 48 candidati privilegiando dataset distinti per re
 
 CKAN e STAC hanno cache persistente scoped, appartenenza dei record alla query e checkpoint atomici, documentati nella [politica dei cataloghi](../datahub/discovery-cache-policy.md). Il fallback web opera solo sulle lacune rimaste, usa più risultati entro i limiti e applica gli stessi controlli. L'autorità non dimostrata resta riferimento con revisione L2; nessuna promozione automatica nel registry.
 
+Quando provider e budget consentono almeno una ricerca e una pagina web, 24 delle 144 verifiche sono riservate al fallback: il registry ne usa al massimo 120 e ogni pagina può proporre fino a 6 distribuzioni. Altrimenti il registry conserva tutte le 144 verifiche. Il limite applicato e le alternative escluse restano nella diagnostica; la riserva impedisce che un catalogo grande renda irraggiungibile il fallback senza aumentare byte, operazioni o crediti autorizzati.
+
 Il protocollo resta `strata-decision-case/1` e `strata-expert-decision/1`: L0 deterministico, L1 classificazione su fonti curate, L2 ambiguità e correzioni, nessuna certificazione L3. Restano invariati stack e confini B8. Join tabellari, indicatori NBS, rilevamento alberi, clip raster server, B10 e migrazione a Frasma OS sono esclusi.

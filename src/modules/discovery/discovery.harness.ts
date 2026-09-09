@@ -25,6 +25,10 @@ export function createDiscoveryHarness(deps: DiscoveryDeps) {
     const datasetTerms = discoverySearchTerms(profile);
     const datasetQuery = discoveryCatalogQuery(datasetTerms);
     const prices = plan.prices as unknown as DiscoveryPriceSnapshot;
+    // A large registry must not exhaust the shared verification budget before gap-directed fallback.
+    const webReserve = deps.webSearchProvider && deps.webFetchProvider
+      && plan.budgetCredits >= prices.catalog_search + prices.web_search + prices.web_fetch ? 24 : 0;
+    const registryVerificationLimit = MAX_VERIFICATIONS - webReserve;
     const controller = new AbortController();
     const monitor = setInterval(() => {
       void deps.repo.findPlan(planId).then((current) => {
@@ -56,7 +60,7 @@ export function createDiscoveryHarness(deps: DiscoveryDeps) {
       await deps.repo.saveCandidates(planId, verified, { id: stepId, token });
     }
     const diagnostics = { catalogRecords: 0, matched: 0, incompatible: 0, duplicates: 0, verified: 0, usable: 0,
-      webQueries: 0, webPages: 0, stopReason: 'completed',
+      webQueries: 0, webPages: 0, registryVerificationLimit, stopReason: 'completed',
       verificationLimitReached: false, catalogsIncomplete: false, exclusions: [] as Array<{ key: string; stage: string; reason: string }>,
       excludedEndpoints: [] as Array<{ sourceId: string; endpointId: string; url: string; reason: string }>,
       harvests: [] as Array<{ endpointId: string; result?: unknown; error?: string }> };
@@ -104,8 +108,8 @@ export function createDiscoveryHarness(deps: DiscoveryDeps) {
         if (identities.has(identity)) { diagnostics.duplicates++; diagnostics.exclusions.push({ key: candidate.key, stage: 'deduplication', reason: 'Equivalent distribution' }); return false; }
         identities.add(identity); return true;
       });
-      while (pending.length && diagnostics.verified < MAX_VERIFICATIONS) {
-        const batch = shortlist(pending, profile, Math.min(PREVIEW_CANDIDATES, MAX_VERIFICATIONS - diagnostics.verified));
+      while (pending.length && diagnostics.verified < registryVerificationLimit) {
+        const batch = shortlist(pending, profile, Math.min(PREVIEW_CANDIDATES, registryVerificationLimit - diagnostics.verified));
         if (!batch.length) break;
         await add(batch, `verify:registry:${diagnostics.verified}`);
         diagnostics.verified += batch.length;
@@ -114,7 +118,7 @@ export function createDiscoveryHarness(deps: DiscoveryDeps) {
         const missing = coverageFor(profile, shortlist([...candidates.values()], profile)).missing;
         if (diagnostics.usable >= PREVIEW_CANDIDATES && !pending.some((c) => c.requirements.some((r) => missing.includes(r)))) break;
       }
-      diagnostics.verificationLimitReached = pending.length > 0 && diagnostics.verified >= MAX_VERIFICATIONS;
+      diagnostics.verificationLimitReached = pending.length > 0 && diagnostics.verified >= registryVerificationLimit;
       if (diagnostics.verificationLimitReached) diagnostics.stopReason = 'verification_limit';
       diagnostics.exclusions.push(...pending.map((c) => ({ key: c.key, stage: 'limit', reason: 'Not inspected within preview or verification limits' })));
       diagnostics.exclusions.push(...[...candidates.values()].filter((c) => c.modes.every((m) => m === 'reference'))
@@ -150,7 +154,7 @@ export function createDiscoveryHarness(deps: DiscoveryDeps) {
             if (identities.has(id) || c.spatialStatus === 'incompatible') return false;
             identities.add(id); return true;
           });
-          const batch = shortlist(unique.map((c) => rankCandidate(c, profile)), profile, Math.max(0, Math.min(24, MAX_VERIFICATIONS - diagnostics.verified)));
+          const batch = shortlist(unique.map((c) => rankCandidate(c, profile)), profile, Math.max(0, Math.min(6, MAX_VERIFICATIONS - diagnostics.verified)));
           await add(batch, `verify:web:${pageIndex}`); diagnostics.verified += batch.length;
           if (!coverageFor(profile, shortlist([...candidates.values()], profile)).missing.includes(gap)) break;
           }

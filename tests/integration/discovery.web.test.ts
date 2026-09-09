@@ -51,4 +51,20 @@ it('stops before an unaffordable web operation while keeping the partial preview
   expect(provider.search).not.toHaveBeenCalled();
   expect(plan.budget.creditsCharged).toBe(1);
   expect(plan.diagnostics.stopReason).toBe('discovery_budget_exhausted');
+  expect(plan.diagnostics.registryVerificationLimit).toBe(144);
+});
+it('reserves bounded fallback verifications when a large registry cannot fill the gap', async () => {
+  const parent = await prisma.catalogRecord.findFirstOrThrow({ where: { externalId: 'fixture-01' } });
+  await prisma.catalogRecord.createMany({ data: Array.from({ length: 150 }, (_, i) => ({ dataSourceId: parent.dataSourceId,
+    dataSourceEndpointId: parent.dataSourceEndpointId, externalId: `bad-tree-${i}`, title: `Tree inventory unavailable ${i}`,
+    keywords: [], bbox: [0, 0, 3, 3], metadata: { license: 'Unknown', distributions: [{ id: `bad-tree-${i}`,
+      protocol: 'WFS', url: 'local-test://unavailable', typeName: `bad-tree-${i}`, estimatedBytes: 1 }] } })) });
+  const plan = await search(9);
+  expect(plan.coverage.complete).toBe(true);
+  expect(plan.diagnostics).toMatchObject({ registryVerificationLimit: 120, verificationLimitReached: true,
+    verified: 121, webQueries: 1, webPages: 2 });
+  expect(provider.fetchPage).toHaveBeenCalledTimes(2);
+  expect(plan.budget.creditsCharged).toBe(9);
+  const stored = await prisma.discoveryPlan.findUniqueOrThrow({ where: { id: plan.id } });
+  expect((await prisma.creditHold.findUniqueOrThrow({ where: { id: stored.creditHoldId! } })).status).toBe('SETTLED');
 });

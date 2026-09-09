@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { evaluationRuntime, array, object, type Json } from './discovery-eval/runtime.js';
 import { evaluateScenario } from './discovery-eval/scenario.js';
 import { evaluateKit } from './discovery-eval/kit.js';
+import { publicMetadata } from '../src/core/public-http.js';
 
 const output = process.argv[2];
 if (!output) throw new Error('Usage: node --import tsx scripts/discovery-eval-supplement.ts /absolute/ssd/output');
@@ -30,6 +31,17 @@ try {
   const candidate = array(plan.candidates).map(object).find(c => object(c.distribution).typeName === 'geonode:cus_2016');
   assert(candidate, 'The independently identified Lazio WFS must occur in the preview');
   report.candidate = candidate;
+  const countUrl = new URL(String(object(candidate.distribution).url));
+  for (const [key, value] of Object.entries({ service: 'WFS', request: 'GetFeature', version: '2.0.0',
+    typeNames: String(object(candidate.distribution).typeName), outputFormat: 'application/json',
+    srsName: 'urn:ogc:def:crs:OGC:1.3:CRS84', count: '1', startIndex: '0',
+    bbox: `${array(object(plan.brief).bbox).join(',')},urn:ogc:def:crs:OGC:1.3:CRS84` })) countUrl.searchParams.set(key, value);
+  const countResponse = await publicMetadata(countUrl.href);
+  assert.equal(countResponse.status, 200);
+  const reference = object(JSON.parse(countResponse.text));
+  const numberMatched = Number(reference.numberMatched);
+  assert(Number.isSafeInteger(numberMatched) && numberMatched > 0);
+  report.wfsReference = { verifiedAt: new Date().toISOString(), numberMatched, numberReturned: reference.numberReturned, crs: reference.crs };
   const beforeLegacy = await runtime.repo.accounting(runtime.account.accountId);
   const legacy = await runtime.call('/v1/discovery/runs', { brief: plan.brief, agent_mode: 'auto_edit' }, randomUUID());
   const afterLegacy = await runtime.repo.accounting(runtime.account.accountId);
@@ -61,6 +73,14 @@ try {
     assert.equal(Math.abs(ledger.reduce((total, entry) => total + entry.amount, 0)), Number(object(run.budget).creditsCharged));
     assert(Number(object(run.budget).creditsCharged) <= Number(request.maxCredits));
     array(report.acquisitions).push({ mode, elapsedMs: Math.round(performance.now() - start), run, verification });
+    if (mode === 'file') {
+      const result = object(array(run.results)[0]);
+      const wfs = object(result.wfs);
+      array(report.guards).push({ name: 'lazio-wfs-complete', passed: run.status === 'SUCCEEDED'
+        && wfs.featureCount === numberMatched && wfs.numberMatched === numberMatched
+        && array(verification?.layers).some((l) => object(l).featureCount === numberMatched && object(l).opened === true),
+        expected: numberMatched, reported: wfs.featureCount, pages: wfs.pages, status: run.status });
+    }
     await save();
   }
   // Cancellation and review use the real persisted preview without pretending a QGIS import occurred.
