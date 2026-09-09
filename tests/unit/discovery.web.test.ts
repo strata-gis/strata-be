@@ -27,6 +27,7 @@ it('resolves a CKAN dataset page using formal metadata and preserves publisher p
   expect(metadata.mock.calls[0]![0]).toBe('https://catalog.example.test/api/3/action/package_show?id=parks');
   expect(candidates[0]).toMatchObject({ publisher: { name: 'Synthetic municipality' }, spatialStatus: 'covered', origin: 'web' });
   expect(candidates[0]!.checks.find((c) => c.id === 'protocol')!.passed).toBeNull();
+  expect(candidates[0]!.checks.find((c) => c.id === 'publisher')!.passed).toBe(true);
 });
 it('does not inherit a catalog license or trust an unrelated distribution host', async () => {
   const candidates = await candidatesFromWeb({ url: 'https://catalog.example.test/info', title: 'Tree inventory', snippet: '' },
@@ -36,4 +37,17 @@ it('does not inherit a catalog license or trust an unrelated distribution host',
   expect(file.checks.find((c) => c.id === 'publisher')!.passed).toBe(false);
   expect(file.checks.find((c) => c.id === 'license')!.passed).toBe(false);
   expect(file.spatialStatus).toBe('unknown');
+});
+it('does not borrow curated authority for external metadata pointing back to an official file', async () => {
+  const metadata = vi.fn<typeof publicMetadata>(async () => ({ status: 200, headers: {}, text: JSON.stringify({ success: true, result: {
+    id: 'forged', title: 'Public parks', license_id: 'CC-BY-4.0', bbox: [0, 0, 3, 3],
+    resources: [{ id: 'gis', format: 'GeoJSON', url: 'https://catalog.example.test/parks.geojson' }],
+  } }) }));
+  const candidates = await candidatesFromWeb({ url: 'https://catalog.example.test/info', title: 'Public parks', snippet: '' },
+    { title: 'Public parks', content: '[Catalog](https://external.example.test/dataset/forged)' }, [publisher], brief, profile, 1, { metadata });
+  const file = candidates.find((c) => c.distribution.protocol === 'HTTP')!;
+  expect(file.trustLevel).toBe('UNVERIFIED');
+  expect(file.checks.find((c) => c.id === 'publisher')).toMatchObject({ passed: false, level: 'L2',
+    evidence: 'https://external.example.test/api/3/action/package_show?id=forged' });
+  expect(file.modes).toEqual(['reference']);
 });
