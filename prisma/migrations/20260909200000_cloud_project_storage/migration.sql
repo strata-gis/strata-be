@@ -17,6 +17,7 @@ CREATE TABLE "projects" (
     "name" TEXT NOT NULL,
     "fingerprint" TEXT,
     "currentVersionId" TEXT,
+    "deletionRequestedAt" TIMESTAMP(3),
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
 
@@ -36,6 +37,7 @@ CREATE TABLE "project_versions" (
     "savedById" TEXT,
     "expiresAt" TIMESTAMP(3),
     "committedAt" TIMESTAMP(3),
+    "deletionRequestedAt" TIMESTAMP(3),
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
 
@@ -51,6 +53,10 @@ CREATE INDEX "projects_workspaceId_idx" ON "projects"("workspaceId");
 CREATE UNIQUE INDEX "project_versions_objectKey_key" ON "project_versions"("objectKey");
 
 CREATE INDEX "project_versions_projectId_uploadState_idx" ON "project_versions"("projectId", "uploadState");
+
+CREATE INDEX "project_versions_uploadState_expiresAt_idx" ON "project_versions"("uploadState", "expiresAt");
+
+CREATE INDEX "project_versions_deletionRequestedAt_idx" ON "project_versions"("deletionRequestedAt");
 
 CREATE UNIQUE INDEX "project_versions_projectId_version_key" ON "project_versions"("projectId", "version");
 

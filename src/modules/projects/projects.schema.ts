@@ -45,7 +45,7 @@ export const CreateProjectBody = Type.Object(
 export const CreateVersionBody = Type.Object(
   {
     sizeBytes: Type.Integer({ minimum: 1 }),
-    contentHash: Type.String({ minLength: 8, maxLength: 128 }),
+    contentHash: Type.String({ pattern: '^sha256:[a-f0-9]{64}$' }),
     mode: Type.Optional(ProjectSaveMode),
     bundledLayers: Type.Optional(Type.Array(LayerCard, { maxItems: 10000 })),
   },

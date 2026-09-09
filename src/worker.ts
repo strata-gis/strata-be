@@ -28,6 +28,8 @@ async function main(): Promise<void> {
   });
   await taskQueue.enqueue({ kind: 'discovery-reconcile', payload: {},
     taskId: `discovery-reconcile-${Math.floor(Date.now() / 60_000)}` });
+  await taskQueue.enqueue({ kind: 'projects-reconcile', payload: {},
+    taskId: `projects-reconcile-${Math.floor(Date.now() / 60_000)}` });
   process.stdout.write(`[tasks] bootstrap ok (driver=${config.TASK_QUEUE_DRIVER})\n`);
 }
 

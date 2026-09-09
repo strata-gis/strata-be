@@ -64,6 +64,7 @@ export function createTaskRoutes(deps: {
   processDataHubExtract: (task: DataHubExtractTask) => Promise<void>;
   processDataHubHarvest: (task: DataHubHarvestTask) => Promise<unknown>;
   runDiscoveryReconcile: () => Promise<void>;
+  runProjectsReconcile: () => Promise<void>;
   processDiscoveryStep: (task: { stepId: string }) => Promise<void>;
   processDiscoveryPack: (task: DiscoveryPackTask) => Promise<void>;
   processTreesDetect: (task: TreesDetectTask) => Promise<void>;
@@ -203,6 +204,11 @@ export function createTaskRoutes(deps: {
       schema: { tags: ['internal'], summary: 'Reconcile discovery leases, outbox and retention',
         body: EmptyTaskBody, response: { 200: TaskOkResponse } } },
     async () => { await deps.runDiscoveryReconcile(); return { ok: true }; });
+
+    app.post('/projects-reconcile', { preHandler: taskAuth, config: { rateLimit: false },
+      schema: { tags: ['internal'], summary: 'Reconcile project uploads and object retention',
+        body: EmptyTaskBody, response: { 200: TaskOkResponse } } },
+    async () => { await deps.runProjectsReconcile(); return { ok: true }; });
 
     app.post('/discovery-step', { preHandler: taskAuth, config: { rateLimit: false },
       schema: { tags: ['internal'], summary: 'Process a persisted discovery step',

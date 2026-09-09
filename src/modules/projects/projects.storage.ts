@@ -1,6 +1,8 @@
 import { Storage } from '@google-cloud/storage';
 import type { AppConfig } from '../../core/config.js';
 import { badGateway } from '../../core/errors.js';
+import { digestReadable } from '../../core/object-digest.js';
+import { Readable } from 'node:stream';
 
 /**
  * Object-store seam for "save project to cloud". Reuses DATAHUB_STORAGE_DRIVER and the Data Hub
@@ -22,12 +24,13 @@ export interface SignedDownload {
 export interface StorageObjectHead {
   exists: boolean;
   sizeBytes: number;
+  sha256?: string;
 }
 
 export interface ProjectObjectStore {
   signUpload(input: { key: string; contentType: string; maxBytes: number }): Promise<SignedUpload>;
   signDownload(input: { key: string }): Promise<SignedDownload>;
-  headObject(key: string): Promise<StorageObjectHead>;
+  inspectObject(key: string, maxBytes: number): Promise<StorageObjectHead>;
   deleteObject(key: string): Promise<void>;
 }
 
@@ -37,27 +40,32 @@ function expiresAt(ttlSeconds: number): string {
   return new Date(Date.now() + ttlSeconds * 1000).toISOString();
 }
 
-export function createLocalProjectObjectStore(config: AppConfig): ProjectObjectStore {
-  const objects = new Map<string, number>();
+export function createLocalProjectObjectStore(config: AppConfig) {
+  const objects = new Map<string, Buffer>();
   return {
-    async signUpload({ key, contentType, maxBytes }) {
-      objects.set(key, maxBytes);
+    async signUpload({ key, contentType }: { key: string; contentType: string; maxBytes: number }) {
       return {
         url: `${LOCAL_HOST}/${encodeURI(key)}?upload=1`,
-        method: 'PUT',
-        headers: { 'content-type': contentType, 'x-goog-content-length-range': `0,${maxBytes}` },
+        method: 'PUT' as const,
+        headers: { 'content-type': contentType },
         expiresAt: expiresAt(config.PROJECT_UPLOAD_URL_TTL),
       };
     },
-    async signDownload({ key }) {
+    async signDownload({ key }: { key: string }) {
       return { url: `${LOCAL_HOST}/${encodeURI(key)}?download=1`, expiresAt: expiresAt(config.PROJECT_DOWNLOAD_URL_TTL) };
     },
-    async headObject(key) {
-      const sizeBytes = objects.get(key);
-      return sizeBytes === undefined ? { exists: false, sizeBytes: 0 } : { exists: true, sizeBytes };
+    async inspectObject(key: string, maxBytes: number) {
+      const content = objects.get(key);
+      if (!content) return { exists: false, sizeBytes: 0 };
+      const digest = await digestReadable(Readable.from(content), maxBytes);
+      return { exists: true, ...digest };
     },
-    async deleteObject(key) {
+    async deleteObject(key: string) {
       objects.delete(key);
+    },
+    async putForTest(key: string, content: Buffer) {
+      if (objects.has(key)) throw new Error('Object already exists');
+      objects.set(key, content);
     },
   };
 }
@@ -68,21 +76,20 @@ export function createGcsProjectObjectStore(config: AppConfig): ProjectObjectSto
   const expiresMs = (ttlSeconds: number): number => Date.now() + ttlSeconds * 1000;
 
   return {
-    async signUpload({ key, contentType, maxBytes }) {
+    async signUpload({ key, contentType }) {
       const expires = expiresMs(config.PROJECT_UPLOAD_URL_TTL);
-      const lengthRange = `0,${maxBytes}`;
       try {
         const [url] = await bucket.file(key).getSignedUrl({
           version: 'v4',
           action: 'write',
           expires,
           contentType,
-          extensionHeaders: { 'x-goog-content-length-range': lengthRange },
+          queryParams: { ifGenerationMatch: '0' },
         });
         return {
           url,
           method: 'PUT',
-          headers: { 'content-type': contentType, 'x-goog-content-length-range': lengthRange },
+          headers: { 'content-type': contentType },
           expiresAt: new Date(expires).toISOString(),
         };
       } catch {
@@ -98,11 +105,18 @@ export function createGcsProjectObjectStore(config: AppConfig): ProjectObjectSto
         throw badGateway('Storage download signing failed', 'storage_sign_failed');
       }
     },
-    async headObject(key) {
+    async inspectObject(key, maxBytes) {
       try {
-        const [metadata] = await bucket.file(key).getMetadata();
-        return { exists: true, sizeBytes: Number(metadata.size ?? 0) };
+        const file = bucket.file(key);
+        const [metadata] = await file.getMetadata();
+        const metadataSize = Number(metadata.size ?? 0);
+        if (metadataSize > maxBytes) {
+          return { exists: true, sizeBytes: metadataSize };
+        }
+        const digest = await digestReadable(file.createReadStream(), maxBytes);
+        return { exists: true, ...digest };
       } catch (error) {
+        if ((error as { isAppError?: boolean }).isAppError) throw error;
         if ((error as { code?: number }).code === 404) {
           return { exists: false, sizeBytes: 0 };
         }

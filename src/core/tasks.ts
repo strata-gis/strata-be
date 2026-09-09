@@ -65,6 +65,7 @@ export type TaskKind =
   | 'discovery-pack'
   | 'discovery-step'
   | 'discovery-reconcile'
+  | 'projects-reconcile'
   | 'trees-detect'
   | 'chat-retention';
 
@@ -80,6 +81,7 @@ export type TaskPayloadByKind = {
   'discovery-pack': DiscoveryPackTask;
   'discovery-step': { stepId: string };
   'discovery-reconcile': Record<string, never>;
+  'projects-reconcile': Record<string, never>;
   'trees-detect': TreesDetectTask;
   'chat-retention': ChatRetentionTask;
 };
@@ -112,6 +114,7 @@ const TASK_PATHS: Record<TaskKind, string> = {
   'discovery-pack': '/internal/tasks/discovery-pack',
   'discovery-step': '/internal/tasks/discovery-step',
   'discovery-reconcile': '/internal/tasks/discovery-reconcile',
+  'projects-reconcile': '/internal/tasks/projects-reconcile',
   'trees-detect': '/internal/tasks/trees-detect',
   'chat-retention': '/internal/tasks/chat-retention',
 };

@@ -1,7 +1,8 @@
-import { badRequest, forbidden, notFound, paymentRequired } from '../../core/errors.js';
+import { badRequest, conflict, forbidden, notFound, paymentRequired } from '../../core/errors.js';
 import { toJsonValue } from '../../core/json.js';
 import type { AppConfig } from '../../core/config.js';
 import type { UserContext } from '../auth/auth.types.js';
+import type { WorkspaceAuthorizer } from '../workspaces/workspaces.authorizer.js';
 import type { ProjectObjectStore } from './projects.storage.js';
 import type { ProjectsRepository } from './projects.repository.js';
 
@@ -73,8 +74,9 @@ export function createProjectsService(deps: {
   repo: ProjectsRepository;
   storage: ProjectObjectStore;
   config: AppConfig;
+  authorizeWorkspace: WorkspaceAuthorizer;
 }) {
-  const { repo, storage, config } = deps;
+  const { repo, storage, config, authorizeWorkspace } = deps;
 
   async function requireOwnedProject(user: UserContext, id: string): Promise<ProjectRow> {
     const project = await repo.findOwnedProject(user.id, id);
@@ -87,24 +89,12 @@ export function createProjectsService(deps: {
     if (!account) throw forbidden('Account not provisioned', 'account_missing');
     const plan = await repo.findPlan(account.tier);
     if (!plan) throw new Error(`Plan not configured for tier ${account.tier}`);
-    return { account, plan };
-  }
-
-  async function pruneRetention(projectId: string, userId: string, keep: number): Promise<void> {
-    if (keep <= 0) return;
-    const committed = await repo.listCommittedVersionsDesc(projectId);
-    const stale = committed.slice(keep) as VersionRow[];
-    let reclaimed = 0;
-    for (const version of stale) {
-      await storage.deleteObject(version.objectKey);
-      await repo.deleteVersion(version.id);
-      reclaimed += Number(version.sizeBytes);
-    }
-    await repo.decrementAccountStorage(userId, reclaimed);
+    return { account, plan, quotaBytes: BigInt(plan.storageQuotaMiB) * BigInt(MIB) };
   }
 
   return {
     async create(user: UserContext, input: { name: string; workspaceId?: string; fingerprint?: string }) {
+      if (input.workspaceId) await authorizeWorkspace(user, input.workspaceId, 'write');
       const project = await repo.createProject({
         ownerId: user.id,
         workspaceId: input.workspaceId,
@@ -129,35 +119,39 @@ export function createProjectsService(deps: {
       if (mode === 'HEAVY') {
         throw badRequest('Heavy (bundled-data) saves are not available yet', 'heavy_save_unavailable');
       }
-      if (input.bundledLayers && input.bundledLayers.some(hasForbiddenLayerContent)) {
+      if (input.sizeBytes > config.PROJECT_MAX_LIGHT_BYTES) {
+        throw badRequest('Project file exceeds the LIGHT save limit', 'project_too_large');
+      }
+      if (input.bundledLayers?.some(hasForbiddenLayerContent)) {
         throw badRequest('Layer cards must be metadata-only', 'layer_content_forbidden');
       }
 
-      const { account, plan } = await requirePlan(user.id);
-      const quotaBytes = plan.storageQuotaMiB * MIB;
-      if (quotaBytes <= 0) {
+      const { plan, quotaBytes } = await requirePlan(user.id);
+      if (plan.storageQuotaMiB <= 0) {
         throw forbidden('Cloud project save is not available on your plan', 'cloud_save_not_available');
       }
-      if (Number(account.storageUsedBytes) + input.sizeBytes > quotaBytes) {
-        throw paymentRequired('Storage quota exceeded', 'storage_quota_exceeded');
-      }
-
-      const version = await repo.nextVersionNumber(project.id);
-      const objectKey = `projects/${user.id}/${project.id}/v${version}.qgz`;
       const expiresAt = new Date(Date.now() + config.PROJECT_UPLOAD_URL_TTL * 1000);
-      const row = (await repo.createPendingVersion({
+      const reserved = await repo.reservePendingVersion({
+        ownerId: user.id,
         projectId: project.id,
-        version,
-        objectKey,
+        quotaBytes,
         sizeBytes: input.sizeBytes,
         contentHash: input.contentHash,
         mode,
         bundledLayers: input.bundledLayers ? toJsonValue(input.bundledLayers) : undefined,
-        savedById: user.id,
         expiresAt,
-      })) as VersionRow;
+      });
+      if (reserved.status === 'quota_exceeded') {
+        throw paymentRequired('Storage quota exceeded', 'storage_quota_exceeded');
+      }
+      if (reserved.status === 'not_found') throw notFound('Project not found', 'project_not_found');
 
-      const upload = await storage.signUpload({ key: objectKey, contentType: OBJECT_CONTENT_TYPE, maxBytes: input.sizeBytes });
+      const row = reserved.version as VersionRow;
+      const upload = await storage.signUpload({
+        key: row.objectKey,
+        contentType: OBJECT_CONTENT_TYPE,
+        maxBytes: input.sizeBytes,
+      });
       return { version: toVersionSummary(row), upload };
     },
 
@@ -165,27 +159,44 @@ export function createProjectsService(deps: {
       const project = await requireOwnedProject(user, id);
       const version = (await repo.findVersion(project.id, versionId)) as VersionRow | null;
       if (!version) throw notFound('Project version not found', 'version_not_found');
-
       if (version.uploadState === 'COMMITTED') {
-        return { project: toProject(await requireOwnedProject(user, id)), version: toVersionSummary(version) };
+        return { project: toProject(project), version: toVersionSummary(version) };
+      }
+      if (version.uploadState !== 'PENDING') {
+        throw conflict('Project version is no longer uploadable', 'version_not_pending');
       }
 
-      const head = await storage.headObject(version.objectKey);
-      if (!head.exists) {
-        throw badRequest('No uploaded object found for this version', 'upload_not_found');
+      const inspected = await storage.inspectObject(version.objectKey, config.PROJECT_MAX_LIGHT_BYTES);
+      if (!inspected.exists) throw badRequest('No uploaded object found for this version', 'upload_not_found');
+      if (inspected.sizeBytes !== Number(version.sizeBytes)) {
+        throw badRequest('Uploaded object size does not match the reservation', 'upload_size_mismatch');
+      }
+      if (inspected.sha256 !== version.contentHash.slice('sha256:'.length)) {
+        throw badRequest('Uploaded object hash does not match the reservation', 'upload_hash_mismatch');
       }
 
-      const committed = (await repo.commitVersion({
+      const { plan, quotaBytes } = await requirePlan(user.id);
+      const result = await repo.commitVersion({
         projectId: project.id,
         versionId,
         ownerUserId: user.id,
-        sizeBytes: head.sizeBytes,
-      })) as VersionRow;
+        quotaBytes,
+        expectedSizeBytes: version.sizeBytes,
+      });
+      if (result.status === 'quota_exceeded') {
+        throw paymentRequired('Storage quota exceeded', 'storage_quota_exceeded');
+      }
+      if (result.status === 'not_found') throw notFound('Project version not found', 'version_not_found');
+      if (result.status === 'unavailable' || result.status === 'size_changed') {
+        throw conflict('Project version changed during commit', 'version_commit_conflict');
+      }
+      if (result.status === 'retry') throw conflict('Project version commit must be retried', 'version_commit_retry');
 
-      const { plan } = await requirePlan(user.id);
-      await pruneRetention(project.id, user.id, plan.maxVersionsRetained);
-
-      return { project: toProject(await requireOwnedProject(user, id)), version: toVersionSummary(committed) };
+      await repo.markRetentionCandidates(project.id, plan.maxVersionsRetained);
+      return {
+        project: toProject(await requireOwnedProject(user, id)),
+        version: toVersionSummary(result.version as VersionRow),
+      };
     },
 
     async listVersions(user: UserContext, id: string) {
@@ -212,15 +223,10 @@ export function createProjectsService(deps: {
     },
 
     async remove(user: UserContext, id: string) {
-      const project = await requireOwnedProject(user, id);
-      const versions = (await repo.listVersions(project.id)) as VersionRow[];
-      let reclaimed = 0;
-      for (const version of versions) {
-        await storage.deleteObject(version.objectKey);
-        if (version.uploadState === 'COMMITTED') reclaimed += Number(version.sizeBytes);
+      await requireOwnedProject(user, id);
+      if (!(await repo.requestProjectDeletion(user.id, id))) {
+        throw notFound('Project not found', 'project_not_found');
       }
-      await repo.deleteProject(user.id, id);
-      await repo.decrementAccountStorage(user.id, reclaimed);
       return { success: true };
     },
   };

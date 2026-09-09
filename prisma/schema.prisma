@@ -1289,6 +1289,7 @@ model Project {
   fingerprint      String? // sha1 of the project root (mirrors Workspace.fingerprint), for dedupe
   currentVersionId String?         @unique
   currentVersion   ProjectVersion? @relation("ProjectCurrentVersion", fields: [currentVersionId], references: [id], onDelete: SetNull)
+  deletionRequestedAt DateTime?
 
   versions ProjectVersion[] @relation("ProjectVersions")
 
@@ -1315,6 +1316,7 @@ model ProjectVersion {
   savedById     String?
   expiresAt     DateTime? // when a PENDING upload window lapses
   committedAt   DateTime?
+  deletionRequestedAt DateTime?
 
   currentOf Project? @relation("ProjectCurrentVersion")
 
@@ -1323,5 +1325,7 @@ model ProjectVersion {
 
   @@unique([projectId, version])
   @@index([projectId, uploadState])
+  @@index([uploadState, expiresAt])
+  @@index([deletionRequestedAt])
   @@map("project_versions")
 }

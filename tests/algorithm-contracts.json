@@ -104,6 +104,14 @@
       "integrationFile": "tests/integration/trees.routes.test.ts",
       "integrationTest": "records cadastre usage in the job quality report",
       "expected": "Cadastre URLs are passed into the worker and recorded on the GeoJSON provenance."
+    },
+    {
+      "algorithmId": "projects.presigned_integrity.v1",
+      "unitFile": "tests/unit/projects.storage.test.ts",
+      "unitTest": "does not create an object until the client upload is represented explicitly",
+      "integrationFile": "tests/integration/projects.routes.test.ts",
+      "integrationTest": "requires an explicit upload and completes the owner-isolated LIGHT handshake",
+      "expected": "A project version commits only after exact size and SHA-256 verification, and concurrent completion charges storage once."
     }
   ]
 }

@@ -97,6 +97,7 @@ import { createTreesRoutes } from './modules/trees/trees.routes.js';
 import { createTreesService } from './modules/trees/trees.service.js';
 import { createLocalTestTreesRunner, createPythonTreesRunner, type TreesPipelineRunner } from './modules/trees/trees.pipeline.js';
 import { createProjectsRepository } from './modules/projects/projects.repository.js';
+import { createProjectsReconciler } from './modules/projects/projects.reconciler.js';
 import { createProjectsRoutes } from './modules/projects/projects.routes.js';
 import { createProjectsService } from './modules/projects/projects.service.js';
 import { createProjectObjectStore, type ProjectObjectStore } from './modules/projects/projects.storage.js';
@@ -310,10 +311,16 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
   const enterpriseService = createEnterpriseService({ repo: createEnterpriseRepository(prisma) });
   const publicApiService = createPublicApiService({ repo: createPublicApiRepository(prisma), taskQueue });
   const projectObjectStore = deps.projectObjectStore ?? createProjectObjectStore(config);
+  const projectsRepository = createProjectsRepository(prisma);
   const projectsService = createProjectsService({
-    repo: createProjectsRepository(prisma),
+    repo: projectsRepository,
     storage: projectObjectStore,
     config,
+    authorizeWorkspace,
+  });
+  const runProjectsReconcile = createProjectsReconciler({
+    repo: projectsRepository,
+    storage: projectObjectStore,
   });
 
   const stripe =
@@ -374,6 +381,7 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
       processDiscoveryPack: discoveryService.processPack,
       processDiscoveryStep: discoveryService.processStep,
       runDiscoveryReconcile: discoveryService.reconcile,
+      runProjectsReconcile,
       processTreesDetect: treesService.processDetect,
       runChatRetention: createChatRetentionRunner({
         chatService,
