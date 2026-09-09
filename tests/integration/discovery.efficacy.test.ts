@@ -26,6 +26,11 @@ async function preview(profile: ProfileId) {
 
 describe('discovery efficacy through real Fastify, PostgreSQL, workers and GDAL', () => {
   for (const profile of Object.keys(expectedProfiles) as ProfileId[]) {
+    it(`${profile}: park boundaries cannot replace the required administrative boundary`, async () => {
+      await prisma.catalogRecord.updateMany({ where: { externalId: 'fixture-01' }, data: { title: 'Public parks boundaries' } });
+      const plan = await preview(profile);
+      expect(plan.coverage).toMatchObject({ complete: false, missing: ['boundary'] });
+    });
     it(`${profile}: finds every required theme and delivers exactly the approved datasets`, async () => {
       const plan = await preview(profile);
       expect(plan.coverage).toMatchObject({ complete: true, covered: [...expectedProfiles[profile]], missing: [] });

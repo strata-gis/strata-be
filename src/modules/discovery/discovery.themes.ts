@@ -36,8 +36,11 @@ export function matchThemes(text: string, requested: string[], subject = text): 
   const title = subject.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
   const censusGeometry = /(?:sezion[ei]|are[ae]|unit[ae]|zon[ae]).{0,30}(?:censiment|censuar)|census (?:tracts|areas|boundaries)/u.test(title)
     && !/(?:^|:\s*)(?:popolazione|population)|resident|abitant|densit|contegg|population counts/u.test(title);
+  const nonAdministrativeBoundary = /\bparco\b|\bparchi\b|\bparks?\b|protected|protett|catast|cadastr|parcel|census|censiment|censuar|proprieta/u.test(title)
+    && !/amministrativ|administrativ|comunal|municipal/u.test(title);
   if (/elezion|referendum|risultati elettoral/u.test(normalized)) return [];
   return requested.filter((theme) => THEME_PATTERNS[theme]?.test(normalized)
+    && !(theme === 'boundary' && nonAdministrativeBoundary)
     && !(theme === 'thermal' && /impiant|caldai|stagione termica/u.test(normalized))
     && !(theme === 'cadastre' && /impiant/u.test(normalized))
     && !(theme === 'population' && censusGeometry)

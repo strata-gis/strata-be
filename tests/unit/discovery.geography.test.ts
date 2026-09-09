@@ -15,6 +15,13 @@ const places: PlaceIndex = { version: 'synthetic', sourceUrl: 'https://example.t
   { code: '000002', name: 'Second Town', aliases: [], provinceCode: '001', province: 'Second Province', regionCode: '01', region: 'Second Region', bbox: [10, 10, 13, 13] },
 ] };
 const brief = { bbox: [1, 1, 2, 2], aoi: { code: '000001' } } as DiscoveryBrief;
+it('does not substitute park or parcel boundaries for administrative boundaries', () => {
+  expect(matchThemes('Public parks boundaries', ['boundary', 'public_green'])).toEqual(['public_green']);
+  expect(matchThemes('Confini del Parco Regionale', ['boundary'])).toEqual([]);
+  expect(matchThemes('Cadastral parcel boundaries', ['boundary', 'cadastre'])).toEqual(['cadastre']);
+  expect(matchThemes('Census boundaries', ['boundary'])).toEqual([]);
+  expect(matchThemes('Municipal boundaries near protected parks', ['boundary'])).toEqual(['boundary']);
+});
 it('does not mistake census-area geometry with a broad population tag for demographic observations', () => {
   expect(matchThemes('Localizzazione sezioni di Censimento 2011 popolazione', ['population'], 'Localizzazione sezioni di Censimento 2011')).toEqual([]);
   expect(matchThemes('Aree di Censimento popolazione', ['population'], 'Aree di Censimento')).toEqual([]);
