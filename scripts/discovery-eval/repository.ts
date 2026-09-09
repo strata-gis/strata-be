@@ -25,6 +25,7 @@ export function evaluationRepository(prisma: Database) {
         endpoints: { select: { id: true, protocol: true, url: true, healthStatus: true } } } });
     },
     async coldCatalog() {
+      await prisma.catalogQuery.deleteMany();
       await prisma.catalogRecord.deleteMany({ where: { dataSource: { slug: { not: 'istat-confini-2026' } } } });
       await prisma.catalogHarvest.deleteMany();
     },

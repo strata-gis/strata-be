@@ -3,6 +3,7 @@ import { BlockList, isIP } from 'node:net';
 import { request as httpRequest, type IncomingMessage } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { setTimeout as delay } from 'node:timers/promises';
+import { publicHttpMetrics } from './public-http-metrics.js';
 
 const denied = new BlockList();
 for (const [address, prefix] of [['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8],
@@ -58,6 +59,9 @@ async function open(url: URL, options: PublicRequestOptions): Promise<IncomingMe
   const { host, addresses } = await publicDestination(url.href, options.signal);
   const address = addresses[0]!;
   const release = await acquire(host);
+  const metrics = publicHttpMetrics.getStore();
+  const started = performance.now();
+  if (metrics) metrics.requests++;
   return new Promise((resolve, reject) => {
     const req = (url.protocol === 'https:' ? httpsRequest : httpRequest)(url, {
       method: options.method ?? 'GET', headers: { 'accept-encoding': 'identity', ...options.headers },
@@ -66,7 +70,15 @@ async function open(url: URL, options: PublicRequestOptions): Promise<IncomingMe
       lookup: (_hostname, lookupOptions, callback) => lookupOptions.all
         ? callback(null, [address]) : callback(null, address.address, address.family),
     }, (response) => {
-      response.once('close', () => { clearTimeout(timer); release(); });
+      const socket = response.socket;
+      response.once('close', () => {
+        if (metrics) {
+          metrics.receivedSocketBytes += socket?.bytesRead ?? 0;
+          metrics.responseMs += Math.round(performance.now() - started);
+          if ((response.statusCode ?? 500) >= 400) metrics.failedResponses++;
+        }
+        clearTimeout(timer); release();
+      });
       resolve(response);
     });
     const timer = setTimeout(() => req.destroy(new Error('Public request timeout')), options.timeoutMs ?? 30_000);

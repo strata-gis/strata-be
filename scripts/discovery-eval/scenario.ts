@@ -45,6 +45,15 @@ export async function evaluateScenario(runtime: EvaluationRuntime, scenario: Sce
     const plan = response.body;
     result.searchMs = Math.round(performance.now() - searchStart);
     result.plan = plan;
+    const diagnostics = object(plan.diagnostics);
+    const candidates = array(plan.candidates).map(object);
+    result.metrics = { http: diagnostics.http, probeBytesRead: diagnostics.probeBytesRead,
+      cachedHarvests: array(diagnostics.harvests).map(object).filter((h) => object(h.result).cached === true).length,
+      totalHarvests: array(diagnostics.harvests).length, catalogsIncomplete: diagnostics.catalogsIncomplete,
+      selectable: candidates.filter((c) => array(c.modes).some((m) => m !== 'reference')).length,
+      incompatibleSelectable: candidates.filter((c) => c.spatialStatus === 'incompatible' && array(c.modes).some((m) => m !== 'reference')).length,
+      tabularSelectable: candidates.filter((c) => object(c.content).kind === 'table' && array(c.modes).some((m) => m !== 'reference')).length,
+      stopReason: diagnostics.stopReason };
     result.operations = await runtime.repo.planSteps(String(plan.id));
     checks.terminalPlan = ['SUCCEEDED', 'PARTIAL'].includes(String(plan.status));
     checks.searchBudgetRespected = Number(object(plan.budget).creditsCharged) <= payload.maxCredits;
@@ -74,7 +83,8 @@ async function acquireSelection(runtime: EvaluationRuntime, plan: Json, output: 
   if (!chosen.length) return { status: 'NOT_EXERCISED', reason: 'No verified downloadable candidate fits the test cap' };
   const start = performance.now();
   const payload = { planId: plan.id, planVersion: plan.version, maxCredits: 32, agent_mode: 'auto_edit',
-    selection: chosen.map(c => ({ candidateId: c.id, mode: 'file', maxBytes: 16 * 1_048_576 })) };
+    selection: chosen.map(c => ({ candidateId: c.id, mode: 'file', maxBytes: 16 * 1_048_576,
+      allowUnverifiedContent: c.content?.status === 'unverified' })) };
   const key = randomUUID();
   const created = await runtime.call('/v1/discovery/runs', payload, key);
   assert.equal(created.status, 202, JSON.stringify(created.body));

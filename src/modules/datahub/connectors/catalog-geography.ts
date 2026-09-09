@@ -33,7 +33,7 @@ export function ckanGeography(record: Record<string, unknown>) {
   const spatial = decoded(fields.spatial);
   const refs = [fields.geographical_geonames_url, fields.geographical_name, fields.administrative_code,
     fields.istat_code, fields.codice_istat, fields.territory, typeof spatial === 'string' ? spatial : undefined,
-    ...array(fields.spatial_coverage).flatMap((v) => [object(v).uri, object(v).label])];
+    ...array(decoded(fields.spatial_coverage)).flatMap((v) => [object(v).uri, object(v).label])];
   return { bbox: metadataEnvelope(record.bbox) ?? metadataEnvelope(spatial),
     administrativeReferences: refs.map(string).filter((v): v is string => Boolean(v)),
     publisher: { name: string(fields.publisher_name) ?? string(object(fields.organization).title),

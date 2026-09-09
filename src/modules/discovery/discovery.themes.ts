@@ -1,7 +1,7 @@
 export const THEME_SEARCH_TERMS: Record<string, string[]> = {
   boundary: ['confini', 'confine', 'limiti amministrativi', 'boundary', 'boundaries'],
   public_green: ['verde pubblico', 'parchi', 'giardini', 'public green', 'public parks'], accessible_green: ['verde accessibile', 'parchi pubblici', 'accessible green'],
-  trees: ['alberi', 'alberature', 'censimento arboreo', 'tree inventory'], ortho: ['ortofoto', 'orthophoto', 'orthoimagery'],
+  trees: ['alberi', 'alberate', 'alberature', 'censimento arboreo', 'tree inventory'], ortho: ['ortofoto', 'orthophoto', 'orthoimagery'],
   land_cover: ['uso del suolo', 'land cover', 'impermeabili', 'impermeabilità', 'impervious'], canopy: ['copertura arborea', 'canopy', 'tree cover'],
   optical: ['sentinel', 'landsat', 'ottiche', 'optical'], thermal: ['immagini termiche', 'thermal', 'surface temperature', 'tirs'],
   population: ['popolazione', 'population', 'demografia'], pedestrian: ['pedonale', 'pedestrian'],
@@ -19,7 +19,7 @@ export const THEME_PATTERNS: Record<string, RegExp> = {
   public_green: /verde pubblic|parchi pubblic|giardini pubblic|public green|public parks/u,
   accessible_green: /verde accessibil|parchi pubblic|accessible green|public parks/u,
   pedestrian: /pedonal|pedestrian|walking network/u,
-  trees: /censimento.{0,12}arbor|censimento.{0,12}alber|localizzazione.{0,12}alber|tree inventory|alberature/u,
+  trees: /censimento.{0,12}arbor|censimento.{0,12}alber|localizzazione.{0,12}alber|tree inventory|alberature|alberate|alberi in manutenzione/u,
   ortho: /ortofoto|orthophoto|orthoimagery/u,
   canopy: /canopy|copertura arborea|tree.?cover/u,
   optical: /sentinel.?2|landsat|multispectral|ottich|optical/u,

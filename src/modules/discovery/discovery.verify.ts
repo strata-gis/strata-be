@@ -27,15 +27,20 @@ export function createCandidateVerifier(options: { localTest?: boolean; signal?:
       candidate.content = { kind: 'service', status: found ? 'identified' : 'rejected', bytesRead: 0, reason: 'Capabilities identifier check' };
       return found;
     }
-    if (d.protocol !== 'HTTP') return false;
+    if (d.protocol !== 'HTTP') {
+      if (/\b(csv|xlsx?|parquet|json)\b/iu.test(`${d.format ?? ''} ${d.url}`) && !/geojson/iu.test(`${d.format ?? ''} ${d.url}`)) {
+        candidate.content = { kind: 'table', status: 'unverified', bytesRead: 0, reason: 'Declared tabular reference; requires geographic join' };
+      }
+      return false;
+    }
     const response = await openPublicStream(d.url, { method: 'HEAD', signal: options.signal });
     try {
       const contentType = response.headers['content-type'] ?? '';
       const size = Number(response.headers['content-length']);
-      if (size > 0 && Number.isSafeInteger(size)) candidate.estimatedBytes = size;
-      const reachable = response.statusCode === 200;
+      if (response.statusCode === 200 && size > 0 && Number.isSafeInteger(size)) candidate.estimatedBytes = size;
+      const reachable = response.statusCode === 200 || response.statusCode === 405 || response.statusCode === 501;
       if (!reachable) return false;
-      if (/text\/html/iu.test(contentType)) candidate.content = { kind: 'unknown', status: 'rejected', bytesRead: 0, reason: 'HTML landing page' };
+      if (response.statusCode === 200 && /text\/html/iu.test(contentType)) candidate.content = { kind: 'unknown', status: 'rejected', bytesRead: 0, reason: 'HTML landing page' };
       else if (options.inspectContent !== false) {
         const etag = response.headers.etag;
         response.destroy();
