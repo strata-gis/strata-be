@@ -5,11 +5,13 @@ import { sourceQuery, type SourceFilters } from './datahub.search-query.js';
 import { asBbox, intersects } from './spatial.js';
 import { createHarvestRepository } from './harvest.repository.js';
 import { createDiscoveryRecordsRepository } from './discovery-records.repository.js';
+import { createCatalogQueryRepository } from './catalog-query.repository.js';
 
 export function createDataHubRepository(prisma: Database) {
   const discoveryRecords = createDiscoveryRecordsRepository(prisma);
   return {
     ...createHarvestRepository(prisma),
+    ...createCatalogQueryRepository(prisma),
     listSources() {
       return prisma.dataSource.findMany({
         where: { enabled: true },
@@ -20,6 +22,10 @@ export function createDataHubRepository(prisma: Database) {
 
     async findSourceMatches(query: string, limit: number, filters: SourceFilters = {}) {
       const { where, recordMatch } = sourceQuery(query, filters);
+      const membership: Prisma.CatalogRecordWhereInput = filters.scopedEndpointIds?.length ? { OR: [
+        { dataSourceEndpointId: { notIn: filters.scopedEndpointIds } },
+        { queryMembers: { some: { queryKey: { in: filters.queryKeys ?? [] } } } },
+      ] } : {};
       const bbox = asBbox(filters.bbox);
       const spatialMatch: Prisma.CatalogRecordWhereInput = bbox ? { OR: [
         { bbox: { equals: Prisma.DbNull } }, { bbox: { equals: Prisma.JsonNull } },
@@ -29,7 +35,7 @@ export function createDataHubRepository(prisma: Database) {
       const sources = await prisma.dataSource.findMany({
         where,
         include: {
-          endpoints: { where: { healthStatus: { not: 'UNAVAILABLE' } }, orderBy: { protocol: 'asc' } },
+          endpoints: { where: { healthReason: null, healthStatus: { not: 'UNAVAILABLE' } }, orderBy: { protocol: 'asc' } },
           catalogRecords: { where: { AND: [recordMatch, spatialMatch] }, take: filters.discovery ? 0 : 50,
             orderBy: filters.discovery ? [{ harvestedAt: 'desc' }, { externalId: 'asc' }] : { externalId: 'asc' } },
         },
@@ -45,7 +51,7 @@ export function createDataHubRepository(prisma: Database) {
       if (filters.discovery && filters.datasetTerms?.length) {
         const result = [];
         for (const source of selected) {
-          const loaded = await discoveryRecords(source.id, { AND: [recordMatch, spatialMatch] });
+          const loaded = await discoveryRecords(source.id, { AND: [recordMatch, spatialMatch, membership] });
           result.push({ ...source, catalogRecords: loaded.records, catalogTruncated: loaded.truncated });
         }
         return result;
@@ -61,6 +67,8 @@ export function createDataHubRepository(prisma: Database) {
         where: {
           id,
           dataSource: { enabled: true },
+          healthStatus: { not: 'UNAVAILABLE' },
+          healthReason: null,
           protocol: { in: ['CSW', 'CKAN', 'STAC', 'WFS', 'WMS'] },
         },
         include: { dataSource: true },

@@ -118,6 +118,7 @@ model User {
   discoveryPlans DiscoveryPlan[]
   discoveryRequests DiscoveryRequest[]
   discoveryReviews DiscoveryReview[]
+  catalogQueries CatalogQuery[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -439,10 +440,12 @@ model DataSourceEndpoint {
   version       String?
   healthStatus  DataEndpointHealth @default(UNKNOWN)
   lastCheckedAt DateTime?
+  healthReason  String?
 
   catalogRecords CatalogRecord[]
   dataJobs       DataJob[]
   harvest        CatalogHarvest?
+  queries        CatalogQuery[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -472,6 +475,7 @@ model CatalogRecord {
   expiresAt             DateTime?
 
   dataJobs DataJob[]
+  queryMembers CatalogQueryRecord[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1097,6 +1101,43 @@ model CatalogHarvest {
   error        String?
   updatedAt    DateTime @updatedAt
   @@map("catalog_harvests")
+}
+
+model CatalogQuery {
+  key          String @id
+  userId       String
+  user         User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspaceId  String?
+  endpointId   String
+  endpoint     DataSourceEndpoint @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+  input        Json
+  status       String @default("PENDING")
+  nextRequest  Json?
+  leaseToken   String?
+  leaseUntil   DateTime?
+  expiresAt    DateTime?
+  attempts     Int @default(0)
+  pageCount    Int @default(0)
+  recordCount  Int @default(0)
+  error        String?
+  members      CatalogQueryRecord[]
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  @@index([userId, workspaceId, endpointId])
+  @@index([expiresAt])
+  @@map("catalog_queries")
+}
+
+model CatalogQueryRecord {
+  queryKey String
+  query    CatalogQuery @relation(fields: [queryKey], references: [key], onDelete: Cascade)
+  recordId String
+  record   CatalogRecord @relation(fields: [recordId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@id([queryKey, recordId])
+  @@index([recordId])
+  @@map("catalog_query_records")
 }
 
 model DiscoveryPlan {

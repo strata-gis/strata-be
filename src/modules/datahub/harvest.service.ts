@@ -6,11 +6,15 @@ import type { TaskQueue } from '../../core/tasks.js';
 import type { DataHubRepository } from './datahub.repository.js';
 import { firstHarvestUrl, harvestPage } from './harvest.pages.js';
 import { asBbox } from './spatial.js';
+import { createCatalogQueryService } from './catalog-query.service.js';
+import type { CatalogQueryScope } from './catalog-query.types.js';
+import type { createCatalogQueryRepository } from './catalog-query.repository.js';
 
 const HARVESTABLE = new Set(['CSW', 'CKAN', 'STAC', 'WFS', 'WMS']);
 export function createHarvestService(deps: {
   repo: Pick<DataHubRepository, 'findHarvestableEndpoint' | 'upsertCatalogRecord'>
     & Partial<Pick<DataHubRepository, 'findHarvest' | 'claimHarvest' | 'checkpointHarvest' | 'finishHarvest' | 'refreshHarvestRecords'>>;
+    queryRepo?: ReturnType<typeof createCatalogQueryRepository>;
   taskQueue?: TaskQueue;
   fetcher?: typeof fetch;
 }) {
@@ -38,10 +42,13 @@ export function createHarvestService(deps: {
           taskId: `datahub-harvest-${endpoint.id}-${Math.floor(Date.now() / 300_000)}` });
       }
     },
-    async processHarvest(task: { endpointId: string; query?: string; datasetQuery?: string; bbox?: number[]; signal?: AbortSignal }) {
+    async processHarvest(task: { endpointId: string; query?: string; datasetQuery?: string; bbox?: number[]; signal?: AbortSignal; scope?: CatalogQueryScope }) {
       const endpoint = await deps.repo.findHarvestableEndpoint(task.endpointId);
       if (!endpoint) throw notFound('Harvestable endpoint not found', 'datahub_endpoint_not_found');
       const bbox = asBbox(task.bbox);
+      if (task.scope && deps.queryRepo && ['CKAN', 'STAC'].includes(endpoint.protocol)) return createCatalogQueryService(deps.queryRepo, deps.fetcher)({
+        ...task.scope, endpointId: endpoint.id, sourceId: endpoint.dataSourceId, endpointUrl: endpoint.url,
+        endpointVersion: endpoint.version, protocol: endpoint.protocol, bbox, datasetQuery: task.datasetQuery, signal: task.signal });
       // An AOI or thematic query is recorded in the user's plan, never as a complete shared harvest.
       const scoped = (endpoint.protocol === 'STAC' && Boolean(bbox)) || (endpoint.protocol === 'CKAN' && Boolean(task.datasetQuery));
       const token = randomUUID();
@@ -82,6 +89,7 @@ export function createHarvestService(deps: {
             recordCount++;
           }
           url = page.next;
+          if (page.nextRequest?.method === 'POST') throw new Error('POST catalog pagination requires a scoped query');
           if (!scoped) {
             const saved = await deps.repo.checkpointHarvest?.(endpoint.id, token, { nextUrl: url ?? null, pageCount, recordCount });
             if (saved?.count === 0) throw new Error('Catalog harvest lease lost');

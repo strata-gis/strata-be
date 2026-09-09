@@ -3,9 +3,10 @@ import { publicMetadata } from '../../core/public-http.js';
 import { parseCkanPackages, parseCswRecords, parseStacItems, parseWfsTypeNames, fakeHarvestRecords } from './connectors/catalog-harvest.js';
 import { array, object, string, type HarvestedRecord } from './connectors/catalog.types.js';
 import { descendants, parseCatalogXml } from './connectors/catalog.xml.js';
+import type { CatalogPageRequest } from './catalog-query.types.js';
 
 const PAGE_SIZE = 100;
-export interface HarvestPage { records: HarvestedRecord[]; next?: string; etag?: string; lastModified?: string; notModified?: boolean }
+export interface HarvestPage { records: HarvestedRecord[]; next?: string; nextRequest?: CatalogPageRequest; etag?: string; lastModified?: string; notModified?: boolean }
 export function firstHarvestUrl(endpoint: { url: string; protocol: string }, bbox?: number[], datasetQuery?: string) {
   if (endpoint.url.startsWith('local-test://')) return endpoint.url;
   const { protocol } = endpoint;
@@ -31,12 +32,15 @@ export function firstHarvestUrl(endpoint: { url: string; protocol: string }, bbo
 }
 export async function harvestPage(url: string, protocol: string, options: {
   signal?: AbortSignal; fetcher?: typeof fetch; etag?: string | null; lastModified?: string | null; endpointUrl: string;
+  method?: 'GET' | 'POST'; body?: Record<string, unknown>;
 }): Promise<HarvestPage> {
   if (url.startsWith('local-test://')) return { records: fakeHarvestRecords(url, protocol) };
   const headers: Record<string, string> = {};
   if (options.etag) headers['if-none-match'] = options.etag;
   if (options.lastModified) headers['if-modified-since'] = options.lastModified;
-  const response = options.fetcher ? await fixtureResponse(options.fetcher, url, headers) : await publicMetadata(url, { headers, signal: options.signal });
+  if (options.method === 'POST') headers['content-type'] = 'application/json';
+  const request = { headers, method: options.method, body: options.body ? JSON.stringify(options.body) : undefined, signal: options.signal };
+  const response = options.fetcher ? await fixtureResponse(options.fetcher, url, request) : await publicMetadata(url, request);
   if (response.status === 304) return { records: [], notModified: true };
   if (response.status < 200 || response.status >= 300) throw new Error(`${protocol} harvest HTTP ${response.status}`);
   const metadata = { etag: string(response.headers.etag), lastModified: string(response.headers['last-modified']) };
@@ -59,11 +63,14 @@ export async function harvestPage(url: string, protocol: string, options: {
     return { records: parseCkanPackages(payload), next: offset < Number(result.count) && array(result.results).length > 0 ? target.href : undefined };
   }
   const next = array(payload.links).map(object).find((link) => link.rel === 'next');
-  if (next?.method && next.method !== 'GET') throw new Error('STAC next page requires unsupported method; catalog is incomplete');
-  return { records: parseStacItems(payload), next: typeof next?.href === 'string' ? new URL(next.href, url).href : undefined };
+  if (next?.method && !['GET', 'POST'].includes(String(next.method))) throw new Error('STAC next page method is unsupported');
+  const nextUrl = typeof next?.href === 'string' ? new URL(next.href, url).href : undefined;
+  return { records: parseStacItems(payload), next: nextUrl, nextRequest: nextUrl ? { url: nextUrl,
+    method: next?.method === 'POST' ? 'POST' : 'GET',
+    ...(next?.method === 'POST' ? { body: next.merge ? { ...options.body, ...object(next.body) } : object(next.body) } : {}) } : undefined };
 }
-async function fixtureResponse(fetcher: typeof fetch, url: string, headers: Record<string, string>) {
-  const response = await fetcher(url, { headers, signal: AbortSignal.timeout(30_000) });
+async function fixtureResponse(fetcher: typeof fetch, url: string, request: RequestInit) {
+  const response = await fetcher(url, { ...request, signal: request.signal ?? AbortSignal.timeout(30_000) });
   const chunks: Uint8Array[] = [];
   let size = 0;
   if (response.body) for await (const chunk of response.body) {

@@ -7,6 +7,8 @@ export interface SourceFilters {
   trustedOnly?: boolean;
   discovery?: boolean;
   datasetTerms?: string[];
+  scopedEndpointIds?: string[];
+  queryKeys?: string[];
 }
 
 export function sourceQuery(query: string, filters: SourceFilters = {}) {

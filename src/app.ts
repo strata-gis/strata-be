@@ -237,7 +237,7 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
   const webSearchProvider = createWebSearchProvider(config);
   const dataHubRepo = createDataHubRepository(prisma);
   const artifactStorage = deps.artifactStorage ?? createArtifactStorage(config);
-  const harvestService = createHarvestService({ repo: dataHubRepo, taskQueue });
+  const harvestService = createHarvestService({ repo: dataHubRepo, queryRepo: dataHubRepo, taskQueue });
   const discoveryRef: { current?: DiscoveryService } = {};
   const dataHubService = createDataHubService({
     repo: dataHubRepo,

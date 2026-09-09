@@ -4,6 +4,7 @@ import { allowedModelsForTier, CURATED_MODELS } from '../src/modules/pricing/cur
 import { DEFAULT_PRICING_CONSTANTS } from '../src/modules/pricing/pricing-converter.js';
 import { seedDiscovery } from './seed-discovery.js';
 import { loadRegistryCsv } from '../src/modules/datahub/registry.js';
+import { applyRegistryOverrides } from '../src/modules/datahub/registry-overrides.repository.js';
 
 /**
  * Seeds the tier catalog (`Plan`), the curated model catalog (`ModelPrice`), tool flat rates
@@ -153,6 +154,7 @@ async function main(): Promise<void> {
         update: { version },
       });
     }
+    await applyRegistryOverrides(prisma);
     await seedDiscovery(prisma);
     process.stdout.write(
       `[seed] upserted ${PLANS.length} plans, ${MODEL_PRICES.length} model prices, ${TOOL_PRICES.length} tool prices, ${AGENT_PRESETS.length} agent presets, ${registryRows.length} data sources\n`,

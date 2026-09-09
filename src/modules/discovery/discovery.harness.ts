@@ -9,6 +9,7 @@ import type { DiscoveryProfile } from './discovery.profiles.js';
 import { registryCandidates, rankCandidate, coverageFor, compareCandidates, type DiscoveryCandidate } from './discovery.candidates.js';
 import { createCandidateVerifier } from './discovery.verify.js';
 import { candidatesFromWeb } from './discovery.web-candidates.js';
+import { object } from '../datahub/connectors/catalog.types.js';
 
 const labels: Record<string, string> = { boundary: 'confini amministrativi', public_green: 'verde pubblico', trees: 'censimento arboreo',
   ortho: 'ortofoto', land_cover: 'uso suolo impermeabilità', canopy: 'copertura arborea', optical: 'immagini ottiche',
@@ -68,7 +69,8 @@ export function createDiscoveryHarness(deps: DiscoveryDeps) {
       const endpoints = sources.flatMap((source) => source.endpoints).filter((endpoint) => ['WFS', 'WMS', 'CSW', 'CKAN', 'STAC'].includes(endpoint.protocol));
       for (let offset = 0; offset < endpoints.length; offset += 4) await Promise.all(endpoints.slice(offset, offset + 4).map(async (endpoint) => {
         await operation(`harvest:${endpoint.id}`, 'harvest', 0, { endpointId: endpoint.id },
-          () => deps.harvestService!.processHarvest({ endpointId: endpoint.id, bbox: brief.bbox, datasetQuery, signal: controller.signal })).then((result) => {
+          () => deps.harvestService!.processHarvest({ endpointId: endpoint.id, bbox: brief.bbox, datasetQuery, signal: controller.signal,
+            scope: { userId: plan.userId, workspaceId: plan.workspaceId, profileId: profile.id, profileVersion: profile.version, requirements: profile.required } })).then((result) => {
             diagnostics.harvests.push({ endpointId: endpoint.id, result });
             if (result.status !== 'SUCCEEDED') diagnostics.catalogsIncomplete = true;
           }).catch((e) => {
@@ -77,7 +79,9 @@ export function createDiscoveryHarness(deps: DiscoveryDeps) {
           });
       }));
       const fresh = await deps.dataHubRepo.findSourceMatches('', 100, { territory: brief.territory,
-        bbox: brief.bbox, trustedOnly: brief.trustedOnly, discovery: true, datasetTerms });
+        bbox: brief.bbox, trustedOnly: brief.trustedOnly, discovery: true, datasetTerms,
+        scopedEndpointIds: endpoints.filter((e) => ['CKAN', 'STAC'].includes(e.protocol)).map((e) => e.id),
+        queryKeys: diagnostics.harvests.map((h) => object(h.result).queryKey).filter((k): k is string => typeof k === 'string') });
       const ranked = registryCandidates(fresh, brief, profile, prices.datahub_extract).map((c) => rankCandidate(c, profile))
         .sort(compareCandidates);
       diagnostics.catalogsIncomplete ||= fresh.some((source) => 'catalogTruncated' in source && source.catalogTruncated === true);
