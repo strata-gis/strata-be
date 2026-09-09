@@ -113,5 +113,7 @@ afterAll(async () => {
     await prisma.plan.update({ where: { tier: tier as 'FREE' | 'PRO' }, data: { allowedTools } });
   }
   await app?.close();
+  // This fixture owns the synthetic registry created after its initial truncate.
+  await prisma?.dataSource.deleteMany();
   await prisma?.$disconnect();
 });

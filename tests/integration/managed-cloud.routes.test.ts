@@ -58,7 +58,7 @@ beforeAll(async () => {
     purchaseUrl: TEST_PURCHASE_URL,
   });
   await prisma.$executeRawUnsafe(
-    'TRUNCATE TABLE users, events, organizations, rate_limit_buckets CASCADE',
+    'TRUNCATE TABLE users, events, organizations, rate_limit_buckets, data_sources CASCADE',
   );
   const res = await app.inject({
     method: 'POST',
