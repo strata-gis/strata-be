@@ -42,7 +42,7 @@ export function createDataHubRepository(prisma: Database) {
         return score(right.name) - score(left.name) || left.slug.localeCompare(right.slug);
       });
       const selected = ranked.slice(0, limit);
-      if (filters.discovery && filters.datasetTerms?.length) {
+      if (filters.discovery && !filters.sourcesOnly) {
         const result = [];
         for (const source of selected) {
           const loaded = await discoveryRecords(source.id, { AND: [recordMatch, spatialMatch] });
