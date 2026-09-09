@@ -5,6 +5,7 @@ import type { DiscoveryBrief } from './discovery.intent.js';
 import type { DiscoveryProfile } from './discovery.profiles.js';
 import { matchThemes } from './discovery.themes.js';
 import { assessGeography } from './discovery.geography.js';
+import { conflictingTerritorialHint } from './discovery.territory-hints.js';
 import { eligibleRequirements, type CandidateAssessment } from './discovery.assessment.js';
 
 export interface CandidateCheck { id: string; passed: boolean | null; reason: string; level: 'L0' | 'L1' | 'L2'; evidence?: string }
@@ -52,8 +53,10 @@ export function registryCandidates(sources: CandidateSource[],
       const trusted = ['OFFICIAL', 'CURATED'].includes(source.trustLevel);
       const fresh = !record.expiresAt || record.expiresAt > new Date();
       const geography = assessGeography(metadata, bbox, brief, trusted);
+      const territorialHint = geography.spatialStatus === 'unknown' ? conflictingTerritorialHint(metadata, record.title, brief) : undefined;
+      if (territorialHint) geography.spatialEvidence?.push({ kind: 'conflicting_territorial_hint', value: territorialHint });
       const period = object(metadata.observationPeriod);
-      const datasetId = stableId(`${source.id}|${record.dataSourceEndpointId ?? ''}|${record.externalId}`);
+      const datasetId = stableId(string(metadata.datasetUri) ?? `${source.id}|${record.dataSourceEndpointId ?? ''}|${record.externalId}`);
       result.push({ key: stableId(`${datasetId}|${d.url}|${d.id}`), datasetId, title, sourceId: source.id,
         sourceName: source.name, origin: 'registry', distribution: d, license, attribution: source.attribution,
         publisher: { name: string(object(metadata.publisher).name), identifier: string(object(metadata.publisher).identifier) },
@@ -63,6 +66,8 @@ export function registryCandidates(sources: CandidateSource[],
           { id: 'publisher', passed: trusted, level: 'L1', reason: trusted ? 'Curated publisher and catalog endpoint' : 'Publisher requires review', evidence: endpoint?.url },
           { id: 'license', passed: licenseKnown(license), level: 'L0', reason: licenseKnown(license) ? license : 'License requires verification' },
           { id: 'coverage', passed: geography.spatialStatus === 'unknown' ? null : geography.spatialStatus === 'covered', level: 'L0', reason: `Dataset geography: ${geography.spatialStatus}` },
+          ...(territorialHint ? [{ id: 'territory_review', passed: false, level: 'L2' as const,
+            reason: 'A municipal title or publisher conflicts with the AOI; authoritative dataset coverage must resolve this hint', evidence: territorialHint }] : []),
           { id: 'freshness', passed: fresh, level: 'L0', reason: fresh ? 'Catalog cache valid' : 'Metadata expired' },
           { id: 'protocol', passed: null, level: 'L0', reason: 'Distribution not checked yet', evidence: d.url },
         ], rank: 0, reasons: [], estimatedBytes: d.estimatedBytes,
@@ -92,8 +97,9 @@ export function rankCandidate(candidate: DiscoveryCandidate, profile: DiscoveryP
     && candidate.modes.some((m) => m !== 'reference') && candidate.content?.status !== 'unverified';
   const availableProtocol = candidate.distribution.protocol !== 'REFERENCE' && !candidate.distribution.access
     && (candidate.distribution.protocol === 'HTTP' || Boolean(candidate.distribution.typeName));
+  const formatHint = /geojson|gpkg|shp|geotiff/iu.test(`${candidate.distribution.format ?? ''} ${candidate.distribution.url}`) ? 25 : 0;
   candidate.rank = (candidate.spatialStatus === 'incompatible' ? -1_000_000 : 0) + (verified ? 100_000 : 0) + (availableProtocol ? 20_000 : 0) + requirements * 1000 + (passed('coverage') ? 10_000 : 0)
-    + recent + (candidate.trustLevel === 'OFFICIAL' ? 30 : 10) - Math.min(candidate.maxCredits, 20);
+    + recent + formatHint + (candidate.trustLevel === 'OFFICIAL' ? 30 : 10) - Math.min(candidate.maxCredits, 20);
   candidate.reasons = [`${requirements} required themes matched`, passed('coverage') ? 'AOI covered' : 'Coverage incomplete or unknown',
     Number.isFinite(timestamp) ? `Observation date: ${candidate.publishedAt}` : 'Date unavailable',
     candidate.resolutionMeters ? `Declared resolution: ${candidate.resolutionMeters} m; suitability not assessed` : 'Resolution unavailable',

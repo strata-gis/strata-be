@@ -60,7 +60,7 @@ export async function harvestPage(url: string, protocol: string, options: {
     const target = new URL(url);
     const offset = Number(target.searchParams.get('start')) + array(result.results).length;
     target.searchParams.set('start', String(offset));
-    return { records: parseCkanPackages(payload), next: offset < Number(result.count) && array(result.results).length > 0 ? target.href : undefined };
+    return { records: parseCkanPackages(payload, options.endpointUrl), next: offset < Number(result.count) && array(result.results).length > 0 ? target.href : undefined };
   }
   const next = array(payload.links).map(object).find((link) => link.rel === 'next');
   if (next?.method && !['GET', 'POST'].includes(String(next.method))) throw new Error('STAC next page method is unsupported');

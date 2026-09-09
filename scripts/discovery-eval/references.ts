@@ -30,7 +30,8 @@ export async function verifyEvaluationReferences(cities: string[]) {
 }
 export type EvaluationReferences = Awaited<ReturnType<typeof verifyEvaluationReferences>>;
 export function referenceRecall(refs: EvaluationReferences, scenario: { city: string; profile: string }, candidates: unknown[]) {
-  const canonical = (value: string) => { try { const u = new URL(value); u.protocol = 'https:'; u.hash = ''; u.searchParams.sort(); return u.href; } catch { return value; } };
+  const canonical = (value: string) => { try { const u = new URL(value); u.protocol = 'https:'; u.hash = ''; u.searchParams.sort();
+    u.pathname = u.pathname.replace(/\/api\/(?:explore\/)?v2(?:\.1)?\/catalog\//u, '/api/catalog/'); return u.href; } catch { return value; } };
   const available = refs.filter((r) => r.city === scenario.city && (r.profile === '*' || r.profile === scenario.profile) && r.metadataAvailable);
   const recalled = available.filter((r) => candidates.some((c) => r.resourceUrls.some((url) => canonical(String(object(object(c).distribution).url)) === canonical(url))));
   return { referenceMetadataAvailable: available.length, recalledDatasets: recalled.length, missingDatasetIds: available.filter((r) => !recalled.includes(r)).map((r) => r.id),

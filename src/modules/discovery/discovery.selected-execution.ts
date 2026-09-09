@@ -14,6 +14,7 @@ import { storeAcquisition, cleanupRunObjects, kitManifest, type CandidateResult 
 import { MAX_KIT_BYTES, storeFile, verifiedStream } from './discovery.streams.js';
 import { writeCheckedKit } from './discovery.zip.js';
 import { assessEligibility } from './discovery.assessment.js';
+import { verifyObservedExtents } from './discovery.observed-extent.js';
 
 export function createSelectedExecution(deps: DiscoveryDeps) {
   return async (runId: string, stepId: string, token: string) => {
@@ -51,6 +52,8 @@ export function createSelectedExecution(deps: DiscoveryDeps) {
           if (selection.mode === 'file' && verified.distribution.protocol === 'HTTP' && verified.content?.status !== 'identified'
             && !selection.allowUnverifiedContent) throw new Error('Unverified content was not authorized');
           const acquired = await acquireWithRetry(candidate, selection, local, brief.bbox!, controller.signal, deps.localTest, result);
+          result.inspections = acquired.inspections;
+          await verifyObservedExtents(acquired.inspections, brief.bbox!, controller.signal);
           const existingBytes = results.flatMap((r) => r.files).reduce((n, f) => n + f.sizeBytes + Buffer.byteLength(f.name) * 2 + 128, 0);
           const addedBytes = acquired.files.reduce((n, f) => n + f.sizeBytes + Buffer.byteLength(`layers/${candidate.key}/${f.name}`) * 2 + 128, 0);
           if (existingBytes + addedBytes > MAX_KIT_BYTES - 2_097_152) throw new Error('Candidate exceeds remaining whole-kit byte budget');

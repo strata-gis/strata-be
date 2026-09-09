@@ -6,6 +6,7 @@ import type { PlaceIndex } from '../../src/modules/discovery/discovery.aoi.js';
 import { shortlist } from '../../src/modules/discovery/discovery.shortlist.js';
 import { profileFor } from '../../src/modules/discovery/discovery.profiles.js';
 import type { DiscoveryCandidate } from '../../src/modules/discovery/discovery.candidates.js';
+import { conflictingTerritorialHint } from '../../src/modules/discovery/discovery.territory-hints.js';
 
 const places: PlaceIndex = { version: 'synthetic', sourceUrl: 'https://example.test/admin', sourceSha256: 'synthetic', places: [
   { code: '000001', name: 'First Town', aliases: [], provinceCode: '000', province: 'First Province', regionCode: '00', region: 'First Region', bbox: [0, 0, 3, 3] },
@@ -33,6 +34,12 @@ describe('dataset geography rather than aggregator geography', () => {
   it('retains ambiguous names as unknown', () => {
     const ambiguous = { ...places, places: places.places.map((p) => ({ ...p, name: 'Same Town' })) };
     expect(assessGeography({ administrativeReferences: ['Same Town'] }, undefined, brief, true, ambiguous).spatialStatus).toBe('unknown');
+  });
+  it('flags conflicting municipal publishers for review without using them to prove coverage', () => {
+    expect(conflictingTerritorialHint({ publisher: { name: 'Comune di Second Town - Environment' } }, 'Trees', brief, places)).toContain('Second Town');
+    expect(conflictingTerritorialHint({ publisher: { name: 'National publisher' } }, 'Comune di Second Town — boundary', brief, places)).toContain('Second Town');
+    expect(conflictingTerritorialHint({ publisher: { name: 'Comune di First Town' } }, 'Trees', brief, places)).toBeUndefined();
+    expect(assessGeography({ publisher: { name: 'Comune di First Town' } }, undefined, brief, true, places).spatialStatus).toBe('unknown');
   });
   it('keeps observation dates separate from metadata modification', () => {
     expect(observationPeriod('[{"temporal_start":"2015-01-01","temporal_end":"2016-01-01"}]')).toEqual({ start: '2015-01-01', end: '2016-01-01' });

@@ -6,6 +6,7 @@ const exec = promisify(execFile);
 export interface GisInspection {
   path: string; kind: 'vector' | 'raster'; nativeCrs: string; extent: number[];
   featureCount?: number; readable: boolean; layers?: string[]; checks: string[];
+  observedGeographicExtent?: number[];
 }
 function crs(system: unknown): string | undefined {
   const root = object(system);

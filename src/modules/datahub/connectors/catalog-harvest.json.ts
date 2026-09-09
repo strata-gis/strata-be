@@ -1,7 +1,8 @@
 import { asBbox } from '../spatial.js';
 import { ckanGeography, observationPeriod } from './catalog-geography.js';
+import { ckanDatasetUri } from './catalog-identity.js';
 import { array, distribution, object, string, type Distribution, type HarvestedRecord } from './catalog.types.js';
-export function parseCkanPackages(payload: unknown): HarvestedRecord[] {
+export function parseCkanPackages(payload: unknown, endpointUrl?: string): HarvestedRecord[] {
   const root = object(payload);
   return array(object(root.result).results ?? root.results).flatMap((row): HarvestedRecord[] => {
     const record = object(row);
@@ -15,7 +16,7 @@ export function parseCkanPackages(payload: unknown): HarvestedRecord[] {
       return [{ ...d, estimatedBytes: typeof resource.size === 'number' && resource.size > 0 ? resource.size : undefined }];
     });
     const geography = ckanGeography(record);
-    return [{ externalId, title, description: string(record.notes),
+    return [{ externalId, title, datasetUri: ckanDatasetUri(record, endpointUrl), description: string(record.notes),
       keywords: array(record.tags).map((t) => string(object(t).name)).filter((v): v is string => Boolean(v)),
       format: distributions[0]?.format ?? 'CKAN', distributions, ...geography,
       license: string(record.license_id ?? record.license_title), metadataUpdatedAt: string(record.metadata_modified),

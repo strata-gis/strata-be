@@ -6,6 +6,7 @@ export interface Distribution {
 }
 export interface HarvestedRecord {
   externalId: string; title: string; description?: string; keywords: string[];
+  datasetUri?: string;
   format?: string; serviceUri?: string; downloadUrl?: string; distributions?: Distribution[];
   license?: string; bbox?: Bbox; updatedAt?: string; resolutionMeters?: number;
   metadataUpdatedAt?: string; observationPeriod?: { start?: string; end?: string };

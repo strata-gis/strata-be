@@ -91,8 +91,9 @@ export function createDiscoveryHarness(deps: DiscoveryDeps) {
       diagnostics.matched = ranked.length;
       const identities = new Set<string>();
       const pending = ranked.filter((candidate) => {
-        if (candidate.spatialStatus === 'incompatible') {
-          diagnostics.incompatible++; diagnostics.exclusions.push({ key: candidate.key, stage: 'territory', reason: 'Explicitly incompatible dataset coverage' }); return false;
+        if (candidate.spatialStatus === 'incompatible' || candidate.checks.some((c) => c.id === 'territory_review' && c.passed === false)) {
+          diagnostics.incompatible++; diagnostics.exclusions.push({ key: candidate.key, stage: 'territory', reason: candidate.spatialStatus === 'incompatible'
+            ? 'Explicitly incompatible dataset coverage' : 'Conflicting territorial hint requires L2 review' }); return false;
         }
         const identity = distributionIdentity(candidate);
         if (identities.has(identity)) { diagnostics.duplicates++; diagnostics.exclusions.push({ key: candidate.key, stage: 'deduplication', reason: 'Equivalent distribution' }); return false; }

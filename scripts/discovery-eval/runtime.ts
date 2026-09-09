@@ -31,16 +31,32 @@ export async function evaluationRuntime(output: string) {
   const app = await createApp({ config, prisma, taskQueue: tasks });
   await app.listen({ host: '127.0.0.1', port: 35435 });
   let token = '';
+  let refreshToken = '';
+  let refreshing: Promise<void> | undefined;
   async function call(path: string, body?: Json, key?: string) {
-    const response = await fetch(new URL(path, base), { method: body ? 'POST' : 'GET',
+    const send = () => fetch(new URL(path, base), { method: body ? 'POST' : 'GET',
       headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', ...(key ? { 'idempotency-key': key } : {}) },
       body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(30_000) });
+    let response = await send();
+    if (response.status === 401 && refreshToken) {
+      await response.body?.cancel();
+      refreshing ??= (async () => {
+        const rotated = await fetch(new URL('/v1/auth/refresh', base), { method: 'POST',
+          headers: { 'content-type': 'application/json' }, body: JSON.stringify({ refreshToken }), signal: AbortSignal.timeout(30_000) });
+        assert.equal(rotated.status, 200, 'Evaluation session refresh failed');
+        const tokens = object(await rotated.json());
+        token = String(tokens.accessToken); refreshToken = String(tokens.refreshToken);
+      })().finally(() => { refreshing = undefined; });
+      await refreshing;
+      response = await send();
+    }
     return { status: response.status, body: object(await response.json()) };
   }
   const email = `__test_discovery_${randomUUID()}@example.invalid`;
   const registered = await call('/v1/auth/register', { email, password: randomUUID() });
   assert.equal(registered.status, 201);
   token = String(registered.body.accessToken);
+  refreshToken = String(registered.body.refreshToken);
   const account = await repo.provision(email);
   const fallbackLive = config.WEB_SEARCH_PROVIDER !== 'local-test' && config.WEB_FETCH_PROVIDER !== 'local-test';
   return { app, tasks, repo, account, call, fallbackLive, base,

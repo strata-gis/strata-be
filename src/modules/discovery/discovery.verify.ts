@@ -9,6 +9,7 @@ export function createCandidateVerifier(options: { localTest?: boolean; signal?:
   const capabilities = new Map<string, Promise<Array<{ externalId: string }>>>();
   async function protocol(candidate: DiscoveryCandidate) {
     const d = candidate.distribution;
+    if (candidate.checks.some((c) => c.id === 'territory_review' && c.passed === false)) return false;
     if (d.access === 'authentication_required') return false;
     if (options.localTest && d.url.startsWith('local-test://')) {
       candidate.content = { kind: d.protocol === 'WMS' ? 'service' : 'vector', status: 'identified', bytesRead: 0, reason: 'Synthetic fixture' };

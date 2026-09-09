@@ -5,6 +5,7 @@ import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { inspectGisFiles } from '../../src/modules/discovery/discovery.gdal.js';
+import { verifyObservedExtents } from '../../src/modules/discovery/discovery.observed-extent.js';
 const exec = promisify(execFile);
 const temporary: string[] = [];
 beforeAll(async () => { await exec('ogrinfo', ['--version']); await exec('gdalinfo', ['--version']); });
@@ -19,6 +20,10 @@ describe('mandatory GDAL format gate', () => {
     const result = await inspectGisFiles([{ path: target, name: 'projected.gpkg', sizeBytes: 0, sha256: 'synthetic' }]);
     expect(result[0]).toMatchObject({ nativeCrs: 'EPSG:3857', readable: true, featureCount: 1 });
     expect(result[0]!.extent[0]).toBeGreaterThan(100_000);
+    await verifyObservedExtents(result, [1, 1, 2, 2]);
+    expect(result[0]!.nativeCrs).toBe('EPSG:3857');
+    expect(result[0]!.observedGeographicExtent![0]).toBeCloseTo(1.5);
+    await expect(verifyObservedExtents(result, [10, 10, 11, 11])).rejects.toThrow('geographically incompatible');
   });
   it('retains distinct native CRSs for sublayers in one GeoPackage', async () => {
     const root = await mkdtemp(join(tmpdir(), 'strata-mixed-crs-')); temporary.push(root);
