@@ -50,7 +50,7 @@ export function createSelectedExecution(deps: DiscoveryDeps) {
           if (!verified.modes.includes(selection.mode)) throw new Error('Selected distribution is no longer available');
           if (selection.mode === 'file' && verified.distribution.protocol === 'HTTP' && verified.content?.status !== 'identified'
             && !selection.allowUnverifiedContent) throw new Error('Unverified content was not authorized');
-          const acquired = await acquireWithRetry(candidate, selection, local, brief.bbox!, controller.signal, deps.localTest);
+          const acquired = await acquireWithRetry(candidate, selection, local, brief.bbox!, controller.signal, deps.localTest, result);
           const existingBytes = results.flatMap((r) => r.files).reduce((n, f) => n + f.sizeBytes + Buffer.byteLength(f.name) * 2 + 128, 0);
           const addedBytes = acquired.files.reduce((n, f) => n + f.sizeBytes + Buffer.byteLength(`layers/${candidate.key}/${f.name}`) * 2 + 128, 0);
           if (existingBytes + addedBytes > MAX_KIT_BYTES - 2_097_152) throw new Error('Candidate exceeds remaining whole-kit byte budget');
@@ -59,6 +59,7 @@ export function createSelectedExecution(deps: DiscoveryDeps) {
           result.files = await storeAcquisition(deps, runId, acquired, candidate);
           result.inspections = acquired.inspections; result.transferredBytes = acquired.transferredBytes;
           result.creditsCharged = charge; result.acquiredAt = acquired.acquiredAt; result.originalSha256 = acquired.originalSha256;
+          result.wfs = acquired.wfs;
           result.status = acquired.truncated ? 'PARTIAL' : 'SUCCEEDED';
           result.content = { kind: selection.mode === 'service' ? 'service' : acquired.inspections.every((i) => i.kind === 'vector') ? 'vector'
             : acquired.inspections.every((i) => i.kind === 'raster') ? 'raster' : 'mixed', status: 'identified', bytesRead: acquired.transferredBytes,
@@ -67,6 +68,7 @@ export function createSelectedExecution(deps: DiscoveryDeps) {
           if (acquired.truncated) result.issues.push('WFS feature cap reached; extraction incomplete');
         } catch (error) {
           if (isAppError(error) && error.code === 'discovery_lease_lost') throw error;
+          if (controller.signal.aborted) result.status = 'CANCELLED';
           result.issues.push(String(error));
         } finally { await rm(local, { recursive: true, force: true }); }
         await deps.repo.finishAcquisition(op.id, result, result.creditsCharged, worker, result.status === 'FAILED' ? result.issues.join('; ') : undefined);

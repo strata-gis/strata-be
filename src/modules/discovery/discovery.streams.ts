@@ -19,18 +19,19 @@ export function verifiedStream(input: Readable, expected: { sizeBytes: number; s
   output.once('close', () => input.destroy());
   return input.pipe(output);
 }
-export function cappedHash(maxBytes: number) {
+export function cappedHash(maxBytes: number, onBytes?: (bytes: number) => void) {
   const hash = createHash('sha256');
   let size = 0;
   const stream = new Transform({ transform(chunk: Buffer, _encoding, callback) {
     size += chunk.length;
+    onBytes?.(chunk.length);
     if (size > maxBytes) { callback(new Error('Authorized byte limit exceeded')); return; }
     hash.update(chunk); callback(null, chunk);
   } });
   return { stream, result: () => ({ sizeBytes: size, sha256: hash.digest('hex') }) };
 }
-export async function streamToFile(stream: Readable, path: string, maxBytes: number, signal?: AbortSignal) {
-  const meter = cappedHash(maxBytes);
+export async function streamToFile(stream: Readable, path: string, maxBytes: number, signal?: AbortSignal, onBytes?: (bytes: number) => void) {
+  const meter = cappedHash(maxBytes, onBytes);
   await pipeline(stream, meter.stream, createWriteStream(path, { flags: 'wx' }), { signal });
   return meter.result();
 }

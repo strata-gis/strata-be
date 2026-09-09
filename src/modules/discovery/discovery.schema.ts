@@ -1,4 +1,5 @@
 import { Type } from 'typebox';
+import { DiscoveryCandidateResultResponse } from './discovery.result-schema.js';
 import { ManagedToolContext } from '../search/search.schema.js';
 
 const Workflow = Type.Union([
@@ -81,7 +82,7 @@ export const DiscoveryJobResponse = Type.Object({
   decisionCase: Type.Union([Type.Record(Type.String(), Type.Unknown()), Type.Null()]),
   phase: Type.String(), planId: Type.Union([Type.String(), Type.Null()]), planVersion: Type.Union([Type.Integer(), Type.Null()]),
   cancelRequested: Type.Boolean(), coverage: Type.Record(Type.String(), Type.Unknown()),
-  projectCoverage: Type.Record(Type.String(), Type.Unknown()), results: Type.Array(Type.Unknown()),
+  projectCoverage: Type.Record(Type.String(), Type.Unknown()), results: Type.Array(DiscoveryCandidateResultResponse),
   progress: Type.Object({ completed: Type.Integer(), total: Type.Integer() }),
   budget: Type.Record(Type.String(), Type.Unknown()), selection: Type.Array(Type.Unknown()), desktopValidation: Type.Unknown(),
   id: Type.String(),
