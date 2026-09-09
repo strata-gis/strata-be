@@ -26,7 +26,7 @@
    - [B5 — Managed Agents & Policies — 85%](#b5--managed-agents--policies--85)
    - [B6 — Team & Enterprise — 25%](#b6--team--enterprise--25)
    - [B7 — GIS Workers & Public API — 30%](#b7--gis-workers--public-api--30)
-   - [B8 — Data Hub — 0%](#b8--data-hub--0)
+   - [B8 — Data Hub — in validazione](#b8--data-hub--in-validazione)
    - [B9 — MCP Gateway — 0%](#b9--mcp-gateway--0)
    - [B10 — Research Service: knowledge pack verticali — 0%](#b10--research-service-knowledge-pack-verticali--0)
    - [B11 — Gallery & Public Skills — 100%](#b11--gallery--public-skills--100)
@@ -109,7 +109,7 @@ Il client **ha già** il seam "managed": `Provider::Plan` in `strata/src/app/ai/
 | B5 — Managed Agents | 85% | policy org, tabella `AgentPolicy` dedicata |
 | B6 — Team & Enterprise | 25% | SSO/SAML, SCIM, pooled credits wired, on-prem, compliance |
 | B7 — GIS Workers & Public API | 30% | QGIS headless reale (oggi stub), cloud agent loop, scheduled runs |
-| B8 — Data Hub | 0% | tutto il dominio datahub (bisogno n.1 utenti, need: 15) |
+| B8 — Data Hub | In validazione | discovery implementata; efficacia reale e staging ancora vincolanti per il rilascio |
 | B9 — MCP Gateway | 0% | host MCP nel gateway TS per tool di terzi (analisi lug 2026) |
 | B10 — Research Service | 0% | modulo research: backend della Sezione 15 desktop (AI-VKP) |
 | B11 — Gallery & Public Skills | 100% | catalogo pubblico curato, seed canonico e UI strata-fe completati |
@@ -482,9 +482,9 @@ Backlog `WRK-00x` allineato agli item GIS Workers della roadmap desktop.
 
 ---
 
-## B8 — Data Hub — 0%
+## B8 — Data Hub — in validazione
 
-Aggiornamento 2026-09-08: discovery B8 implementata nei branch dedicati backend/desktop, con nuovi avvii disabilitati fino ai gate. Il backlog storico sottostante non costituisce lo stato di rilascio della discovery.
+Aggiornamento 2026-09-09: discovery B8 e serie di fix implementate nei branch dedicati backend/desktop, con nuovi avvii disabilitati fino ai gate. Il backlog storico sottostante non costituisce lo stato di rilascio della discovery.
 
 - [x] AOI ISTAT versionata, profili e requisiti espliciti; cataloghi normalizzati con filtri e harvest persistito.
 - [x] Piani asincroni, anteprima, budget separati, selezione immutabile e idempotenza per utente.
@@ -493,14 +493,22 @@ Aggiornamento 2026-09-08: discovery B8 implementata nei branch dedicati backend/
 - [x] Desktop: cinque tool, anteprima e conferma unica, download asincrono, verifiche e importazione QGIS; test Qt/QGIS locali superati su SSD.
 - [x] Smoke pubblico locale separato dai benchmark: Milano CKAN, ISTAT e campione Copernicus, con lacune esplicite.
 - [x] Valutazione backend completa su PostgreSQL e cataloghi reali Milano/Roma: [rapporto di efficacia 2026-09-08](docs/datahub/discovery-efficacy-2026-09-08.md).
-- [ ] Gate di efficacia: 0/4 progetti completi nel campione; correggere ZIP tabellari, pertinenza geografica, perdita di candidati e identificatore CRS legacy del WFS Lazio.
+- [x] Politica `discovery-verification/2`: identificazione limitata, tabelle/riferimenti, consenso al contenuto incerto, copertura per modalità e risultati effettivi condivisi con il desktop.
+- [x] Query CKAN corrette, paginazione, recupero di alternative, deduplica e ranking per requisiti verificati; conflitti territoriali e verifica dell'estensione osservata.
+- [x] Cache query scoped con TTL, cursore/checkpoint atomici, lease e ripresa; quarantena degli endpoint errati e STAC conforme alle capacità dichiarate.
+- [x] 250 test unitari/formato e 159 integrazioni PostgreSQL; Qt/QGIS su SSD. WFS Lazio: 6.103 elementi in 7 pagine, API/GDAL/QGIS e filtro riproiettato esplicito.
+- [x] Kit GIS sintetico vicino a 2 GiB con heap Node 64 MiB, hash/CRC e lettura completa GDAL, su SSD.
+- [x] Confronto completo Milano/Roma: [rapporto del 9 settembre](docs/datahub/discovery-efficacy-2026-09-09.md), recupero 3/3 riferimenti milanesi; copertura parziale ammessa e dichiarata.
+- [x] Otto casi esterni Bologna/Torino con riferimenti arborei indipendenti; correzione del ranking GIS/riferimenti emersa dalla prova.
+- [x] Conferme API finali Lazio/Torino: 8/8 controlli Lazio; shapefile Torino consegnato con 131.994 elementi in EPSG:3003. Metriche separate per recupero, disponibilità GIS e copertura.
+- [ ] Gate fallback con provider reale subordinato alle credenziali di test.
 - [ ] Gate staging su fonti reali per entrambi i profili e importazione dalla UI; abilitazione controllata.
 
 Contratti e rollout: [discovery-release.md](docs/datahub/discovery-release.md). Fuori scope B10, indicatori NBS, rilevamento alberi e clip raster server.
 
 > Orizzonte: breve–medio · Area 8 (reperimento dati territoriali) · Bisogno #1 dalle interviste (need: 15). La discovery include il desktop con anteprima e importazione verificata; gli endpoint Data Hub esistenti restano compatibili.
 
-- [ ] Modulo `src/modules/datahub/` — assente
+- [x] Modulo `src/modules/datahub/` — presente; validazione del rilascio tracciata sopra
 - [ ] Modelli Prisma (HUB)
   - [ ] `DataSource` — registry curato: slug, name, kind, territory, license, attribution, trustLevel, enabled
   - [ ] `DataSourceEndpoint` — protocol, url, version, healthStatus, lastCheckedAt
@@ -570,7 +578,7 @@ Contratti e rollout: [discovery-release.md](docs/datahub/discovery-release.md). 
 | Catasto | Agenzia delle Entrate — cartografia catastale | WMS |
 | ISTAT | confini amministrativi, basi territoriali, censimento | HTTP (zip), WFS |
 | Satellite | Copernicus Data Space Ecosystem (Sentinel-1/2) | STAC |
-| Cataloghi nazionali/UE | dati.gov.it, geodati.gov.it (RNDT), data.europa.eu | CKAN/CSW/OGC API Records |
+| Cataloghi nazionali/UE | dati.gov.it, geodati.gov.it (RNDT), data.europa.eu | CKAN/CSW; data.europa.eu resta riferimento senza interfaccia verificata |
 
 | Output backend | Seam client esistente |
 |---|---|
@@ -728,7 +736,7 @@ Validi per **tutte** le fasi; non sono una fase a sé.
 | 5 | Workspaces (stile Cursor) | **B3** | 90% | scope `ws_[sha1(project_root)]` |
 | 6 | Indicizzazione RAG layer | **B4** | 55% | registry `QgsAiEmbeddingProvider` → `strata-cloud` |
 | 7 | Gestione agenti | **B5** | 85% | modi `reviewer/planner/editor`, `allowedToolsForActiveAgent` |
-| 8 | Reperimento dati territoriali (il "muro iniziale") | **B8** | 0% | tool `catalog_search`, `download_file`, `add_layer_from_service` |
+| 8 | Reperimento dati territoriali (il "muro iniziale") | **B8** | In validazione | discovery con anteprima, selezione e kit verificato; avvii disabilitati fino ai gate |
 
 ---
 

@@ -2,6 +2,8 @@
 
 Il [rapporto dell'8 settembre 2026](discovery-efficacy-2026-09-08.md) separa contratti sintetici, efficacia su cataloghi reali e gate distribuiti. I runner non leggono implicitamente `.env`: la configurazione viene passata esplicitamente. Usare un checkout isolato e output sull'SSD, senza compilazioni nel checkout locale.
 
+Il [confronto dopo i fix del 9 settembre](discovery-efficacy-2026-09-09.md) conserva i risultati Milano/Roma, i casi esterni Bologna/Torino e le conferme mirate WFS/GIS, con revisioni distinte e limiti di validità espliciti.
+
 ## Prerequisiti
 
 Node ≥22, dipendenze del repository e client Prisma già generato; PostgreSQL 17 con pgvector; Chroma 1.5.3; GDAL con `ogrinfo -json` e `gdalinfo`; `unzip`. L'assenza di GDAL deve far fallire la prova. Per questa esecuzione: Node 24.3.0 e GDAL Homebrew.
