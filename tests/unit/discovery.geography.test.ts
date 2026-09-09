@@ -8,12 +8,19 @@ import { profileFor } from '../../src/modules/discovery/discovery.profiles.js';
 import { rankCandidate, type DiscoveryCandidate } from '../../src/modules/discovery/discovery.candidates.js';
 import { conflictingTerritorialHint } from '../../src/modules/discovery/discovery.territory-hints.js';
 import { eligibleRequirements } from '../../src/modules/discovery/discovery.assessment.js';
+import { matchThemes } from '../../src/modules/discovery/discovery.themes.js';
 
 const places: PlaceIndex = { version: 'synthetic', sourceUrl: 'https://example.test/admin', sourceSha256: 'synthetic', places: [
   { code: '000001', name: 'First Town', aliases: [], provinceCode: '000', province: 'First Province', regionCode: '00', region: 'First Region', bbox: [0, 0, 3, 3] },
   { code: '000002', name: 'Second Town', aliases: [], provinceCode: '001', province: 'Second Province', regionCode: '01', region: 'Second Region', bbox: [10, 10, 13, 13] },
 ] };
 const brief = { bbox: [1, 1, 2, 2], aoi: { code: '000001' } } as DiscoveryBrief;
+it('does not mistake census-area geometry with a broad population tag for demographic observations', () => {
+  expect(matchThemes('Localizzazione sezioni di Censimento 2011 popolazione', ['population'], 'Localizzazione sezioni di Censimento 2011')).toEqual([]);
+  expect(matchThemes('Aree di Censimento popolazione', ['population'], 'Aree di Censimento')).toEqual([]);
+  expect(matchThemes('Census boundaries population', ['population'], 'Census boundaries')).toEqual([]);
+  expect(matchThemes('Popolazione residente per sezioni di censimento', ['population'])).toEqual(['population']);
+});
 describe('dataset geography rather than aggregator geography', () => {
   it('extracts Polygon and Feature envelopes', () => {
     const geometry = { type: 'Polygon', coordinates: [[[0, 0], [3, 0], [3, 3], [0, 3], [0, 0]]] };

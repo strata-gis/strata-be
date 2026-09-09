@@ -24,18 +24,22 @@ export const THEME_PATTERNS: Record<string, RegExp> = {
   canopy: /canopy|copertura arborea|tree.?cover/u,
   optical: /sentinel.?2|landsat|multispectral|ottich|optical/u,
   thermal: /termic|thermal|surface temperature|\btirs\b|\blwir|\bst_b10\b/u,
-  population: /popolazione|population|demograf|censuar/u,
+  population: /popolazione|population|demograf/u,
   roads: /strad|road|viabil|pedonal|pedestrian/u,
   constraints: /vincol|constraint|pericolosit|hazard|pgra|\bpai\b/u,
   protected: /protett|protected|natura.?2000|\bzps\b|\bsic\b/u,
   forest: /forest|boschi|bosco/u,
 };
 
-export function matchThemes(text: string, requested: string[]): string[] {
+export function matchThemes(text: string, requested: string[], subject = text): string[] {
   const normalized = text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
+  const title = subject.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
+  const censusGeometry = /(?:sezion[ei]|are[ae]|unit[ae]|zon[ae]).{0,30}(?:censiment|censuar)|census (?:tracts|areas|boundaries)/u.test(title)
+    && !/(?:^|:\s*)(?:popolazione|population)|resident|abitant|densit|contegg|population counts/u.test(title);
   if (/elezion|referendum|risultati elettoral/u.test(normalized)) return [];
   return requested.filter((theme) => THEME_PATTERNS[theme]?.test(normalized)
     && !(theme === 'thermal' && /impiant|caldai|stagione termica/u.test(normalized))
     && !(theme === 'cadastre' && /impiant/u.test(normalized))
+    && !(theme === 'population' && censusGeometry)
     && !(theme === 'population' && /nascit|mortalita|parti gemellari|matrimoni/u.test(normalized)));
 }

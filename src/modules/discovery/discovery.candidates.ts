@@ -46,7 +46,7 @@ export function registryCandidates(sources: CandidateSource[],
       if (!d.url || !['WFS', 'WMS', 'HTTP', 'REFERENCE'].includes(d.protocol)) continue;
       const title = distributions.length > 1 ? `${record.title} · ${d.id}` : record.title;
       // Incidental mentions in a map description are not evidence of a thematic dataset.
-      const requirements = matchThemes([record.title, ...record.keywords, d.id].join(' '), [...profile.required, ...profile.complementary]);
+      const requirements = matchThemes([record.title, ...record.keywords, d.id].join(' '), [...profile.required, ...profile.complementary], record.title);
       if (!requirements.length || (brief.layerTypes.length && !requirements.some((r) => brief.layerTypes.includes(r)))) continue;
       const bbox = asBbox(record.bbox ?? metadata.bbox);
       const license = string(metadata.license) ?? source.license;
