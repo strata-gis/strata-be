@@ -33,7 +33,16 @@ export function referenceRecall(refs: EvaluationReferences, scenario: { city: st
   const canonical = (value: string) => { try { const u = new URL(value); u.protocol = 'https:'; u.hash = ''; u.searchParams.sort();
     u.pathname = u.pathname.replace(/\/api\/(?:explore\/)?v2(?:\.1)?\/catalog\//u, '/api/catalog/'); return u.href; } catch { return value; } };
   const available = refs.filter((r) => r.city === scenario.city && (r.profile === '*' || r.profile === scenario.profile) && r.metadataAvailable);
-  const recalled = available.filter((r) => candidates.some((c) => r.resourceUrls.some((url) => canonical(String(object(object(c).distribution).url)) === canonical(url))));
-  return { referenceMetadataAvailable: available.length, recalledDatasets: recalled.length, missingDatasetIds: available.filter((r) => !recalled.includes(r)).map((r) => r.id),
+  const matches = (ref: EvaluationReferences[number]) => candidates.map(object)
+    .filter(c => ref.resourceUrls.some(url => canonical(String(object(c.distribution).url)) === canonical(url)));
+  const acquirable = (candidate: Record<string, unknown>) => array(candidate.modes).some(mode => mode === 'file' || mode === 'service');
+  const recalled = available.filter(r => matches(r).length > 0);
+  return { referenceMetadataAvailable: available.length, recalledDatasets: recalled.length,
+    recalledAcquirableDatasets: recalled.filter(r => matches(r).some(acquirable)).length,
+    recalledIdentifiedGisDatasets: recalled.filter(r => matches(r).some(c => acquirable(c)
+      && object(c.content).status === 'identified' && ['vector', 'raster', 'mixed', 'service'].includes(String(object(c.content).kind)))).length,
+    recalledCoveredDatasets: recalled.filter(r => matches(r).some(c => acquirable(c)
+      && Object.values(object(c.eligibleRequirementsByMode)).some(requirements => array(requirements).length > 0))).length,
+    missingDatasetIds: available.filter((r) => !recalled.includes(r)).map((r) => r.id),
     unavailableReferenceIds: refs.filter((r) => r.city === scenario.city && !r.metadataAvailable).map((r) => r.id) };
 }
