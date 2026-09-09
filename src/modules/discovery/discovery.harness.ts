@@ -61,11 +61,11 @@ export function createDiscoveryHarness(deps: DiscoveryDeps) {
     try {
       await operation('registry', 'registry', prices.catalog_search, {}, async () => {
         const sources = await deps.dataHubRepo.findSourceMatches('', 100, { territory: brief.territory,
-          bbox: brief.bbox, trustedOnly: brief.trustedOnly, discovery: true });
+          bbox: brief.bbox, trustedOnly: brief.trustedOnly, discovery: true, sourcesOnly: true });
         return sources.map((source) => ({ id: source.id, endpoints: source.endpoints }));
       });
       const sources = await deps.dataHubRepo.findSourceMatches('', 100, { territory: brief.territory,
-        bbox: brief.bbox, trustedOnly: brief.trustedOnly, discovery: true });
+        bbox: brief.bbox, trustedOnly: brief.trustedOnly, discovery: true, sourcesOnly: true });
       const endpoints = sources.flatMap((source) => source.endpoints).filter((endpoint) => ['WFS', 'WMS', 'CSW', 'CKAN', 'STAC'].includes(endpoint.protocol));
       for (let offset = 0; offset < endpoints.length; offset += 4) await Promise.all(endpoints.slice(offset, offset + 4).map(async (endpoint) => {
         await operation(`harvest:${endpoint.id}`, 'harvest', 0, { endpointId: endpoint.id },

@@ -6,6 +6,7 @@ export interface SourceFilters {
   bbox?: number[];
   trustedOnly?: boolean;
   discovery?: boolean;
+  sourcesOnly?: boolean;
   datasetTerms?: string[];
   scopedEndpointIds?: string[];
   queryKeys?: string[];
