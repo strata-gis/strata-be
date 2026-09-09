@@ -5,7 +5,7 @@ import type { DiscoveryBrief } from '../../src/modules/discovery/discovery.inten
 import type { PlaceIndex } from '../../src/modules/discovery/discovery.aoi.js';
 import { shortlist } from '../../src/modules/discovery/discovery.shortlist.js';
 import { profileFor } from '../../src/modules/discovery/discovery.profiles.js';
-import type { DiscoveryCandidate } from '../../src/modules/discovery/discovery.candidates.js';
+import { rankCandidate, type DiscoveryCandidate } from '../../src/modules/discovery/discovery.candidates.js';
 import { conflictingTerritorialHint } from '../../src/modules/discovery/discovery.territory-hints.js';
 
 const places: PlaceIndex = { version: 'synthetic', sourceUrl: 'https://example.test/admin', sourceSha256: 'synthetic', places: [
@@ -56,4 +56,17 @@ it('reserves places for distinct datasets and deduplicates distribution URLs', (
   expect(result.some((c) => c.key === '99')).toBe(true);
   expect(new Set(result.map((c) => c.datasetId)).size).toBe(31);
   expect(new Set(result.map((c) => c.distribution.url)).size).toBe(result.length);
+});
+it('ranks an AOI-relevant requirement above a readable complementary file with unknown territory', () => {
+  const base = { checks: ['publisher', 'license', 'freshness', 'protocol'].map((id) => ({ id, passed: true })),
+    modes: ['file'], distribution: { protocol: 'HTTP', url: 'https://example.test/trees.zip', format: 'SHP' },
+    maxCredits: 16, trustLevel: 'OFFICIAL' } as DiscoveryCandidate;
+  const required = { ...base, requirements: ['trees'], spatialStatus: 'covered',
+    checks: [...base.checks, { id: 'coverage', passed: true }], content: { kind: 'unknown', status: 'unverified' } } as DiscoveryCandidate;
+  const complementary = { ...base, requirements: ['roads'], spatialStatus: 'unknown',
+    checks: [...base.checks, { id: 'coverage', passed: null }], content: { kind: 'vector', status: 'identified' } } as DiscoveryCandidate;
+  const profile = profileFor('verde_urbano', 'public_green_trees')!;
+  expect(rankCandidate(required, profile).rank).toBeGreaterThan(rankCandidate(complementary, profile).rank);
+  const verified = { ...required, content: { ...required.content!, kind: 'vector', status: 'identified' } } as DiscoveryCandidate;
+  expect(rankCandidate(verified, profile).rank).toBeGreaterThan(required.rank);
 });

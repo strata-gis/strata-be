@@ -93,17 +93,17 @@ export function rankCandidate(candidate: DiscoveryCandidate, profile: DiscoveryP
   const requirements = candidate.requirements.filter((r) => profile.required.includes(r)).length;
   const timestamp = Date.parse(candidate.publishedAt ?? '');
   const recent = Number.isFinite(timestamp) ? Math.max(0, 20 - Math.floor(Math.max(0, Date.now() - timestamp) / 31_536_000_000)) : 0;
-  const verified = ['publisher', 'license', 'protocol', 'freshness'].every(passed)
-    && candidate.modes.some((m) => m !== 'reference') && candidate.content?.status !== 'unverified';
+  const verifiedRequirements = profile.required.filter((r) => eligibleRequirements(candidate, 'file').includes(r)
+    || eligibleRequirements(candidate, 'service').includes(r)).length;
   const availableProtocol = candidate.distribution.protocol !== 'REFERENCE' && !candidate.distribution.access
     && (candidate.distribution.protocol === 'HTTP' || Boolean(candidate.distribution.typeName));
   const formatHint = /geojson|gpkg|shp|geotiff/iu.test(`${candidate.distribution.format ?? ''} ${candidate.distribution.url}`) ? 25 : 0;
-  candidate.rank = (candidate.spatialStatus === 'incompatible' ? -1_000_000 : 0) + (verified ? 100_000 : 0) + (availableProtocol ? 20_000 : 0) + requirements * 1000 + (passed('coverage') ? 10_000 : 0)
+  candidate.rank = (candidate.spatialStatus === 'incompatible' ? -1_000_000 : 0) + verifiedRequirements * 100_000 + (availableProtocol ? 20_000 : 0) + requirements * 1000 + (passed('coverage') ? 10_000 : 0)
     + recent + formatHint + (candidate.trustLevel === 'OFFICIAL' ? 30 : 10) - Math.min(candidate.maxCredits, 20);
   candidate.reasons = [`${requirements} required themes matched`, passed('coverage') ? 'AOI covered' : 'Coverage incomplete or unknown',
     Number.isFinite(timestamp) ? `Observation date: ${candidate.publishedAt}` : 'Date unavailable',
     candidate.resolutionMeters ? `Declared resolution: ${candidate.resolutionMeters} m; suitability not assessed` : 'Resolution unavailable',
-    verified ? 'Publisher, license and distribution checked' : 'Verification gaps remain'];
+    verifiedRequirements ? `${verifiedRequirements} required themes verified with AOI coverage` : 'Verification gaps remain'];
   return candidate;
 }
 export function coverageFor(profile: DiscoveryProfile, candidates: DiscoveryCandidate[]) {

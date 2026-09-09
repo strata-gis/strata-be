@@ -6,6 +6,8 @@ import { object } from '../datahub/connectors/catalog.types.js';
 import { coverageFor, rankCandidate, type DiscoveryCandidate } from './discovery.candidates.js';
 import type { DiscoveryProfile } from './discovery.profiles.js';
 import { discoveryDecision, discoveryVersions } from './discovery.decision.js';
+import { refreshEligibility } from './discovery.assessment.js';
+import { shortlist } from './discovery.shortlist.js';
 import type { RequestIdentity } from './discovery.requests.repository.js';
 import type { UserContext } from '../auth/auth.types.js';
 export interface ReviewInput {
@@ -53,17 +55,17 @@ export function createDiscoveryReviewsRepository(prisma: Database) {
           row.candidate.requirements = [...new Set(correction.requirements)];
           // A human thematic correction never overrides availability, publisher, license or spatial checks.
           row.candidate.checks.push({ id: 'human_classification', level: 'L2', passed: true, reason: input.reason, evidence: input.evidence![0]!.sourceRef });
-          rankCandidate(row.candidate, profile);
+          rankCandidate(refreshEligibility(row.candidate), profile);
           await tx.discoveryCandidate.update({ where: { id: row.id }, data: { data: toJsonValue(row.candidate), rank: row.candidate.rank } });
         }
         const changed = distinct.size > 0 || selectedIds.size > 0;
         const version = plan.version + (changed ? 1 : 0);
         if (changed) await tx.discoveryPlan.update({ where: { id: planId }, data: { version,
-          coverage: toJsonValue(coverageFor(profile, candidates.map((c) => c.candidate))) } });
+          coverage: toJsonValue(coverageFor(profile, shortlist(candidates.map((c) => c.candidate), profile))) } });
         const decision = { schemaVersion: 'strata-expert-decision/1', sourceInput: before.inputRefs, aiProposal: before.proposal,
           humanDecision: { corrections: input.corrections ?? [], selection: input.selection ?? run?.selection ?? null }, correctionReason: input.reason,
           evidence: input.evidence ?? before.evidence, reviewerId: user.id, reviewerRole: user.role,
-          modelVersion: discoveryVersions.model, promptVersion: discoveryVersions.promptVersion, ruleSetVersion: discoveryVersions.ruleVersion,
+          modelVersion: discoveryVersions.model, promptVersion: discoveryVersions.promptVersion, ruleSetVersion: before.provenance.ruleVersion,
           decisionTimestamp: new Date().toISOString(), downstreamOutcome: input.outcome ?? null,
           scope: { userId: user.id, workspaceId: plan.workspaceId, domain: 'gis-source-discovery' },
           planVersion: run?.planVersion ?? version, previousPlanVersion: input.planVersion, hitl: 'L2', groundTruth: false };

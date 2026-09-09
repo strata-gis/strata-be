@@ -166,6 +166,9 @@ describe('Discovery routes', () => {
     expect(corrected.json().decision.humanDecision.selection).toEqual([{ candidateId: plan.candidates[0]!.id, mode: 'service' }]);
     expect((await prisma.discoveryRun.findUniqueOrThrow({ where: { id: run.id } })).selection).toEqual(run.selection);
     expect((await prisma.discoveryPlan.findUniqueOrThrow({ where: { id: plan.id } })).coverage).toMatchObject({ complete: false, missing: ['boundary', 'basemap'] });
+    const updated = await app.inject({ method: 'GET', url: `/v1/discovery/plans/${plan.id}`, headers: { authorization: `Bearer ${token}` } });
+    expect(updated.json().candidates.find((c: { id: string }) => c.id === plan.candidates[0]!.id).eligibleRequirementsByMode)
+      .toEqual({ file: [], service: [] });
   });
 
   it('keeps identical dataset identifiers distinct across catalog endpoints', async () => {

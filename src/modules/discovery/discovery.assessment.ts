@@ -25,8 +25,11 @@ export function eligibleRequirements(candidate: DiscoveryCandidate, mode: 'file'
   if (candidate.content?.kind === 'table' || candidate.content?.status === 'rejected') return [];
   return candidate.requirements;
 }
-export function assessEligibility(candidate: DiscoveryCandidate) {
-  candidate.verificationPolicy = VERIFICATION_POLICY;
+export function refreshEligibility(candidate: DiscoveryCandidate) {
   candidate.eligibleRequirementsByMode = { file: eligibleRequirements(candidate, 'file'), service: eligibleRequirements(candidate, 'service') };
   return candidate;
+}
+export function assessEligibility(candidate: DiscoveryCandidate) {
+  candidate.verificationPolicy = VERIFICATION_POLICY;
+  return refreshEligibility(candidate);
 }

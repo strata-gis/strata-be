@@ -58,6 +58,7 @@ export function createDiscoveryHarness(deps: DiscoveryDeps) {
     const diagnostics = { catalogRecords: 0, matched: 0, incompatible: 0, duplicates: 0, verified: 0, usable: 0,
       webQueries: 0, webPages: 0, stopReason: 'completed',
       verificationLimitReached: false, catalogsIncomplete: false, exclusions: [] as Array<{ key: string; stage: string; reason: string }>,
+      excludedEndpoints: [] as Array<{ sourceId: string; endpointId: string; url: string; reason: string }>,
       harvests: [] as Array<{ endpointId: string; result?: unknown; error?: string }> };
     let error: string | undefined;
     try {
@@ -68,6 +69,10 @@ export function createDiscoveryHarness(deps: DiscoveryDeps) {
       });
       const sources = await deps.dataHubRepo.findSourceMatches('', 100, { territory: brief.territory,
         bbox: brief.bbox, trustedOnly: brief.trustedOnly, discovery: true, sourcesOnly: true });
+      const publishers = await deps.dataHubRepo.listSources();
+      diagnostics.excludedEndpoints = publishers.filter((s) => sources.some((selected) => selected.id === s.id))
+        .flatMap((s) => s.endpoints.filter((e) => e.healthReason || e.healthStatus === 'UNAVAILABLE').map((e) => ({
+          sourceId: s.id, endpointId: e.id, url: e.url, reason: e.healthReason ?? 'Endpoint unavailable' })));
       const endpoints = sources.flatMap((source) => source.endpoints).filter((endpoint) => ['WFS', 'WMS', 'CSW', 'CKAN', 'STAC'].includes(endpoint.protocol));
       for (let offset = 0; offset < endpoints.length; offset += 4) await Promise.all(endpoints.slice(offset, offset + 4).map(async (endpoint) => {
         await operation(`harvest:${endpoint.id}`, 'harvest', 0, { endpointId: endpoint.id },
@@ -114,7 +119,6 @@ export function createDiscoveryHarness(deps: DiscoveryDeps) {
       diagnostics.exclusions.push(...pending.map((c) => ({ key: c.key, stage: 'limit', reason: 'Not inspected within preview or verification limits' })));
       diagnostics.exclusions.push(...[...candidates.values()].filter((c) => c.modes.every((m) => m === 'reference'))
         .map((c) => ({ key: c.key, stage: 'verification', reason: c.content?.reason ?? 'Verification checks incomplete' })));
-      const publishers = await deps.dataHubRepo.listSources();
       const visited = new Set<string>();
       let queries = 0;
       let pages = 0;

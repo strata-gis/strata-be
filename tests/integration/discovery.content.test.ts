@@ -34,6 +34,9 @@ it('requires byte limit and explicit consent for unknown content and pins that a
 it('rejects obsolete plan verification without creating a hold or run', async () => {
   const p = await plan();
   await prisma.discoveryPlan.update({ where: { id: p.id }, data: { profile: { ...object(p.profile), verificationPolicy: 'old' } } });
+  const consulted = await app.inject({ method: 'GET', url: `/v1/discovery/plans/${p.id}`, headers: headers() });
+  expect(consulted.statusCode).toBe(200);
+  expect(consulted.json().decisionCase.provenance.ruleVersion).toBe('old');
   const result = await app.inject({ method: 'POST', url: '/v1/discovery/runs', headers: headers(), payload: {
     planId: p.id, planVersion: p.version, maxCredits: 0, selection: [{ candidateId: p.candidates[0]!.id, mode: 'service' }], agent_mode: 'auto_edit' } });
   expect(result.statusCode).toBe(409); expect(result.json().error).toBe('discovery_plan_stale');
