@@ -89,6 +89,8 @@ Il primo runner esegue Milano/Roma × due profili × freddo/caldo e acquisisce s
 
 Per Bologna/Torino impostare `DISCOVERY_EVAL_HOLDOUT=true` sul primo runner e scegliere una directory distinta. Prima di avviare i piani vengono interrogati i metadati ufficiali dei dataset di riferimento, conservandone disponibilità, URL, timestamp e hash dell'evidenza. Non vengono inseriti nel registry per favorire la misura. Il confronto registra recupero delle fonti note, richieste HTTP, byte di rete/ispezione, cache, arresti per limiti, selezionabilità, durata e costo. La sessione HTTP viene rinnovata durante prove lunghe.
 
+Per confermare un fix su un caso specifico si possono impostare `DISCOVERY_EVAL_CITY` e `DISCOVERY_EVAL_PROFILE`. Il report riporta `targeted=true` e il numero effettivo di esperimenti attesi: queste prove non devono essere presentate come l'intero confronto di otto ricerche.
+
 Per gli archivi incerti il campionamento conserva i limiti precedenti, ma invia anche il consenso esplicito richiesto dal nuovo contratto. Un contenuto identificato in anteprima non è ancora una verifica completa GDAL/QGIS. Dataset con area ignota possono fallire il controllo dell'estensione dopo il download; questo risultato va riportato, senza considerarli consegnati.
 
 `case.status=COMPLETED` significa che l'esperimento ha finito di raccogliere misure: controllare separatamente `plan.coverage`, `acquisition.run.status`, `assessment` e `guards[].passed`. Un processo concluso correttamente non certifica efficacia o copertura completa. Un run di acquisizione fallito resta nel rapporto e non viene contato come consegna riuscita.

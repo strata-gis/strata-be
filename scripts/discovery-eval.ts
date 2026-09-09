@@ -9,12 +9,16 @@ import { verifyEvaluationReferences, referenceRecall } from './discovery-eval/re
 const output = process.argv[2];
 if (!output) throw new Error('Usage: node --import tsx scripts/discovery-eval.ts /absolute/ssd/output');
 const runtime = await evaluationRuntime(output);
-const cities = process.env.DISCOVERY_EVAL_HOLDOUT === 'true' ? [['Bologna', '037006'], ['Torino', '001272']] : [['Milano', '015146'], ['Roma', '058091']];
+const availableCities = process.env.DISCOVERY_EVAL_HOLDOUT === 'true' ? [['Bologna', '037006'], ['Torino', '001272']] : [['Milano', '015146'], ['Roma', '058091']];
+const cities = availableCities.filter(([city]) => !process.env.DISCOVERY_EVAL_CITY || city === process.env.DISCOVERY_EVAL_CITY);
+const profiles = (['public_green_trees', 'nbs_urban_climate'] as const).filter((profile) => !process.env.DISCOVERY_EVAL_PROFILE || profile === process.env.DISCOVERY_EVAL_PROFILE);
+if (!cities.length || !profiles.length) { await runtime.close(); throw new Error('Unknown targeted evaluation city or profile'); }
 const references = await verifyEvaluationReferences(cities.map((c) => c[0]!));
 await writeFile(join(output, 'independent-references.json'), JSON.stringify(references, null, 2));
 const cases: Json[] = [];
 const report = { kind: 'live-backend-integration', syntheticAccount: true, staging: false,
-  expectedSearchExperiments: 8,
+  expectedSearchExperiments: cities.length * profiles.length * 2,
+  targeted: Boolean(process.env.DISCOVERY_EVAL_CITY || process.env.DISCOVERY_EVAL_PROFILE),
   revision: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
   startedAt: new Date().toISOString(), node: process.version,
   gdal: execFileSync('ogrinfo', ['--version'], { encoding: 'utf8' }).trim(),
@@ -24,7 +28,7 @@ const report = { kind: 'live-backend-integration', syntheticAccount: true, stagi
 try {
   await writeFile(join(output, 'registry.json'), JSON.stringify(await runtime.repo.inventory(), null, 2));
   for (const [city, administrativeCode] of cities) {
-    for (const profile of ['public_green_trees', 'nbs_urban_climate'] as const) {
+    for (const profile of profiles) {
       for (const cache of ['cold', 'warm'] as const) {
         if (cache === 'cold') await runtime.repo.coldCatalog();
         const scenario = { city, administrativeCode, profile, cache } as Scenario;

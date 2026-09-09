@@ -49,6 +49,15 @@ describe('dataset geography rather than aggregator geography', () => {
     expect(conflictingTerritorialHint({ publisher: { name: 'Comune di First Town' } }, 'Trees', brief, places)).toBeUndefined();
     expect(assessGeography({ publisher: { name: 'Comune di First Town' } }, undefined, brief, true, places).spatialStatus).toBe('unknown');
   });
+  it('recognizes bare municipal publishers and named geographic references only as review hints', () => {
+    expect(conflictingTerritorialHint({ publisher: { name: 'Second Town' } }, 'Land cover', brief, places)).toBe('Second Town');
+    const other = 'https://www.geonames.org/999999/second-town.html';
+    expect(conflictingTerritorialHint({ administrativeReferences: [other] }, 'Thermal image', brief, places)).toBe(other);
+    const own = { publisher: { name: 'First Town' }, administrativeReferences: ['https://www.geonames.org/888888/first-town.html'] };
+    expect(conflictingTerritorialHint(own, 'Trees', brief, places)).toBeUndefined();
+    expect(assessGeography(own, undefined, brief, true, places).spatialStatus).toBe('unknown');
+    expect(conflictingTerritorialHint({ administrativeReferences: ['https://unrelated.test/999999/second-town.html'] }, 'Trees', brief, places)).toBeUndefined();
+  });
   it('keeps observation dates separate from metadata modification', () => {
     expect(observationPeriod('[{"temporal_start":"2015-01-01","temporal_end":"2016-01-01"}]')).toEqual({ start: '2015-01-01', end: '2016-01-01' });
     expect(observationPeriod('[{"metadata_modified":"2026-09-09"}]')).toBeUndefined();
