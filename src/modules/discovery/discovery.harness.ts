@@ -1,5 +1,5 @@
 import { shortlist, distributionIdentity, MAX_VERIFICATIONS, PREVIEW_CANDIDATES } from './discovery.shortlist.js';
-import { discoverySearchTerms } from './discovery.search-terms.js';
+import { discoverySearchTerms, discoveryCatalogQuery } from './discovery.search-terms.js';
 import { publicDestination } from '../../core/public-http.js';
 import { publicHttpMetrics, withPublicHttpMetrics } from '../../core/public-http-metrics.js';
 import { isAppError } from '../../core/errors.js';
@@ -23,7 +23,7 @@ export function createDiscoveryHarness(deps: DiscoveryDeps) {
     const brief = plan.brief as unknown as DiscoveryBrief;
     const profile = plan.profile as unknown as DiscoveryProfile;
     const datasetTerms = discoverySearchTerms(profile);
-    const datasetQuery = `(${datasetTerms.map((term) => `"${term}"`).join(' OR ')})`;
+    const datasetQuery = discoveryCatalogQuery(datasetTerms);
     const prices = plan.prices as unknown as DiscoveryPriceSnapshot;
     const controller = new AbortController();
     const monitor = setInterval(() => {

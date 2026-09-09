@@ -90,7 +90,8 @@ export function rankCandidate(candidate: DiscoveryCandidate, profile: DiscoveryP
   const recent = Number.isFinite(timestamp) ? Math.max(0, 20 - Math.floor(Math.max(0, Date.now() - timestamp) / 31_536_000_000)) : 0;
   const verified = ['publisher', 'license', 'protocol', 'freshness'].every(passed)
     && candidate.modes.some((m) => m !== 'reference') && candidate.content?.status !== 'unverified';
-  const availableProtocol = candidate.distribution.protocol !== 'REFERENCE' && !candidate.distribution.access;
+  const availableProtocol = candidate.distribution.protocol !== 'REFERENCE' && !candidate.distribution.access
+    && (candidate.distribution.protocol === 'HTTP' || Boolean(candidate.distribution.typeName));
   candidate.rank = (candidate.spatialStatus === 'incompatible' ? -1_000_000 : 0) + (verified ? 100_000 : 0) + (availableProtocol ? 20_000 : 0) + requirements * 1000 + (passed('coverage') ? 10_000 : 0)
     + recent + (candidate.trustLevel === 'OFFICIAL' ? 30 : 10) - Math.min(candidate.maxCredits, 20);
   candidate.reasons = [`${requirements} required themes matched`, passed('coverage') ? 'AOI covered' : 'Coverage incomplete or unknown',

@@ -4,10 +4,14 @@ import { candidatesFromWeb } from '../../src/modules/discovery/discovery.web-can
 import { profileFor } from '../../src/modules/discovery/discovery.profiles.js';
 import type { DiscoveryBrief } from '../../src/modules/discovery/discovery.intent.js';
 import type { publicMetadata } from '../../src/core/public-http.js';
+import { discoveryCatalogQuery } from '../../src/modules/discovery/discovery.search-terms.js';
 const brief = { bbox: [1, 1, 2, 2], layerTypes: [], workflow: 'verde_urbano', profile: 'public_green_trees' } as unknown as DiscoveryBrief;
 const profile = profileFor('verde_urbano', 'public_green_trees')!;
 const publisher = { id: 'synthetic', name: 'Synthetic public catalog', trustLevel: 'OFFICIAL', license: 'CC-BY-4.0', attribution: 'Synthetic',
   endpoints: [{ id: 'synthetic', url: 'https://catalog.example.test/api/3', protocol: 'CKAN' }] };
+it('queries explicit CKAN fields for title, description and keywords', () => {
+  expect(discoveryCatalogQuery(['trees', 'public parks'])).toBe('(title:"trees" OR notes:"trees" OR tags:"trees" OR title:"public parks" OR notes:"public parks" OR tags:"public parks")');
+});
 it('resolves relative HTML and Markdown links without accepting unsafe schemes', () => {
   expect(discoveryPageLinks('https://catalog.example.test/dataset/trees', '[Data](../../trees.zip) <a href="/x.gpkg?a=1&amp;b=2">x</a> [bad](javascript:alert)')).toEqual([
     'https://catalog.example.test/dataset/trees', 'https://catalog.example.test/x.gpkg?a=1&b=2', 'https://catalog.example.test/trees.zip',
