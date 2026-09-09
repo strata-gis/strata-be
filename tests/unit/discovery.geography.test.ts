@@ -95,3 +95,19 @@ it('ranks an AOI-relevant requirement above a readable complementary file with u
   expect(rankCandidate(verified, profile).rank).toBeGreaterThan(required.rank);
   expect(eligibleRequirements({ ...verified, content: { ...verified.content!, kind: 'mixed', hasUnlinkedTables: true } }, 'file')).toEqual([]);
 });
+for (const alternative of ['table', 'unavailable', 'uncertain'] as const) {
+  it(`keeps identified GIS in the preview instead of a cheaper ${alternative} distribution of the same dataset`, () => {
+    const base = { datasetId: 'one-dataset', checks: ['publisher', 'license', 'freshness', 'protocol'].map(id => ({ id, passed: true })),
+      spatialStatus: 'unknown', requirements: ['trees'], trustLevel: 'OFFICIAL', verificationPolicy: 'discovery-verification/2' } as DiscoveryCandidate;
+    const gis = { ...base, key: 'gis', modes: ['file'], maxCredits: 16,
+      distribution: { id: 'gis', protocol: 'HTTP', format: 'ZIP', url: 'https://example.test/geometry.zip' },
+      content: { kind: 'vector', status: 'identified' } } as DiscoveryCandidate;
+    const cheaper = { ...base, key: 'cheaper', modes: alternative === 'uncertain' ? ['file'] : ['reference'], maxCredits: 0,
+      distribution: { id: 'cheaper', protocol: 'HTTP', format: 'ZIP', url: 'https://example.test/alternative.zip' },
+      content: { kind: alternative === 'table' ? 'table' : 'unknown', status: alternative === 'table' ? 'identified' : 'unverified' } } as DiscoveryCandidate;
+    const profile = profileFor('verde_urbano', 'public_green_trees')!;
+    const result = shortlist([cheaper, gis].map(c => rankCandidate(c, profile)), profile, 1);
+    expect(result.map(c => c.key)).toEqual(['gis']);
+    expect(eligibleRequirements(gis, 'file')).toEqual([]);
+  });
+}

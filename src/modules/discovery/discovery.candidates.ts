@@ -96,14 +96,17 @@ export function rankCandidate(candidate: DiscoveryCandidate, profile: DiscoveryP
   const verifiedRequirements = profile.required.filter((r) => eligibleRequirements(candidate, 'file').includes(r)
     || eligibleRequirements(candidate, 'service').includes(r)).length;
   const availableProtocol = candidate.distribution.protocol !== 'REFERENCE' && !candidate.distribution.access
-    && (candidate.distribution.protocol === 'HTTP' || Boolean(candidate.distribution.typeName));
+    && (candidate.distribution.protocol === 'HTTP' || Boolean(candidate.distribution.typeName))
+    && (!candidate.verificationPolicy || candidate.modes.some((mode) => mode !== 'reference'));
+  const identifiedContent = candidate.content?.status === 'identified' && candidate.modes.some((mode) => mode !== 'reference');
   const formatHint = /geojson|gpkg|shp|geotiff/iu.test(`${candidate.distribution.format ?? ''} ${candidate.distribution.url}`) ? 25 : 0;
   candidate.rank = (candidate.spatialStatus === 'incompatible' ? -1_000_000 : 0) + verifiedRequirements * 100_000 + (availableProtocol ? 20_000 : 0) + requirements * 1000 + (passed('coverage') ? 10_000 : 0)
-    + recent + formatHint + (candidate.trustLevel === 'OFFICIAL' ? 30 : 10) - Math.min(candidate.maxCredits, 20);
+    + (identifiedContent ? 100 : 0) + recent + formatHint + (candidate.trustLevel === 'OFFICIAL' ? 30 : 10) - Math.min(candidate.maxCredits, 20);
   candidate.reasons = [`${requirements} required themes matched`, passed('coverage') ? 'AOI covered' : 'Coverage incomplete or unknown',
     Number.isFinite(timestamp) ? `Observation date: ${candidate.publishedAt}` : 'Date unavailable',
     candidate.resolutionMeters ? `Declared resolution: ${candidate.resolutionMeters} m; suitability not assessed` : 'Resolution unavailable',
-    verifiedRequirements ? `${verifiedRequirements} required themes verified with AOI coverage` : 'Verification gaps remain'];
+    verifiedRequirements ? `${verifiedRequirements} required themes verified with AOI coverage` : 'Verification gaps remain',
+    identifiedContent ? 'Acquirable content identified before cost comparison' : 'Acquirable content not identified'];
   return candidate;
 }
 export function coverageFor(profile: DiscoveryProfile, candidates: DiscoveryCandidate[]) {
