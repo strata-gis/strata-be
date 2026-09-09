@@ -25,6 +25,8 @@ export async function evaluationRuntime(output: string) {
     DISCOVERY_SCRATCH_PATH: resolve(output, 'scratch'), DATAHUB_LOCAL_STORAGE_PATH: resolve(output, 'artifacts'),
     EMBEDDINGS_PROVIDER: 'local-test', INDEX_VECTOR_STORE: 'chroma' });
   assert(!config.isTest, 'Live evaluation must use real destination, protocol and GIS checks');
+  const fallbackLive = config.WEB_SEARCH_PROVIDER !== 'local-test' && config.WEB_FETCH_PROVIDER !== 'local-test';
+  if (process.env.DISCOVERY_EVAL_REQUIRE_WEB === 'true') assert(fallbackLive, 'Real web providers and credentials are required for this gate');
   const prisma = createPrisma(config.DATABASE_URL);
   const repo = evaluationRepository(prisma);
   const tasks = createLocalTaskQueue(config);
@@ -58,7 +60,6 @@ export async function evaluationRuntime(output: string) {
   token = String(registered.body.accessToken);
   refreshToken = String(registered.body.refreshToken);
   const account = await repo.provision(email);
-  const fallbackLive = config.WEB_SEARCH_PROVIDER !== 'local-test' && config.WEB_FETCH_PROVIDER !== 'local-test';
   return { app, tasks, repo, account, call, fallbackLive, base,
     async close() { await app.close(); await prisma.$disconnect(); } };
 }

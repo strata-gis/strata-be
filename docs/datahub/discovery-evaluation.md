@@ -69,7 +69,7 @@ npm run typecheck:discovery-eval
 TMPDIR="$DISCOVERY_EVAL_ROOT/tmp" node --max-old-space-size=64 --import tsx scripts/discovery-stream-memory.mjs
 ```
 
-`npm run test:discovery:efficacy` limita l'esecuzione ai nuovi test dei due profili, con la stessa configurazione PostgreSQL. I requisiti attesi sono indipendenti dal codice del profilo. L'alias `Public parks` è marcato `it.fails`: Vitest lo conta verde soltanto se riproduce il difetto. Va riportato separatamente; dopo il fix deve diventare un test ordinario.
+`npm run test:discovery:efficacy` limita l'esecuzione ai test dei due profili, con la stessa configurazione PostgreSQL. I requisiti attesi sono indipendenti dal codice del profilo. Dopo il fix del 9 settembre, `Public parks` è un test ordinario: nessun fallimento atteso viene conteggiato come controllo soddisfatto.
 
 La CI ordinaria include queste fixture in `tests/integration`. Il runner live è manuale perché disponibilità e dati upstream variano; non sostituisce i gate sintetici e non inserisce coordinate reali nelle fixture.
 
@@ -86,9 +86,15 @@ node_modules/.bin/dotenv -o -e "$DISCOVERY_EVAL_ROOT/test.env" -- \
 
 Il primo runner esegue Milano/Roma × due profili × freddo/caldo e acquisisce solo i casi freddi. Salva snapshot incrementali, operazioni persistite, accounting, kit e ispezioni. Il secondo verifica il WFS Lazio in modalità servizio/file, testo libero, omonimie, legacy, versione del piano, cancellazione e review. Il limite file è 16 MiB; nessuna acquisizione alternativa implicita.
 
+Per Bologna/Torino impostare `DISCOVERY_EVAL_HOLDOUT=true` sul primo runner e scegliere una directory distinta. Prima di avviare i piani vengono interrogati i metadati ufficiali dei dataset di riferimento, conservandone disponibilità, URL, timestamp e hash dell'evidenza. Non vengono inseriti nel registry per favorire la misura. Il confronto registra recupero delle fonti note, richieste HTTP, byte di rete/ispezione, cache, arresti per limiti, selezionabilità, durata e costo. La sessione HTTP viene rinnovata durante prove lunghe.
+
+Per gli archivi incerti il campionamento conserva i limiti precedenti, ma invia anche il consenso esplicito richiesto dal nuovo contratto. Un contenuto identificato in anteprima non è ancora una verifica completa GDAL/QGIS. Dataset con area ignota possono fallire il controllo dell'estensione dopo il download; questo risultato va riportato, senza considerarli consegnati.
+
 `case.status=COMPLETED` significa che l'esperimento ha finito di raccogliere misure: controllare separatamente `plan.coverage`, `acquisition.run.status`, `assessment` e `guards[].passed`. Un processo concluso correttamente non certifica efficacia o copertura completa. Un run di acquisizione fallito resta nel rapporto e non viene contato come consegna riuscita.
 
 Con provider `local-test`, il budget della ricerca è 1 credito e il fallback non parte. Per una prova distinta del fallback reale configurare `WEB_SEARCH_PROVIDER=brave` oppure `serper` con la relativa chiave dell'account di test, e `WEB_FETCH_PROVIDER=jina` (chiave Jina opzionale). Il runner usa allora un tetto di 20 crediti per ricerca: massimo quattro query e quattro letture, senza aumentare il budget; può consumare quote upstream. OpenRouter resta disabilitato, quindi l'efficacia LLM non è coperta da questo runner.
+
+Impostare `DISCOVERY_EVAL_REQUIRE_WEB=true` per il gate dedicato: il runner fallisce prima di iniziare se sono configurati provider sintetici e fallisce il gate se nessun piano esercita effettivamente il fallback. La mancanza di credenziali o il mancato esercizio del provider non sono successi. Il budget di 20 crediti è un tetto per piano, mai ampliato automaticamente.
 
 ## Lettura del risultato e pulizia
 

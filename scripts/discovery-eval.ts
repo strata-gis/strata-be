@@ -1,7 +1,7 @@
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { evaluationRuntime, type Json } from './discovery-eval/runtime.js';
+import { evaluationRuntime, object, type Json } from './discovery-eval/runtime.js';
 import { evaluateScenario, type Scenario } from './discovery-eval/scenario.js';
 import { assessCases } from './discovery-eval/assessment.js';
 import { verifyEvaluationReferences, referenceRecall } from './discovery-eval/references.js';
@@ -14,6 +14,7 @@ const references = await verifyEvaluationReferences(cities.map((c) => c[0]!));
 await writeFile(join(output, 'independent-references.json'), JSON.stringify(references, null, 2));
 const cases: Json[] = [];
 const report = { kind: 'live-backend-integration', syntheticAccount: true, staging: false,
+  expectedSearchExperiments: 8,
   revision: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
   startedAt: new Date().toISOString(), node: process.version,
   gdal: execFileSync('ogrinfo', ['--version'], { encoding: 'utf8' }).trim(),
@@ -38,5 +39,10 @@ try {
     }
   }
 } finally { await runtime.close(); }
-if (report.assessment.completedSearchExperiments !== cases.length) process.exitCode = 1;
+if (report.assessment.completedSearchExperiments !== report.expectedSearchExperiments) process.exitCode = 1;
+if (process.env.DISCOVERY_EVAL_REQUIRE_WEB === 'true'
+  && !cases.some((c) => Number(object(object(c.plan).diagnostics).webQueries) > 0)) {
+  process.exitCode = 1;
+  console.error('Real web fallback was not exercised; the gate has not passed');
+}
 console.log('EVALUATION', JSON.stringify({ status: 'finished', output, assessment: report.assessment }));
