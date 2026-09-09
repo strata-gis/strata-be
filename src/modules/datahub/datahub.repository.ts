@@ -1,8 +1,17 @@
-import type { Prisma } from '../../generated/prisma/index.js';
+import { createHash } from 'node:crypto';
+import { Prisma } from '../../generated/prisma/index.js';
 import type { Database } from '../../core/prisma.js';
+import { sourceQuery, type SourceFilters } from './datahub.search-query.js';
+import { asBbox, intersects } from './spatial.js';
+import { createHarvestRepository } from './harvest.repository.js';
+import { createDiscoveryRecordsRepository } from './discovery-records.repository.js';
+import { createCatalogQueryRepository } from './catalog-query.repository.js';
 
 export function createDataHubRepository(prisma: Database) {
+  const discoveryRecords = createDiscoveryRecordsRepository(prisma);
   return {
+    ...createHarvestRepository(prisma),
+    ...createCatalogQueryRepository(prisma),
     listSources() {
       return prisma.dataSource.findMany({
         where: { enabled: true },
@@ -11,41 +20,46 @@ export function createDataHubRepository(prisma: Database) {
       });
     },
 
-    findSourceMatches(query: string, limit: number, filters?: { territory?: string; kinds?: string[] }) {
-      const tokens = query.split(/\s+/u).map((token) => token.trim()).filter((token) => token.length >= 2);
-      const terms = tokens.length > 0 ? tokens : [query];
-      const recordMatch = {
-        OR: terms.flatMap((term) => [
-          { title: { contains: term, mode: 'insensitive' as const } },
-          { description: { contains: term, mode: 'insensitive' as const } },
-          { keywords: { has: term.toLowerCase() } },
-        ]),
-      };
-      return prisma.dataSource.findMany({
-        where: {
-          enabled: true,
-          ...(filters?.territory
-            ? { territory: { contains: filters.territory, mode: 'insensitive' } }
-            : {}),
-          ...(filters?.kinds && filters.kinds.length > 0 ? { kind: { in: filters.kinds } } : {}),
-          OR: [
-            ...terms.flatMap((term) => [
-              { name: { contains: term, mode: 'insensitive' as const } },
-              { territory: { contains: term, mode: 'insensitive' as const } },
-              { kind: { contains: term, mode: 'insensitive' as const } },
-            ]),
-            { catalogRecords: { some: recordMatch } },
-          ],
-        },
+    async findSourceMatches(query: string, limit: number, filters: SourceFilters = {}) {
+      const { where, recordMatch } = sourceQuery(query, filters);
+      const membership: Prisma.CatalogRecordWhereInput = filters.scopedEndpointIds?.length ? { OR: [
+        { dataSourceEndpointId: { notIn: filters.scopedEndpointIds } },
+        { queryMembers: { some: { queryKey: { in: filters.queryKeys ?? [] } } } },
+      ] } : {};
+      const bbox = asBbox(filters.bbox);
+      const spatialMatch: Prisma.CatalogRecordWhereInput = bbox ? { OR: [
+        { bbox: { equals: Prisma.DbNull } }, { bbox: { equals: Prisma.JsonNull } },
+        { AND: [{ bbox: { path: ['0'], lte: bbox[2] } }, { bbox: { path: ['2'], gte: bbox[0] } },
+          { bbox: { path: ['1'], lte: bbox[3] } }, { bbox: { path: ['3'], gte: bbox[1] } }] },
+      ] } : {};
+      const sources = await prisma.dataSource.findMany({
+        where,
         include: {
-          endpoints: { where: { healthStatus: { not: 'UNAVAILABLE' } }, orderBy: { protocol: 'asc' } },
-          catalogRecords: {
-            where: recordMatch,
-            take: 3,
-          },
+          endpoints: { where: { healthReason: null, healthStatus: { not: 'UNAVAILABLE' } }, orderBy: { protocol: 'asc' } },
+          catalogRecords: { where: { AND: [recordMatch, spatialMatch] }, take: filters.discovery ? 0 : 50,
+            orderBy: filters.discovery ? [{ harvestedAt: 'desc' }, { externalId: 'asc' }] : { externalId: 'asc' } },
         },
-        take: limit,
+        orderBy: [{ trustLevel: 'asc' }, { slug: 'asc' }],
+        take: filters.discovery ? limit : Math.max(limit, 100),
       });
+      const ranked = filters.discovery ? sources : sources.sort((left, right) => {
+        const score = (name: string) => name.toLowerCase() === query.toLowerCase() ? 100
+          : query.toLowerCase().split(/\s+/u).filter((term) => name.toLowerCase().includes(term)).length;
+        return score(right.name) - score(left.name) || left.slug.localeCompare(right.slug);
+      });
+      const selected = ranked.slice(0, limit);
+      if (filters.discovery && !filters.sourcesOnly) {
+        const result = [];
+        for (const source of selected) {
+          const loaded = await discoveryRecords(source.id, { AND: [recordMatch, spatialMatch, membership] });
+          result.push({ ...source, catalogRecords: loaded.records, catalogTruncated: loaded.truncated });
+        }
+        return result;
+      }
+      return selected.map((source) => ({ ...source, catalogRecords: source.catalogRecords.filter((record) => {
+        const extent = asBbox(record.bbox);
+        return !bbox || !extent || intersects(bbox, extent);
+      }) }));
     },
 
     findHarvestableEndpoint(id: string) {
@@ -53,7 +67,9 @@ export function createDataHubRepository(prisma: Database) {
         where: {
           id,
           dataSource: { enabled: true },
-          protocol: { in: ['CSW', 'CKAN', 'STAC', 'WFS'] },
+          healthStatus: { not: 'UNAVAILABLE' },
+          healthReason: null,
+          protocol: { in: ['CSW', 'CKAN', 'STAC', 'WFS', 'WMS'] },
         },
         include: { dataSource: true },
       });
@@ -205,7 +221,7 @@ export function createDataHubRepository(prisma: Database) {
     }) {
       const { dataSourceId, externalId, ...data } = input;
       return prisma.catalogRecord.upsert({
-        where: { dataSourceId_externalId: { dataSourceId, externalId } },
+        where: { identityKey: createHash('sha256').update(`${dataSourceId}|${input.dataSourceEndpointId}|${externalId}`).digest('hex') },
         create: { dataSourceId, externalId, ...data },
         update: { ...data, harvestedAt: new Date() },
       });

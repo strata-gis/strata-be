@@ -7,7 +7,7 @@ regione-emilia-romagna,Geoportale Regione Emilia-Romagna,regional_geoportal,Emil
 regione-friuli-venezia-giulia,IRDAT Regione Friuli Venezia Giulia,regional_geoportal,Friuli Venezia Giulia,IODL-2.0,Regione Autonoma Friuli Venezia Giulia,OFFICIAL,true,WFS,https://serviziogc.regione.fvg.it/geoserver/ows,2.0.0
 regione-lazio,Geoportale Regione Lazio,regional_geoportal,Lazio,IODL-2.0,Regione Lazio,OFFICIAL,true,WFS,https://geoportale.regione.lazio.it/geoserver/ows,2.0.0
 regione-liguria,Geoportale Regione Liguria,regional_geoportal,Liguria,IODL-2.0,Regione Liguria,OFFICIAL,true,WFS,https://geoservizi.regione.liguria.it/geoserver/ows,2.0.0
-regione-lombardia,Geoportale Regione Lombardia,regional_geoportal,Lombardia,IODL-2.0,Regione Lombardia,OFFICIAL,true,WFS,https://www.geoportale.regione.lombardia.it/geoserver/ows,2.0.0
+regione-lombardia,Geoportale Regione Lombardia,regional_geoportal,Lombardia,IODL-2.0,Regione Lombardia,OFFICIAL,true,HTTP,https://www.geoportale.regione.lombardia.it/servizi-ogc,
 regione-marche,Geoportale Regione Marche,regional_geoportal,Marche,IODL-2.0,Regione Marche,OFFICIAL,true,WFS,https://ctr.regione.marche.it/geoserver/ows,2.0.0
 regione-molise,Geoportale Regione Molise,regional_geoportal,Molise,IODL-2.0,Regione Molise,OFFICIAL,true,WFS,https://geoportale.regione.molise.it/geoserver/ows,2.0.0
 regione-piemonte,Geoportale Regione Piemonte,regional_geoportal,Piemonte,CC-BY-4.0,Regione Piemonte,OFFICIAL,true,WFS,https://geomap.reteunitaria.piemonte.it/ws/taims/rp-01/wfsg01/wfs,2.0.0
@@ -41,8 +41,10 @@ agenzia-entrate-catasto-toscana,Agenzia delle Entrate Catasto Toscana,cadastre,T
 agenzia-entrate-catasto-umbria,Agenzia delle Entrate Catasto Umbria,cadastre,Umbria,CC-BY-4.0,Agenzia delle Entrate,OFFICIAL,true,HTTP,https://wfs.cartografia.agenziaentrate.gov.it/inspire/wfs/GetDataset.php?dataset=UMBRIA.zip,1.0
 agenzia-entrate-catasto-valle-aosta,Agenzia delle Entrate Catasto Valle d'Aosta,cadastre,Valle d'Aosta,CC-BY-4.0,Agenzia delle Entrate,OFFICIAL,true,HTTP,https://wfs.cartografia.agenziaentrate.gov.it/inspire/wfs/GetDataset.php?dataset=VALLE-AOSTA.zip,1.0
 agenzia-entrate-catasto-veneto,Agenzia delle Entrate Catasto Veneto,cadastre,Veneto,CC-BY-4.0,Agenzia delle Entrate,OFFICIAL,true,HTTP,https://wfs.cartografia.agenziaentrate.gov.it/inspire/wfs/GetDataset.php?dataset=VENETO.zip,1.0
-istat,ISTAT Basi territoriali,national_statistics,Italia,CC-BY-4.0,ISTAT,OFFICIAL,true,WFS,https://gisportal.istat.it/server/services,2.0.0
+istat,ISTAT Basi territoriali,national_statistics,Italia,CC-BY-4.0,ISTAT,OFFICIAL,true,HTTP,https://www.istat.it/statistiche-per-temi/focus/informazioni-territoriali-e-cartografiche/,
 copernicus-data-space,Copernicus Data Space Ecosystem,satellite,Europe,Copernicus data licence,European Union Copernicus programme,OFFICIAL,true,STAC,https://stac.dataspace.copernicus.eu/v1,1.0.0
 dati-gov-it,dati.gov.it,national_catalog,Italia,CC-BY-4.0,Agenzia per l'Italia Digitale,OFFICIAL,true,CKAN,https://www.dati.gov.it/opendata/api/3,3
 geodati-gov-it,RNDT geodati.gov.it,national_catalog,Italia,IODL-2.0,Agenzia per l'Italia Digitale,OFFICIAL,true,CSW,https://geodati.gov.it/RNDT/csw,2.0.2
-data-europa-eu,European Data Portal,european_catalog,Europe,CC-BY-4.0,European Union,OFFICIAL,true,CKAN,https://data.europa.eu/api/hub/search,3
+data-europa-eu,European Data Portal,european_catalog,Europe,CC-BY-4.0,European Union,OFFICIAL,true,HTTP,https://data.europa.eu/data/datasets,
+comune-milano-open-data,Comune di Milano Open Data,municipal_catalog,"Lombardia, Milano",CC-BY-4.0,Comune di Milano,OFFICIAL,true,CKAN,https://dati.comune.milano.it/api/3,3
+istat-confini-2026,ISTAT Confini amministrativi 2026,national_statistics,Italia,CC-BY-4.0,ISTAT,OFFICIAL,true,HTTP,https://www.istat.it/storage/cartografia/confini_amministrativi/generalizzati/2026/Limiti01012026_g.zip,2026

@@ -1,106 +1,110 @@
+import { randomUUID } from 'node:crypto';
+import { setTimeout as pause } from 'node:timers/promises';
 import { badGateway, notFound } from '../../core/errors.js';
+import { toJsonValue } from '../../core/json.js';
 import type { TaskQueue } from '../../core/tasks.js';
 import type { DataHubRepository } from './datahub.repository.js';
-import {
-  fakeHarvestRecords,
-  parseCkanPackages,
-  parseCswRecords,
-  parseStacItems,
-  parseWfsTypeNames,
-  type HarvestedRecord,
-} from './connectors/catalog-harvest.js';
+import { firstHarvestUrl, harvestPage } from './harvest.pages.js';
+import { asBbox } from './spatial.js';
+import { createCatalogQueryService } from './catalog-query.service.js';
+import type { CatalogQueryScope } from './catalog-query.types.js';
+import type { createCatalogQueryRepository } from './catalog-query.repository.js';
 
-const HARVESTABLE = new Set(['CSW', 'CKAN', 'STAC', 'WFS']);
-
+const HARVESTABLE = new Set(['CSW', 'CKAN', 'STAC', 'WFS', 'WMS']);
 export function createHarvestService(deps: {
-  repo: Pick<DataHubRepository, 'findHarvestableEndpoint' | 'upsertCatalogRecord'>;
+  repo: Pick<DataHubRepository, 'findHarvestableEndpoint' | 'upsertCatalogRecord'>
+    & Partial<Pick<DataHubRepository, 'findHarvest' | 'claimHarvest' | 'checkpointHarvest' | 'finishHarvest' | 'refreshHarvestRecords'>>;
+    queryRepo?: ReturnType<typeof createCatalogQueryRepository>;
   taskQueue?: TaskQueue;
   fetcher?: typeof fetch;
 }) {
-  const fetcher = deps.fetcher ?? fetch;
-
-  async function fetchRecords(url: string, protocol: string, query?: string): Promise<HarvestedRecord[]> {
-    if (url.startsWith('local-test://')) return fakeHarvestRecords(url, protocol);
-    if (protocol === 'CKAN') {
-      const target = new URL(url.includes('package_search') ? url : `${url.replace(/\/$/u, '')}/action/package_search`);
-      if (query) target.searchParams.set('q', query);
-      target.searchParams.set('rows', '25');
-      const response = await fetcher(target);
-      if (!response.ok) throw new Error(`CKAN harvest HTTP ${response.status}`);
-      return parseCkanPackages(await response.json());
+  async function claim(endpointId: string, token: string, signal?: AbortSignal) {
+    const deadline = Date.now() + 15 * 60_000;
+    while (true) {
+      signal?.throwIfAborted();
+      const acquired = await deps.repo.claimHarvest?.(endpointId, token);
+      const state = await deps.repo.findHarvest?.(endpointId);
+      if (acquired?.count !== 0) return { acquired: true, state };
+      if (state?.status !== 'RUNNING') return { acquired: false, state };
+      if (Date.now() >= deadline) throw new Error('Catalog harvest still running; retry after its lease expires');
+      // A concurrent cold harvest must close before discovery reads its records.
+      await pause(1000, undefined, { signal });
     }
-    if (protocol === 'STAC') {
-      const target = new URL(url.includes('/search') ? url : `${url.replace(/\/$/u, '')}/search`);
-      const response = await fetcher(target, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ limit: 25, ...(query ? { query: { q: query } } : {}) }),
-      });
-      if (!response.ok) throw new Error(`STAC harvest HTTP ${response.status}`);
-      return parseStacItems(await response.json());
-    }
-    const target = new URL(url);
-    if (protocol === 'CSW') {
-      target.searchParams.set('service', 'CSW');
-      target.searchParams.set('request', 'GetRecords');
-      target.searchParams.set('version', '2.0.2');
-      target.searchParams.set('resultType', 'results');
-      target.searchParams.set('outputSchema', 'http://www.opengis.net/cat/csw/2.0.2');
-      target.searchParams.set('maxRecords', '25');
-      if (query) target.searchParams.set('constraint', query);
-    } else {
-      target.searchParams.set('service', 'WFS');
-      target.searchParams.set('request', 'GetCapabilities');
-      target.searchParams.set('version', '2.0.0');
-    }
-    const response = await fetcher(target);
-    if (!response.ok) throw new Error(`${protocol} harvest HTTP ${response.status}`);
-    const xml = await response.text();
-    return protocol === 'CSW' ? parseCswRecords(xml) : parseWfsTypeNames(xml);
   }
-
   return {
-    async enqueueMissing(
-      sources: Array<{ endpoints: Array<{ id: string; protocol: string }>; catalogRecords: unknown[] }>,
-      query?: string,
-    ) {
+    async enqueueMissing(sources: Array<{ endpoints: Array<{ id: string; protocol: string }>; catalogRecords: unknown[] }>, _query?: string) {
       if (!deps.taskQueue) return;
-      for (const source of sources) {
-        if (source.catalogRecords.length > 0) continue;
-        const endpoint = source.endpoints.find((item) => HARVESTABLE.has(item.protocol));
-        if (!endpoint) continue;
-        await deps.taskQueue.enqueue({
-          kind: 'datahub-harvest',
-          payload: { endpointId: endpoint.id, query },
-          taskId: `datahub-harvest-${endpoint.id}`,
-        });
+      for (const source of sources) for (const endpoint of source.endpoints) {
+        if (!HARVESTABLE.has(endpoint.protocol)) continue;
+        const state = await deps.repo.findHarvest?.(endpoint.id);
+        if (state?.expiresAt && state.expiresAt > new Date()) continue;
+        await deps.taskQueue.enqueue({ kind: 'datahub-harvest', payload: { endpointId: endpoint.id },
+          taskId: `datahub-harvest-${endpoint.id}-${Math.floor(Date.now() / 300_000)}` });
       }
     },
-
-    async processHarvest(task: { endpointId: string; query?: string }) {
+    async processHarvest(task: { endpointId: string; query?: string; datasetQuery?: string; bbox?: number[]; signal?: AbortSignal; scope?: CatalogQueryScope }) {
       const endpoint = await deps.repo.findHarvestableEndpoint(task.endpointId);
       if (!endpoint) throw notFound('Harvestable endpoint not found', 'datahub_endpoint_not_found');
-      let records: HarvestedRecord[];
+      const bbox = asBbox(task.bbox);
+      if (task.scope && deps.queryRepo && ['CKAN', 'STAC'].includes(endpoint.protocol)) return createCatalogQueryService(deps.queryRepo, deps.fetcher)({
+        ...task.scope, endpointId: endpoint.id, sourceId: endpoint.dataSourceId, endpointUrl: endpoint.url,
+        endpointVersion: endpoint.version, protocol: endpoint.protocol, bbox, datasetQuery: task.datasetQuery, signal: task.signal });
+      // An AOI or thematic query is recorded in the user's plan, never as a complete shared harvest.
+      const scoped = (endpoint.protocol === 'STAC' && Boolean(bbox)) || (endpoint.protocol === 'CKAN' && Boolean(task.datasetQuery));
+      const token = randomUUID();
+      const lease = scoped ? { acquired: true, state: undefined } : await claim(endpoint.id, token, task.signal);
+      const previous = lease.state;
+      if (!lease.acquired) return { cached: true, status: previous?.status ?? 'RUNNING' };
+      let pageCount = previous?.nextUrl ? previous.pageCount : 0;
+      let recordCount = previous?.nextUrl ? previous.recordCount : 0;
+      let url: string | undefined = previous?.nextUrl ?? firstHarvestUrl(endpoint, bbox, task.datasetQuery);
+      const seen = new Set<string>();
+      const ids = new Set<string>();
+      let etag: string | undefined;
+      let lastModified: string | undefined;
       try {
-        records = await fetchRecords(endpoint.url, endpoint.protocol, task.query);
+        for (let batchPage = 0; url && batchPage < 20; batchPage++) {
+          task.signal?.throwIfAborted();
+          if (seen.has(url)) throw new Error('Catalog pagination loop');
+          seen.add(url);
+          const conditional = ['WFS', 'WMS'].includes(endpoint.protocol);
+          const page = await harvestPage(url, endpoint.protocol, { endpointUrl: endpoint.url, fetcher: deps.fetcher, signal: task.signal,
+            etag: conditional ? previous?.etag : undefined, lastModified: conditional ? previous?.lastModified : undefined });
+          pageCount++;
+          if (page.notModified) {
+            await deps.repo.refreshHarvestRecords?.(endpoint.id);
+            await deps.repo.finishHarvest?.(endpoint.id, { token, status: 'SUCCEEDED', pageCount, nextUrl: null,
+              recordCount: previous?.recordCount ?? 0 });
+            return { cached: true, status: 'SUCCEEDED' };
+          }
+          etag = page.etag; lastModified = page.lastModified;
+          for (const record of page.records) {
+            if (ids.has(record.externalId)) continue;
+            ids.add(record.externalId);
+            await deps.repo.upsertCatalogRecord({ dataSourceId: endpoint.dataSourceId, dataSourceEndpointId: endpoint.id,
+              externalId: record.externalId, title: record.title, description: record.description,
+              keywords: record.keywords, format: record.format, serviceUri: record.serviceUri,
+              downloadUrl: record.downloadUrl, bbox: record.bbox, metadata: toJsonValue(record),
+              expiresAt: new Date(Date.now() + 86_400_000) });
+            recordCount++;
+          }
+          url = page.next;
+          if (page.nextRequest?.method === 'POST') throw new Error('POST catalog pagination requires a scoped query');
+          if (!scoped) {
+            const saved = await deps.repo.checkpointHarvest?.(endpoint.id, token, { nextUrl: url ?? null, pageCount, recordCount });
+            if (saved?.count === 0) throw new Error('Catalog harvest lease lost');
+          }
+        }
+        const status = url ? 'PARTIAL' : 'SUCCEEDED';
+        if (!scoped) await deps.repo.finishHarvest?.(endpoint.id, { token, status, recordCount, pageCount, etag, lastModified,
+          nextUrl: url ?? null, error: url ? 'Catalog page limit reached; next refresh resumes the cursor' : undefined });
+        return { cached: false, status, recordCount, scoped, bbox };
       } catch (error) {
+        if (!scoped) await deps.repo.finishHarvest?.(endpoint.id, { token, status: 'FAILED', recordCount, pageCount,
+          nextUrl: url ?? null, error: String(error) });
         throw badGateway(`Data Hub harvest failed: ${(error as Error).message}`, 'datahub_harvest_failed');
-      }
-      for (const record of records) {
-        await deps.repo.upsertCatalogRecord({
-          dataSourceId: endpoint.dataSourceId,
-          dataSourceEndpointId: endpoint.id,
-          externalId: record.externalId,
-          title: record.title,
-          description: record.description,
-          keywords: record.keywords,
-          format: record.format,
-          serviceUri: record.serviceUri ?? (['WFS', 'WMS', 'CSW'].includes(endpoint.protocol) ? endpoint.url : undefined),
-          downloadUrl: record.downloadUrl,
-        });
       }
     },
   };
 }
-
 export type HarvestService = ReturnType<typeof createHarvestService>;

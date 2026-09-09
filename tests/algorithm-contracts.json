@@ -78,7 +78,7 @@
       "unitFile": "tests/unit/discovery.qgis-kit.test.ts",
       "unitTest": "unpacks a discovery kit that QGIS can add as GeoJSON layers",
       "integrationFile": "tests/integration/discovery.routes.test.ts",
-      "integrationTest": "queues a kit, extracts child layers, and returns a ZIP artifact",
+      "integrationTest": "delivers the approved subset once under duplicate task delivery and preserves partial project coverage",
       "expected": "Discovery kits unzip to RFC 7946 GeoJSON or shapefile ZIP layers that QGIS can add."
     },
     {

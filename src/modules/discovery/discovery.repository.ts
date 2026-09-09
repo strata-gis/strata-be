@@ -1,8 +1,22 @@
+import { createDiscoveryProbesRepository } from './discovery.probes.repository.js';
+import { createDiscoveryReviewsRepository } from './discovery.reviews.repository.js';
+import { createDiscoveryRecoveryRepository } from './discovery.recovery.repository.js';
+import { createDiscoveryRunsRepository } from './discovery.runs.repository.js';
+import { createDiscoveryRequestsRepository } from './discovery.requests.repository.js';
+import { createDiscoveryPlansRepository } from './discovery.plans.repository.js';
+import { createDiscoveryStepsRepository } from './discovery.steps.repository.js';
 import type { Prisma } from '../../generated/prisma/index.js';
 import type { Database } from '../../core/prisma.js';
 
 export function createDiscoveryRepository(prisma: Database) {
   return {
+    ...createDiscoveryProbesRepository(prisma),
+    ...createDiscoveryRequestsRepository(prisma),
+    ...createDiscoveryReviewsRepository(prisma),
+    ...createDiscoveryRecoveryRepository(prisma),
+    ...createDiscoveryRunsRepository(prisma),
+    ...createDiscoveryPlansRepository(prisma),
+    ...createDiscoveryStepsRepository(prisma),
     createRun(input: {
       userId: string;
       brief: Prisma.InputJsonValue;
@@ -25,6 +39,7 @@ export function createDiscoveryRepository(prisma: Database) {
         include: {
           childJobs: {
             include: {
+              catalogRecord: true,
               artifacts: { orderBy: { version: 'desc' }, take: 1 },
               dataSourceEndpoint: { include: { dataSource: true } },
             },
@@ -40,6 +55,7 @@ export function createDiscoveryRepository(prisma: Database) {
         include: {
           childJobs: {
             include: {
+              catalogRecord: true,
               artifacts: { orderBy: { version: 'desc' }, take: 1 },
               dataSourceEndpoint: { include: { dataSource: true } },
             },
@@ -52,6 +68,17 @@ export function createDiscoveryRepository(prisma: Database) {
       return prisma.discoveryRun.updateMany({
         where: { id, status: 'QUEUED' },
         data: { status: 'RUNNING', startedAt: new Date(), error: null },
+      });
+    },
+
+    closePlanning(id: string, expectedJobs: number) {
+      return prisma.discoveryRun.update({ where: { id }, data: { planningComplete: true, expectedJobs, phase: 'extracting' } });
+    },
+
+    claimPackaging(id: string) {
+      return prisma.discoveryRun.updateMany({
+        where: { id, status: 'RUNNING', phase: 'extracting', planningComplete: true, childJobs: { none: { status: { in: ['QUEUED', 'RUNNING'] } } } },
+        data: { phase: 'packaging' },
       });
     },
 

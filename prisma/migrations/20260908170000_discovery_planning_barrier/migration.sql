@@ -1,0 +1,1 @@
+ALTER TABLE "discovery_runs" ADD COLUMN "phase" TEXT NOT NULL DEFAULT 'scout', ADD COLUMN "expectedJobs" INTEGER NOT NULL DEFAULT 0, ADD COLUMN "planningComplete" BOOLEAN NOT NULL DEFAULT false;

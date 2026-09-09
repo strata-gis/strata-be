@@ -23,7 +23,7 @@ describe('catalog harvest parsers', () => {
         assets: { visual: { href: 'https://example.test/s2.tif', type: 'image/tiff' } },
         links: [{ rel: 'self', href: 'https://example.test/stac/item-1' }],
       }],
-    })).toEqual([expect.objectContaining({ externalId: 'item-1', format: 'image/tiff' })]);
+    })).toEqual([expect.objectContaining({ externalId: 'sentinel-2:item-1', format: 'image/tiff' })]);
     expect(parseWfsTypeNames('<wfs:FeatureTypeList><wfs:FeatureType><wfs:Name>reg:boundaries</wfs:Name></wfs:FeatureType></wfs:FeatureTypeList>'))
       .toEqual([expect.objectContaining({ externalId: 'reg:boundaries', format: 'WFS' })]);
   });

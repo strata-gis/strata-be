@@ -42,7 +42,7 @@ function syntheticSources(count: number) {
     attribution: 'Regione',
     trustLevel: 'OFFICIAL',
     endpoints: [{ id: `ep-${index}`, protocol: index % 2 === 0 ? 'WFS' : 'HTTP', url: `https://example.test/${index}` }],
-    catalogRecords: [] as Array<{ id: string; title: string; externalId: string }>,
+    catalogRecords: [{ id: `r-${index}`, title: 'Confini comunali', externalId: 'boundary', dataSourceEndpointId: `ep-${index}` }],
   }));
 }
 

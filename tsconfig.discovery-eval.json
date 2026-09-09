@@ -1,0 +1,6 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "rootDir": ".", "noEmit": true },
+  "include": ["src/**/*.ts", "scripts/discovery-eval*.ts", "scripts/discovery-eval/**/*.ts"],
+  "exclude": ["node_modules", "dist", "tests"]
+}

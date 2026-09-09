@@ -3,6 +3,7 @@ import { fetchWithRetry } from '../../core/http-retry.js';
 
 export interface WebFetchInput {
   url: string;
+  signal?: AbortSignal;
 }
 
 export interface WebFetchPage {
@@ -30,7 +31,7 @@ async function jinaFetch(config: AppConfig, input: WebFetchInput): Promise<WebFe
   // x-timeout makes Jina wait for JS-rendered pages; without it they can come back empty.
   const headers: Record<string, string> = { accept: 'application/json', 'x-timeout': '15' };
   if (config.JINA_API_KEY) headers.authorization = `Bearer ${config.JINA_API_KEY}`;
-  const response = await fetchWithRetry(`https://r.jina.ai/${input.url}`, { headers }, { label: 'jina-reader' });
+  const response = await fetchWithRetry(`https://r.jina.ai/${input.url}`, { headers, signal: AbortSignal.any([AbortSignal.timeout(30_000), ...(input.signal ? [input.signal] : [])]) }, { label: 'jina-reader' });
   if (!response.ok) {
     const body = await response.text().catch(() => '');
     console.warn(

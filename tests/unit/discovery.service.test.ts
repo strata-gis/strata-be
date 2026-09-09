@@ -11,7 +11,8 @@ function serviceWith(overrides: Record<string, unknown> = {}) {
     release: vi.fn(),
   };
   const service = createDiscoveryService({
-    repo: { createRun: vi.fn() },
+    enabled: true,
+    repo: { createRun: vi.fn(), findRequest: vi.fn() },
     dataHubRepo: {},
     storage: {},
     taskQueue: { enqueue: vi.fn() },
@@ -52,7 +53,7 @@ describe('discovery service', () => {
     const { service, creditsService } = serviceWith();
     await expect(service.requestRun(user as never, {
       brief: { targetCrs: 'EPSG:25832', workflow: 'inquadramento', layerTypes: [], trustedOnly: true },
-    })).rejects.toMatchObject({ code: 'discovery_brief_incomplete', statusCode: 400 });
+    })).rejects.toMatchObject({ code: 'discovery_plan_required', statusCode: 409 });
     expect(creditsService.hold).not.toHaveBeenCalled();
   });
 
@@ -60,15 +61,7 @@ describe('discovery service', () => {
     const { service, creditsService } = serviceWith({
       featureFlagsService: { isToolAllowedForTier: vi.fn().mockResolvedValue(false) },
     });
-    await expect(service.requestRun(user as never, {
-      brief: {
-        territory: 'Lombardia',
-        targetCrs: 'EPSG:25832',
-        workflow: 'inquadramento',
-        layerTypes: ['boundary'],
-        trustedOnly: true,
-      },
-    })).rejects.toMatchObject({ code: 'tool_not_allowed', statusCode: 403 });
+    await expect(service.requestRun(user as never, { planId: 'plan' }, 'unit-key')).rejects.toMatchObject({ code: 'tool_not_allowed', statusCode: 403 });
     expect(creditsService.hold).not.toHaveBeenCalled();
   });
 });

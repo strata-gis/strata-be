@@ -237,7 +237,7 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
   const webSearchProvider = createWebSearchProvider(config);
   const dataHubRepo = createDataHubRepository(prisma);
   const artifactStorage = deps.artifactStorage ?? createArtifactStorage(config);
-  const harvestService = createHarvestService({ repo: dataHubRepo, taskQueue });
+  const harvestService = createHarvestService({ repo: dataHubRepo, queryRepo: dataHubRepo, taskQueue });
   const discoveryRef: { current?: DiscoveryService } = {};
   const dataHubService = createDataHubService({
     repo: dataHubRepo,
@@ -255,6 +255,8 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
     findDiscoveryArtifact: (path) => discoveryRef.current?.findArtifact(path) ?? Promise.resolve(null),
   });
   const discoveryService = createDiscoveryService({
+    enabled: config.DISCOVERY_ENABLED, localTest: config.isTest, scratchPath: config.DISCOVERY_SCRATCH_PATH,
+    webSearchProvider, webFetchProvider: createWebFetchProvider(config),
     repo: createDiscoveryRepository(prisma),
     dataHubRepo,
     storage: artifactStorage,
@@ -357,6 +359,8 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
       processDataHubExtract: dataHubService.processExtract,
       processDataHubHarvest: harvestService.processHarvest,
       processDiscoveryPack: discoveryService.processPack,
+      processDiscoveryStep: discoveryService.processStep,
+      runDiscoveryReconcile: discoveryService.reconcile,
       processTreesDetect: treesService.processDetect,
       runChatRetention: createChatRetentionRunner({
         chatService,

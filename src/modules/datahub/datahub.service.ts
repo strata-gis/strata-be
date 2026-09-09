@@ -87,7 +87,7 @@ export function createDataHubService(deps: {
 
     async search(
       user: UserContext,
-      input: { query: string; limit?: number; trustedOnly?: boolean; territory?: string } & ManagedToolContext,
+      input: { query: string; limit?: number; trustedOnly?: boolean; territory?: string; bbox?: number[] } & ManagedToolContext,
     ): Promise<CatalogSearchResult> {
       if (!(await featureFlagsService.isToolAllowedForTier(user.tier, 'catalog_search'))) {
         throw forbidden(`Tool catalog_search is not available for tier ${user.tier}`, 'tool_not_allowed');
@@ -99,7 +99,7 @@ export function createDataHubService(deps: {
       const holdId = await creditsService.hold(accountId, credits, { refType: 'tool_request', refId: randomUUID() });
       try {
         const sources = await repo.findSourceMatches(input.query, limit, {
-          territory: input.territory,
+          territory: input.territory, bbox: input.bbox, trustedOnly: input.trustedOnly ?? true,
         });
         await deps.harvestService?.enqueueMissing(sources, input.query).catch(() => undefined);
         const registryItems = formatSourceResults(sources);
@@ -281,7 +281,7 @@ export function createDataHubService(deps: {
         throw notFound('Artifact not found or expired', 'artifact_not_found');
       }
       return {
-        content: await storage.read(path),
+        content: storage.readStream ? storage.readStream(path) : await storage.read(path),
         contentType: artifact.format === 'ZIP' ? 'application/zip' : 'application/geo+json',
       };
     },
