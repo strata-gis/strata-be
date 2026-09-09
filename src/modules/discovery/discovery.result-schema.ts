@@ -3,6 +3,7 @@ export const DiscoveryContentResponse = Type.Object({
   kind: Type.Union([Type.Literal('vector'), Type.Literal('raster'), Type.Literal('service'), Type.Literal('table'), Type.Literal('mixed'), Type.Literal('unknown')]),
   status: Type.Union([Type.Literal('identified'), Type.Literal('unverified'), Type.Literal('rejected')]),
   reason: Type.String(), bytesRead: Type.Integer({ minimum: 0 }),
+  hasUnlinkedTables: Type.Optional(Type.Boolean()),
 });
 export const DiscoveryCandidateResultResponse = Type.Object({
   candidateId: Type.String(), key: Type.String(), title: Type.String(), mode: Type.Union([Type.Literal('file'), Type.Literal('service')]),

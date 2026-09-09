@@ -64,9 +64,11 @@ export function createSelectedExecution(deps: DiscoveryDeps) {
           result.creditsCharged = charge; result.acquiredAt = acquired.acquiredAt; result.originalSha256 = acquired.originalSha256;
           result.wfs = acquired.wfs;
           result.status = acquired.truncated ? 'PARTIAL' : 'SUCCEEDED';
-          result.content = { kind: selection.mode === 'service' ? 'service' : acquired.inspections.every((i) => i.kind === 'vector') ? 'vector'
+          result.content = { kind: selection.mode === 'service' ? 'service' : result.content?.hasUnlinkedTables ? 'mixed' : acquired.inspections.every((i) => i.kind === 'vector') ? 'vector'
             : acquired.inspections.every((i) => i.kind === 'raster') ? 'raster' : 'mixed', status: 'identified', bytesRead: acquired.transferredBytes,
-            reason: selection.mode === 'service' ? 'Capabilities checked; desktop validation pending' : 'Full archive and GDAL inspection passed' };
+            hasUnlinkedTables: result.content?.hasUnlinkedTables,
+            reason: selection.mode === 'service' ? 'Capabilities checked; desktop validation pending' : result.content?.hasUnlinkedTables
+              ? 'GIS files passed GDAL; accompanying tables require a geographic join and do not establish thematic coverage' : 'Full archive and GDAL inspection passed' };
           result.verifiedCandidate = assessEligibility({ ...verified, content: result.content, modes: [selection.mode] });
           if (acquired.truncated) result.issues.push('WFS feature cap reached; extraction incomplete');
         } catch (error) {

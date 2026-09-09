@@ -7,6 +7,7 @@ export interface ContentAssessment {
   status: 'identified' | 'unverified' | 'rejected';
   reason: string;
   bytesRead: number;
+  hasUnlinkedTables?: boolean;
 }
 export interface CandidateAssessment {
   verificationPolicy?: string;
@@ -22,7 +23,7 @@ export function eligibleRequirements(candidate: DiscoveryCandidate, mode: 'file'
     (id) => candidate.checks.some((check) => check.id === id && check.passed === true));
   if (!checked || !candidate.modes.includes(mode) || candidate.spatialStatus === 'incompatible') return [];
   if (mode === 'file' && candidate.distribution.protocol === 'HTTP' && candidate.content?.status !== 'identified') return [];
-  if (candidate.content?.kind === 'table' || candidate.content?.status === 'rejected') return [];
+  if (candidate.content?.kind === 'table' || candidate.content?.status === 'rejected' || candidate.content?.hasUnlinkedTables) return [];
   return candidate.requirements;
 }
 export function refreshEligibility(candidate: DiscoveryCandidate) {

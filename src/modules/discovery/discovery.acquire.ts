@@ -72,9 +72,10 @@ export async function acquireCandidate(candidate: DiscoveryCandidate, selection:
   const path = join(directory, `data.${kind}`);
   await rename(temporary, path);
   const files = kind === 'zip' ? await expandCheckedZip(path, join(directory, 'expanded')) : [{ path, name: `data.${kind}`, ...meter }];
-  const tabular = files.some((f) => /\.(csv|json|xlsx?|parquet)$/iu.test(f.name))
+  const hasUnlinkedTables = files.some((f) => /\.(csv|json|xlsx?|parquet)$/iu.test(f.name));
+  const tabular = hasUnlinkedTables
     && files.every((f) => /\.(csv|json|xlsx?|parquet|txt|md|pdf|xml)$/iu.test(f.name));
-  progress.content = { kind: tabular ? 'table' : 'unknown', status: tabular ? 'identified' : 'unverified',
+  progress.content = { kind: tabular ? 'table' : hasUnlinkedTables ? 'mixed' : 'unknown', status: tabular ? 'identified' : 'unverified', hasUnlinkedTables,
     bytesRead: progress.transferredBytes, reason: tabular ? 'Acquired table requires a geographic join' : 'Full GIS validation pending' };
   const inspections = await inspectGisFiles(files);
   return { files: files.filter((file) => /\.(shp|shx|dbf|prj|cpg|qix|sbn|sbx|tiff?|gpkg|geojson)$/iu.test(file.name)),

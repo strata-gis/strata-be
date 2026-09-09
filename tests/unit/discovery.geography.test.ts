@@ -7,6 +7,7 @@ import { shortlist } from '../../src/modules/discovery/discovery.shortlist.js';
 import { profileFor } from '../../src/modules/discovery/discovery.profiles.js';
 import { rankCandidate, type DiscoveryCandidate } from '../../src/modules/discovery/discovery.candidates.js';
 import { conflictingTerritorialHint } from '../../src/modules/discovery/discovery.territory-hints.js';
+import { eligibleRequirements } from '../../src/modules/discovery/discovery.assessment.js';
 
 const places: PlaceIndex = { version: 'synthetic', sourceUrl: 'https://example.test/admin', sourceSha256: 'synthetic', places: [
   { code: '000001', name: 'First Town', aliases: [], provinceCode: '000', province: 'First Province', regionCode: '00', region: 'First Region', bbox: [0, 0, 3, 3] },
@@ -69,4 +70,5 @@ it('ranks an AOI-relevant requirement above a readable complementary file with u
   expect(rankCandidate(required, profile).rank).toBeGreaterThan(rankCandidate(complementary, profile).rank);
   const verified = { ...required, content: { ...required.content!, kind: 'vector', status: 'identified' } } as DiscoveryCandidate;
   expect(rankCandidate(verified, profile).rank).toBeGreaterThan(required.rank);
+  expect(eligibleRequirements({ ...verified, content: { ...verified.content!, kind: 'mixed', hasUnlinkedTables: true } }, 'file')).toEqual([]);
 });

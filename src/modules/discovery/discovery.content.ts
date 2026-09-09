@@ -68,14 +68,16 @@ export function createContentProbe(options: ProbeOptions = {}) {
           && ['shx', 'dbf', 'prj'].every((ext) => names.has(name.replace(/shp$/u, ext)))));
         const raster = [...names].some((name) => /\.tiff?$/u.test(name));
         const tabular = [...names].some((name) => /\.(csv|json|xlsx?|parquet)$/u.test(name));
-        if (vector || raster) return result(vector && raster ? 'mixed' : vector ? 'vector' : 'raster', 'identified', 'GIS archive members identified; full validation follows acquisition');
+        if (vector || raster) return { ...result(tabular || (vector && raster) ? 'mixed' : vector ? 'vector' : 'raster', 'identified',
+          tabular ? 'GIS and table members identified; geographic linkage is not demonstrated' : 'GIS archive members identified; full validation follows acquisition'),
+          ...(tabular ? { hasUnlinkedTables: true } : {}) };
         if (tabular && [...names].every((name) => /\/$|\.(csv|json|xlsx?|parquet|txt|md|pdf|xml)$/u.test(name))) return result('table', 'identified', 'Table requires a geographic join');
         return result('unknown', 'unverified', 'Archive has no identified supported GIS structure');
       }
       if (header.subarray(0, 16).toString() === 'SQLite format 3\0' && header.length >= 72 && header.subarray(68, 72).toString() === 'GPKG') return result('vector', 'identified', 'GeoPackage signature identified; full validation pending');
       if (header.length >= 4 && [0x002a4949, 0x002b4949, 0x2a004d4d, 0x2b004d4d].includes(header.readUInt32LE(0))) return result('raster', 'identified', 'TIFF signature identified; georeferencing pending');
       const text = header.toString('utf8').trimStart();
-      if (/"type"\s*:\s*"(?:FeatureCollection|Feature)"/u.test(text)) return result('vector', 'identified', 'GeoJSON signature identified; full validation pending');
+      if (/^\{\s*"type"\s*:\s*"(?:FeatureCollection|Feature)"/u.test(text)) return result('vector', 'identified', 'GeoJSON signature identified; full validation pending');
       if (/^<(?:!doctype html|html)/iu.test(text)) return result('unknown', 'rejected', 'HTML page is not a GIS distribution');
       return result('unknown', 'unverified', 'Supported GIS content could not be identified within preview limits');
     } catch (error) { return result('unknown', 'unverified', String(error)); }

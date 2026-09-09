@@ -33,6 +33,7 @@ describe('bounded content inspection', () => {
     [['population.csv', 'README.txt'], 'table'], [['population.json'], 'table'],
     [['layer.shp', 'layer.shx', 'layer.dbf', 'layer.prj'], 'vector'],
     [['layer.geojson', 'README.txt'], 'vector'], [['layer.tif', 'layer.gpkg'], 'mixed'],
+    [['layer.geojson', 'population.csv'], 'mixed'],
     [['layer.shp'], 'unknown'],
   ])('identifies archive members %j as %s', async (names, kind) => {
     const data = await archive(names as string[]);
@@ -47,7 +48,8 @@ describe('bounded content inspection', () => {
     expect(fixture.read()).toBe(0);
   });
   it('does not mistake a generic SQLite database or HTML page for GIS', async () => {
-    for (const [text, status] of [['SQLite format 3\0', 'unverified'], ['<!DOCTYPE html><html>file.zip</html>', 'rejected']]) {
+    for (const [text, status] of [['SQLite format 3\0', 'unverified'], ['<!DOCTYPE html><html>file.zip</html>', 'rejected'],
+      ['<!DOCTYPE html><html>{"type":"FeatureCollection"}</html>', 'rejected'], ['{"description":"example", "example":{"type":"FeatureCollection"}}', 'unverified']]) {
       const data = Buffer.from(text!);
       expect((await createContentProbe({ open: server(data).open })('https://example.test/file', data.length)).status).toBe(status);
     }
