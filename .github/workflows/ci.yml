@@ -136,6 +136,7 @@ jobs:
       - run: ogrinfo --version && gdalinfo --version
       - run: npx vitest run tests/formats
       - run: node --max-old-space-size=64 --import tsx scripts/discovery-stream-memory.mjs
+      - run: node --max-old-space-size=64 --import tsx scripts/discovery-gis-memory.mjs
 
   build:
     name: Build

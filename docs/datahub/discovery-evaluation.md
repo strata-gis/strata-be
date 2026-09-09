@@ -67,6 +67,7 @@ node_modules/.bin/dotenv -o -e "$DISCOVERY_EVAL_ROOT/synthetic.env" -- \
   --reporter=json --outputFile="$DISCOVERY_EVAL_ROOT/results.json"
 npm run typecheck:discovery-eval
 TMPDIR="$DISCOVERY_EVAL_ROOT/tmp" node --max-old-space-size=64 --import tsx scripts/discovery-stream-memory.mjs
+TMPDIR="$DISCOVERY_EVAL_ROOT/tmp" DISCOVERY_GIS_RASTER_EDGE=32744 node --max-old-space-size=64 --import tsx scripts/discovery-gis-memory.mjs
 ```
 
 `npm run test:discovery:efficacy` limita l'esecuzione ai test dei due profili, con la stessa configurazione PostgreSQL. I requisiti attesi sono indipendenti dal codice del profilo. Dopo il fix del 9 settembre, `Public parks` è un test ordinario: nessun fallimento atteso viene conteggiato come controllo soddisfatto.
