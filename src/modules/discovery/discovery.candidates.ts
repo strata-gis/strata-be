@@ -4,6 +4,7 @@ import { array, object, string, distribution, type Distribution } from '../datah
 import type { DiscoveryBrief } from './discovery.intent.js';
 import type { DiscoveryProfile } from './discovery.profiles.js';
 import { matchThemes } from './discovery.themes.js';
+import { eligibleRequirements, type CandidateAssessment } from './discovery.assessment.js';
 
 export interface CandidateCheck { id: string; passed: boolean | null; reason: string; level: 'L0' | 'L1' | 'L2'; evidence?: string }
 export interface CandidateSource {
@@ -13,7 +14,7 @@ export interface CandidateSource {
     keywords: string[]; metadata?: unknown; bbox?: unknown; dataSourceEndpointId?: string | null;
     format?: string | null; serviceUri?: string | null; downloadUrl?: string | null; expiresAt?: Date | null; harvestedAt: Date }>;
 }
-export interface DiscoveryCandidate {
+export interface DiscoveryCandidate extends CandidateAssessment {
   key: string; datasetId: string; title: string; sourceId?: string; sourceName: string;
   origin: 'registry' | 'web'; distribution: Distribution; license?: string; attribution?: string;
   bbox?: number[]; publishedAt?: string; resolutionMeters?: number; requirements: string[];
@@ -92,9 +93,8 @@ export function rankCandidate(candidate: DiscoveryCandidate, profile: DiscoveryP
   return candidate;
 }
 export function coverageFor(profile: DiscoveryProfile, candidates: DiscoveryCandidate[]) {
-  const covered = profile.required.filter((requirement) => candidates.some((candidate) => candidate.requirements.includes(requirement)
-    && candidate.modes.some((mode) => mode !== 'reference')
-    && ['publisher', 'license', 'coverage', 'protocol', 'freshness'].every((id) => candidate.checks.find((c) => c.id === id)?.passed === true)));
+  const covered = profile.required.filter((requirement) => candidates.some((candidate) =>
+    eligibleRequirements(candidate, 'file').includes(requirement) || eligibleRequirements(candidate, 'service').includes(requirement)));
   const missing = profile.required.filter((r) => !covered.includes(r));
   return { complete: missing.length === 0, covered, missing, required: profile.required, complementary: profile.complementary };
 }

@@ -1,6 +1,6 @@
 import { object } from '../datahub/connectors/catalog.types.js';
 import type { DiscoveryCandidate } from './discovery.candidates.js';
-export const discoveryVersions = { model: 'deterministic-catalog-harness', promptVersion: 'discovery-intent/1', ruleVersion: 'discovery-checks/1' };
+export const discoveryVersions = { model: 'deterministic-catalog-harness', promptVersion: 'discovery-intent/1', ruleVersion: 'discovery-verification/2' };
 export function discoveryDecision(plan: { id: string; userId: string; workspaceId: string | null; version: number;
   brief: unknown; profile: unknown; coverage: unknown; candidates: Array<{ id: string; data: unknown }>; reviews?: Array<{ decision: unknown }> },
   run?: { id: string; status: string; selection: unknown; metadata: unknown }) {

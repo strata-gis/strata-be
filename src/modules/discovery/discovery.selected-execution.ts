@@ -13,6 +13,7 @@ import { acquireWithRetry } from './discovery.acquire.js';
 import { storeAcquisition, cleanupRunObjects, kitManifest, type CandidateResult } from './discovery.acquisition-results.js';
 import { MAX_KIT_BYTES, storeFile, verifiedStream } from './discovery.streams.js';
 import { writeCheckedKit } from './discovery.zip.js';
+import { assessEligibility } from './discovery.assessment.js';
 
 export function createSelectedExecution(deps: DiscoveryDeps) {
   return async (runId: string, stepId: string, token: string) => {
@@ -45,8 +46,10 @@ export function createSelectedExecution(deps: DiscoveryDeps) {
           status: 'FAILED', files: [], inspections: [], transferredBytes: 0, creditsCharged: 0, acquiredAt: new Date().toISOString(), issues: [] };
         const local = join(directory, candidate.key);
         try {
-          const verified = await createCandidateVerifier({ localTest: deps.localTest, signal: controller.signal })(structuredClone(candidate));
+          const verified = await createCandidateVerifier({ localTest: deps.localTest, signal: controller.signal, inspectContent: false })(structuredClone(candidate));
           if (!verified.modes.includes(selection.mode)) throw new Error('Selected distribution is no longer available');
+          if (selection.mode === 'file' && verified.distribution.protocol === 'HTTP' && verified.content?.status !== 'identified'
+            && !selection.allowUnverifiedContent) throw new Error('Unverified content was not authorized');
           const acquired = await acquireWithRetry(candidate, selection, local, brief.bbox!, controller.signal, deps.localTest);
           const existingBytes = results.flatMap((r) => r.files).reduce((n, f) => n + f.sizeBytes + Buffer.byteLength(f.name) * 2 + 128, 0);
           const addedBytes = acquired.files.reduce((n, f) => n + f.sizeBytes + Buffer.byteLength(`layers/${candidate.key}/${f.name}`) * 2 + 128, 0);
@@ -57,6 +60,10 @@ export function createSelectedExecution(deps: DiscoveryDeps) {
           result.inspections = acquired.inspections; result.transferredBytes = acquired.transferredBytes;
           result.creditsCharged = charge; result.acquiredAt = acquired.acquiredAt; result.originalSha256 = acquired.originalSha256;
           result.status = acquired.truncated ? 'PARTIAL' : 'SUCCEEDED';
+          result.content = { kind: selection.mode === 'service' ? 'service' : acquired.inspections.every((i) => i.kind === 'vector') ? 'vector'
+            : acquired.inspections.every((i) => i.kind === 'raster') ? 'raster' : 'mixed', status: 'identified', bytesRead: acquired.transferredBytes,
+            reason: selection.mode === 'service' ? 'Capabilities checked; desktop validation pending' : 'Full archive and GDAL inspection passed' };
+          result.verifiedCandidate = assessEligibility({ ...verified, content: result.content, modes: [selection.mode] });
           if (acquired.truncated) result.issues.push('WFS feature cap reached; extraction incomplete');
         } catch (error) {
           if (isAppError(error) && error.code === 'discovery_lease_lost') throw error;
@@ -68,7 +75,7 @@ export function createSelectedExecution(deps: DiscoveryDeps) {
       }
       const profile = profileFor(brief.workflow, brief.profile)!;
       const usable = results.filter((r) => r.status === 'SUCCEEDED' || r.status === 'PARTIAL');
-      const complete = candidates.filter((c) => results.some((r) => r.candidateId === c.id && r.status === 'SUCCEEDED'));
+      const complete = results.filter((r) => r.status === 'SUCCEEDED').map((r) => r.verifiedCandidate ?? candidates.find((c) => c.id === r.candidateId)!);
       const coverage = coverageFor(profile, complete);
       if (!usable.length) throw new Error('No selected candidate could be delivered');
       const packaging = await deps.repo.beginRunOperation(runId, stepId, token, 'package', 'packaging', { candidateIds: usable.map((r) => r.candidateId) });

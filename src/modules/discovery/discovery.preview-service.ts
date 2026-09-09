@@ -10,11 +10,12 @@ import { existingRequest, requestIdentity } from './discovery.idempotency.js';
 import { coverageFor, compareCandidates, type DiscoveryCandidate } from './discovery.candidates.js';
 import type { DiscoveryPriceSnapshot, SelectionItem } from './discovery.requests.repository.js';
 import { object } from '../datahub/connectors/catalog.types.js';
+import { VERIFICATION_POLICY } from './discovery.assessment.js';
 
 export interface PlanInput extends ManagedToolContext { brief: unknown; maxCredits?: number }
 export interface SelectedRunInput extends ManagedToolContext {
   brief?: unknown; planId?: string; planVersion?: number; maxCredits?: number;
-  selection?: Array<{ candidateId: string; mode: 'file' | 'service'; maxBytes?: number }>;
+  selection?: Array<{ candidateId: string; mode: 'file' | 'service'; maxBytes?: number; allowUnverifiedContent?: boolean }>;
 }
 export function createDiscoveryPreviewService(deps: DiscoveryDeps, dispatch: () => Promise<void>) {
   async function prices(): Promise<DiscoveryPriceSnapshot> {
@@ -79,6 +80,7 @@ export function createDiscoveryPreviewService(deps: DiscoveryDeps, dispatch: () 
     const plan = await deps.repo.findPlanForUser(input.planId, user.id);
     if (!plan) throw notFound('Plan not found', 'discovery_plan_not_found');
     const maxCredits = input.maxCredits;
+    if (object(plan.profile).verificationPolicy !== VERIFICATION_POLICY) throw conflict('Verification policy changed; refresh preview', 'discovery_plan_stale');
     if (!Number.isSafeInteger(maxCredits) || maxCredits! < 0 || maxCredits! > 1_000_000) throw badRequest('An explicit acquisition budget is required');
     const chosen = input.selection ?? [];
     if (!chosen.length || chosen.length > 48 || new Set(chosen.map((s) => s.candidateId)).size !== chosen.length) throw badRequest('Select 1–48 distinct candidates');
@@ -90,14 +92,20 @@ export function createDiscoveryPreviewService(deps: DiscoveryDeps, dispatch: () 
       const row = plan.candidates.find((c) => c.id === item.candidateId);
       if (!row) throw badRequest('Candidate does not belong to this plan');
       const candidate = row.data as unknown as DiscoveryCandidate;
+      if (candidate.verificationPolicy !== VERIFICATION_POLICY) throw conflict('Candidate verification is obsolete', 'discovery_plan_stale');
+      if (candidate.spatialStatus === 'incompatible' || candidate.content?.kind === 'table' || candidate.content?.status === 'rejected') throw conflict('Candidate cannot be imported as GIS', 'discovery_candidate_unverified');
+      if (item.mode === 'file' && candidate.distribution.protocol === 'HTTP' && candidate.content?.status !== 'identified'
+        && (item.allowUnverifiedContent !== true || !Number.isSafeInteger(item.maxBytes) || item.maxBytes! < 1)) {
+        throw conflict('Unverified content requires explicit consent and a byte limit', 'discovery_content_consent_required');
+      }
       if (!candidate.modes.includes(item.mode) || !['publisher', 'license', 'protocol', 'freshness'].every((id) => candidate.checks.some((c) => c.id === id && c.passed))) {
         throw conflict('Candidate needs verification or review', 'discovery_candidate_unverified');
       }
-      snapshots.push({ ...candidate, id: row.id });
-      return { candidateId: row.id, mode: item.mode, maxBytes: item.maxBytes, estimatedBytes: candidate.estimatedBytes };
+      snapshots.push({ ...candidate, modes: [item.mode], id: row.id });
+      return { candidateId: row.id, mode: item.mode, maxBytes: item.maxBytes, estimatedBytes: candidate.estimatedBytes, allowUnverifiedContent: item.allowUnverifiedContent === true };
     });
     const limits = allocateSelectionBudget(selected, maxCredits!, currentPrices.datahub_extract);
-    const selection: SelectionItem[] = selected.map((item, index) => ({ candidateId: item.candidateId, mode: item.mode, ...limits[index]! }));
+    const selection: SelectionItem[] = selected.map((item, index) => ({ candidateId: item.candidateId, mode: item.mode, allowUnverifiedContent: item.allowUnverifiedContent, ...limits[index]! }));
     const accountId = await deps.creditsService.resolveAccountId(user.id);
     try {
       const run = await deps.repo.createSelectedRun(identity, { accountId, planId: plan.id, planVersion: input.planVersion ?? 0,

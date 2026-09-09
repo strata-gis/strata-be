@@ -3,11 +3,14 @@ import type { DiscoveryCandidate } from './discovery.candidates.js';
 import type { AcquiredCandidate } from './discovery.acquire.js';
 import type { GisInspection } from './discovery.gdal.js';
 import { storeFile } from './discovery.streams.js';
+import type { ContentAssessment } from './discovery.assessment.js';
 export interface StoredFile { name: string; storagePath: string; sha256: string; sizeBytes: number }
 export interface CandidateResult {
   candidateId: string; key: string; title: string; mode: 'file' | 'service'; status: 'SUCCEEDED' | 'PARTIAL' | 'FAILED' | 'CANCELLED';
   files: StoredFile[]; inspections: GisInspection[]; transferredBytes: number; creditsCharged: number;
   acquiredAt: string; issues: string[]; originalSha256?: string;
+  content?: ContentAssessment;
+  verifiedCandidate?: DiscoveryCandidate;
 }
 export async function storeAcquisition(deps: DiscoveryDeps, runId: string, acquired: AcquiredCandidate, candidate: DiscoveryCandidate) {
   const files: StoredFile[] = [];

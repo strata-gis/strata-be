@@ -37,7 +37,8 @@ export function createDiscoveryHarness(deps: DiscoveryDeps) {
       try { const value = await work(); await deps.repo.finishOperation(op.id, value, { id: stepId, token }); return value; }
       catch (error) { await deps.repo.finishOperation(op.id, null, { id: stepId, token }, String(error)); throw error; }
     }
-    const verifier = createCandidateVerifier({ localTest: deps.localTest, signal: controller.signal });
+    const verifier = createCandidateVerifier({ localTest: deps.localTest, signal: controller.signal,
+      reserve: (key, bytes) => deps.repo.reserveProbeBytes(planId, key, bytes, { id: stepId, token }) });
     async function add(items: DiscoveryCandidate[], key: string) {
       const verified = await operation(key, 'verification', 0, { candidates: items.map((c) => c.key) }, async () => {
         const results: DiscoveryCandidate[] = [];

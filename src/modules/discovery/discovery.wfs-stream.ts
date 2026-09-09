@@ -2,6 +2,7 @@ import { Readable } from 'node:stream';
 import { publicMetadata } from '../../core/public-http.js';
 import { object } from '../datahub/connectors/catalog.types.js';
 import { createWfsConnector, type Bbox } from '../datahub/connectors/wfs.connector.js';
+import { validateWfsCrs, validateWfsGeometry } from './discovery.wfs-crs.js';
 
 export function wfsFeatureStream(url: string, typeName: string, bbox: Bbox, signal: AbortSignal, localTest = false) {
   const summary = { featureCount: 0, truncated: false, nativeCrs: 'EPSG:4326', pages: 0 };
@@ -22,12 +23,12 @@ export function wfsFeatureStream(url: string, typeName: string, bbox: Bbox, sign
       }
       summary.pages++;
       if (page.type !== 'FeatureCollection' || !Array.isArray(page.features)) throw new Error('Invalid WFS FeatureCollection');
-      const declaredCrs = JSON.stringify(page.crs ?? '');
-      if (page.crs && !/4326|CRS84/u.test(declaredCrs)) throw new Error('WFS ignored requested CRS');
+      validateWfsCrs(page);
       let added = 0;
       for (const raw of page.features) {
         const feature = object(raw);
         if (feature.type !== 'Feature' || !feature.geometry) throw new Error('Invalid WFS feature');
+        validateWfsGeometry(feature.geometry, bbox);
         const id = feature.id === undefined ? undefined : String(feature.id);
         if (id && seen.has(id)) continue;
         if (id) seen.add(id);
