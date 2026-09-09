@@ -14,7 +14,7 @@ Rollback: impostare `DISCOVERY_ENABLED=false` mantenendo la nuova API/worker per
 
 ## Risorse del worker
 
-Il kit ha un limite totale di 2 GiB, overhead compreso; gli archivi sorgente hanno un limite separato di 4 GiB decompressi. I dataset si elaborano uno per volta, i trasferimenti e lo ZIP sono a stream. Il worker richiede GDAL, inclusi `ogrinfo -json`, `gdalinfo` e `gdaltransform`, forniti dal Dockerfile Debian trixie.
+Il kit ha un limite totale di 2 GiB, overhead compreso; gli archivi sorgente hanno un limite separato di 4 GiB decompressi. I dataset si elaborano uno per volta, i trasferimenti e lo ZIP sono a stream. Il worker richiede GDAL, inclusi `ogrinfo -json`, `gdalinfo`, `gdaltransform` e `gdalsrsinfo -o PROJJSON`, forniti dal Dockerfile Debian trixie.
 
 Impostare `DISCOVERY_SCRATCH_PATH` su un volume con spazio di lavoro sufficiente: almeno 8 GiB per acquisizione concorrente. Su Cloud Run il filesystem scrivibile predefinito utilizza memoria; per kit grandi configurare un volume NFS/Filestore o un worker con disco effettivo. Il solo limite dell'heap Node non risolve questo vincolo. La validazione a memoria limitata deve essere ripetuta nell'ambiente di staging scelto.
 

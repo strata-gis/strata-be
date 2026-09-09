@@ -12,14 +12,16 @@ Esempio di infrastruttura isolata, da creare una sola volta:
 
 ```sh
 export DISCOVERY_EVAL_ROOT=/Volumes/LLM_MODELS/strata-discovery-validation/efficacy
-mkdir -p "$DISCOVERY_EVAL_ROOT/postgres" "$DISCOVERY_EVAL_ROOT/tmp"
+mkdir -p "$DISCOVERY_EVAL_ROOT/postgres" "$DISCOVERY_EVAL_ROOT/chroma" "$DISCOVERY_EVAL_ROOT/tmp"
 docker run --detach --name strata-discovery-efficacy-test \
   --publish 127.0.0.1:35433:5432 \
   --mount "type=bind,source=$DISCOVERY_EVAL_ROOT/postgres,target=/var/lib/postgresql/data" \
   --env POSTGRES_USER=strata_eval --env POSTGRES_PASSWORD=synthetic-discovery-eval \
   --env POSTGRES_DB=strata_discovery_efficacy_test pgvector/pgvector:pg17
 docker run --detach --name strata-discovery-chroma-test \
-  --publish 127.0.0.1:38003:8000 chromadb/chroma:1.5.3
+  --publish 127.0.0.1:38003:8000 \
+  --mount "type=bind,source=$DISCOVERY_EVAL_ROOT/chroma,target=/data" \
+  --read-only --tmpfs /tmp:size=64m --log-driver none chromadb/chroma:1.5.3
 docker exec strata-discovery-efficacy-test \
   createdb -U strata_eval strata_discovery_test
 ```

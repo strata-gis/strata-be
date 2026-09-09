@@ -1,15 +1,12 @@
 import { object } from '../datahub/connectors/catalog.types.js';
 import { intersects, type Bbox } from '../datahub/spatial.js';
-
-const WGS84_NAMES = new Set(['epsg:4326', 'urn:ogc:def:crs:epsg::4326', 'urn:ogc:def:crs:epsg:6.6:4326',
-  'http://www.opengis.net/def/crs/epsg/0/4326', 'urn:ogc:def:crs:ogc:1.3:crs84', 'urn:ogc:def:crs:ogc::crs84',
-  'urn:ogc:def:crs:crs::84', 'ogc:crs84', 'crs84', 'http://www.opengis.net/def/crs/ogc/1.3/crs84']);
+import { normalizedEpsg } from './discovery.crs-envelope.js';
 
 export function validateWfsCrs(page: Record<string, unknown>) {
   if (!page.crs) return; // RFC 7946 GeoJSON positions are longitude, latitude.
   const crs = object(page.crs);
   const name = object(crs.properties).name;
-  if (crs.type !== 'name' || typeof name !== 'string' || !WGS84_NAMES.has(name.toLowerCase())) throw new Error('WFS ignored requested CRS');
+  if (crs.type !== 'name' || typeof name !== 'string' || normalizedEpsg(name) !== 'EPSG:4326') throw new Error('WFS ignored requested CRS');
 }
 export function validateWfsGeometry(value: unknown, aoi: Bbox) {
   const extent: Bbox = [Infinity, Infinity, -Infinity, -Infinity];
@@ -33,4 +30,5 @@ export function validateWfsGeometry(value: unknown, aoi: Bbox) {
   }
   geometry(value, 0);
   if (!count || !intersects(extent, aoi)) throw new Error('WFS geometry is outside the requested AOI; axis order or filter mismatch');
+  return extent;
 }

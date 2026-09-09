@@ -12,5 +12,7 @@ export const DiscoveryCandidateResultResponse = Type.Object({
   issues: Type.Array(Type.String()), inspections: Type.Array(Type.Record(Type.String(), Type.Unknown())),
   files: Type.Array(Type.Object({ name: Type.String(), storagePath: Type.String(), sha256: Type.String(), sizeBytes: Type.Integer({ minimum: 0 }) })),
   content: Type.Optional(DiscoveryContentResponse),
-  wfs: Type.Optional(Type.Object({ numberMatched: Type.Optional(Type.Integer({ minimum: 0 })), featureCount: Type.Integer({ minimum: 0 }), pages: Type.Integer({ minimum: 0 }) }, { additionalProperties: true })),
+  wfs: Type.Optional(Type.Object({ numberMatched: Type.Optional(Type.Integer({ minimum: 0 })), featureCount: Type.Integer({ minimum: 0 }), pages: Type.Integer({ minimum: 0 }),
+    filterNativeCrs: Type.Optional(Type.String()), filterEnvelope: Type.Optional(Type.Array(Type.Number(), { minItems: 4, maxItems: 4 })),
+    envelopeOnlyFeatures: Type.Optional(Type.Integer({ minimum: 0 })) }, { additionalProperties: true })),
 }, { additionalProperties: true });

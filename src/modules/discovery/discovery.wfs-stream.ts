@@ -4,16 +4,30 @@ import { object } from '../datahub/connectors/catalog.types.js';
 import { createWfsConnector, type Bbox } from '../datahub/connectors/wfs.connector.js';
 import { validateWfsCrs, validateWfsGeometry } from './discovery.wfs-crs.js';
 import { createHash } from 'node:crypto';
+import { normalizedEpsg, transformEnvelope } from './discovery.crs-envelope.js';
+import { intersects } from '../datahub/spatial.js';
 
-export function wfsFeatureStream(url: string, typeName: string, bbox: Bbox, signal: AbortSignal, localTest = false) {
-  const summary = { featureCount: 0, truncated: false, nativeCrs: 'EPSG:4326', pages: 0, numberMatched: undefined as number | undefined };
+export function wfsFeatureStream(url: string, typeName: string, bbox: Bbox, signal: AbortSignal, options: { localTest?: boolean; nativeCrs?: string } = {}) {
+  const summary = { featureCount: 0, truncated: false, nativeCrs: 'EPSG:4326', pages: 0, numberMatched: undefined as number | undefined,
+    filterNativeCrs: undefined as string | undefined, filterEnvelope: [...bbox] as Bbox, envelopeOnlyFeatures: 0 };
   async function* chunks() {
+    if (options.nativeCrs) {
+      const native = normalizedEpsg(options.nativeCrs);
+      if (!native) throw new Error('WFS native filter CRS is not recognized');
+      // Reprojected rectangular BBOX filters can include features outside the original geographic rectangle.
+      const filter = await transformEnvelope(bbox, 'EPSG:4326', native, signal);
+      const geographic = await transformEnvelope(filter, native, 'EPSG:4326', signal);
+      if (geographic[0] < -180 || geographic[2] > 180 || geographic[1] < -90 || geographic[3] > 90) throw new Error('WFS filter envelope cannot be verified');
+      summary.filterNativeCrs = native;
+      summary.filterEnvelope = [Math.min(bbox[0], geographic[0]), Math.min(bbox[1], geographic[1]),
+        Math.max(bbox[2], geographic[2]), Math.max(bbox[3], geographic[3])];
+    }
     yield '{"type":"FeatureCollection","features":[';
     const seen = new Set<string>();
     let offset = 0;
     for (let index = 0; index < 100; index++) {
       let page: Record<string, unknown>;
-      if (localTest && url.startsWith('local-test://')) {
+      if (options.localTest && url.startsWith('local-test://')) {
         page = await createWfsConnector(url).extract({ typeName, bbox }) as unknown as Record<string, unknown>;
         page.numberMatched = Array.isArray(page.features) ? page.features.length : 0;
       }
@@ -38,7 +52,8 @@ export function wfsFeatureStream(url: string, typeName: string, bbox: Bbox, sign
       for (const raw of page.features) {
         const feature = object(raw);
         if (feature.type !== 'Feature' || !feature.geometry) throw new Error('Invalid WFS feature');
-        validateWfsGeometry(feature.geometry, bbox);
+        const extent = validateWfsGeometry(feature.geometry, summary.filterEnvelope);
+        if (!intersects(extent, bbox)) summary.envelopeOnlyFeatures++;
         const id = feature.id === undefined ? `hash:${createHash('sha256').update(JSON.stringify(feature)).digest('hex')}` : `id:${String(feature.id)}`;
         if (seen.has(id)) throw new Error('WFS pagination contains duplicate features');
         seen.add(id);

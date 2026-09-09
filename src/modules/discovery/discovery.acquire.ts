@@ -15,7 +15,7 @@ export interface AcquisitionProgress { transferredBytes: number; content?: Conte
 export interface AcquiredCandidate {
   files: ExpandedFile[]; inspections: GisInspection[]; transferredBytes: number;
   truncated: boolean; acquiredAt: string; originalSha256?: string;
-  wfs?: { numberMatched?: number; featureCount: number; pages: number };
+  wfs?: { numberMatched?: number; featureCount: number; pages: number; filterNativeCrs?: string; filterEnvelope?: Bbox; envelopeOnlyFeatures?: number };
 }
 async function fileKind(path: string) {
   const handle = await open(path, 'r');
@@ -57,7 +57,7 @@ export async function acquireCandidate(candidate: DiscoveryCandidate, selection:
   if (selection.mode === 'service') return { files: [], inspections: [], transferredBytes: 0, truncated: false, acquiredAt: new Date().toISOString() };
   if (d.protocol === 'WFS') {
     if (!d.typeName) throw new Error('WFS identifier missing');
-    const stream = wfsFeatureStream(d.url, d.typeName, bbox, signal, localTest);
+    const stream = wfsFeatureStream(d.url, d.typeName, bbox, signal, { localTest, nativeCrs: d.nativeCrs });
     const path = join(directory, 'data.geojson');
     const meter = await streamToFile(stream.stream, path, selection.maxBytes, signal, (n) => { progress.transferredBytes += n; });
     const files = [{ path, name: 'data.geojson', ...meter }];

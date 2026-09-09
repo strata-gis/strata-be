@@ -63,6 +63,7 @@ export function createSelectedExecution(deps: DiscoveryDeps) {
           result.inspections = acquired.inspections; result.transferredBytes = acquired.transferredBytes;
           result.creditsCharged = charge; result.acquiredAt = acquired.acquiredAt; result.originalSha256 = acquired.originalSha256;
           result.wfs = acquired.wfs;
+          if (acquired.wfs?.envelopeOnlyFeatures) result.issues.push(`${acquired.wfs.envelopeOnlyFeatures} features match the reprojected native BBOX envelope outside the original geographic rectangle; no clipping performed`);
           result.status = acquired.truncated ? 'PARTIAL' : 'SUCCEEDED';
           result.content = { kind: selection.mode === 'service' ? 'service' : result.content?.hasUnlinkedTables ? 'mixed' : acquired.inspections.every((i) => i.kind === 'vector') ? 'vector'
             : acquired.inspections.every((i) => i.kind === 'raster') ? 'raster' : 'mixed', status: 'identified', bytesRead: acquired.transferredBytes,
