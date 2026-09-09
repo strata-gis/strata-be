@@ -2,6 +2,7 @@ import { Type } from 'typebox';
 import { ManagedToolContext } from '../search/search.schema.js';
 import { DiscoveryBriefSchema } from './discovery.schema.js';
 import { CandidateResponse } from './discovery.candidate-schema.js';
+import { DiscoveryDiagnosticsResponse } from './discovery.diagnostics-schema.js';
 const Json = Type.Record(Type.String(), Type.Unknown());
 export const DiscoveryPlanBody = Type.Intersect([Type.Object({ brief: DiscoveryBriefSchema,
   maxCredits: Type.Optional(Type.Integer({ minimum: 0, maximum: 20, default: 20 })) }), ManagedToolContext]);
@@ -18,7 +19,7 @@ export const DiscoveryPlanResponse = Type.Object({
   decisionCase: Json,
   id: Type.String(), version: Type.Integer(), status: Type.String(), phase: Type.String(), brief: DiscoveryBriefSchema,
   profile: Json, coverage: Json, candidates: Type.Array(CandidateResponse), budget: Json, limits: Json,
-  diagnostics: Json,
+  diagnostics: DiscoveryDiagnosticsResponse,
   steps: Type.Array(Json), error: Type.Union([Type.String(), Type.Null()]), cancelRequested: Type.Boolean(),
   createdAt: Type.String(), expiresAt: Type.String(),
 });

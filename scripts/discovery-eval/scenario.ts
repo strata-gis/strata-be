@@ -34,7 +34,7 @@ export async function evaluateScenario(runtime: EvaluationRuntime, scenario: Sce
     ]);
     assert.equal(created.status, 202); assert.equal(duplicate.status, 202);
     assert.equal(created.body.id, duplicate.body.id); checks.idempotentPlan = true;
-    const conflict = await runtime.call('/v1/discovery/plans', { ...payload, maxCredits: payload.maxCredits + 1 }, key);
+    const conflict = await runtime.call('/v1/discovery/plans', { ...payload, maxCredits: payload.maxCredits === 20 ? 19 : payload.maxCredits + 1 }, key);
     assert.equal(conflict.status, 409); checks.payloadConflict = true;
     result.planId = created.body.id;
     await save();

@@ -4,6 +4,24 @@ import { createDiscoveryRepository } from '../../src/modules/discovery/discovery
 import { object } from '../../src/modules/datahub/connectors/catalog.types.js';
 import { app, prisma, token, taskQueue, brief } from './discovery.fixture.js';
 const headers = () => ({ authorization: `Bearer ${token}`, 'idempotency-key': randomUUID() });
+it('documents preview verification, diagnostics and acquisition consent in the desktop OpenAPI contract', async () => {
+  const response = await app.inject({ url: '/docs/json' });
+  expect(response.statusCode).toBe(200);
+  const paths = object(response.json().paths);
+  const preview = object(object(object(object(paths['/v1/discovery/plans/{id}']).get).responses)['200']);
+  const schema = object(object(object(preview.content)['application/json']).schema);
+  const properties = object(schema.properties);
+  const candidate = object(object(object(properties.candidates).items).properties);
+  expect(object(object(candidate.content).properties)).toHaveProperty('hasUnlinkedTables');
+  expect(object(object(candidate.eligibleRequirementsByMode).properties)).toHaveProperty('file');
+  expect(candidate).toHaveProperty('spatialEvidence');
+  expect(candidate).toHaveProperty('observationPeriod');
+  expect(object(object(properties.diagnostics).properties)).toMatchObject({
+    registryVerificationLimit: { type: 'integer' }, exclusions: { type: 'array' }, harvests: { type: 'array' } });
+  const runRequest = JSON.stringify(object(paths['/v1/discovery/runs']).post);
+  expect(runRequest).toContain('allowUnverifiedContent');
+  expect(runRequest).toContain('maxBytes');
+});
 async function plan() {
   const created = await app.inject({ method: 'POST', url: '/v1/discovery/plans', headers: headers(),
     payload: { brief, maxCredits: 1, agent_mode: 'auto_edit' } });
