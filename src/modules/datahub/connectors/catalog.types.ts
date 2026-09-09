@@ -8,6 +8,8 @@ export interface HarvestedRecord {
   externalId: string; title: string; description?: string; keywords: string[];
   format?: string; serviceUri?: string; downloadUrl?: string; distributions?: Distribution[];
   license?: string; bbox?: Bbox; updatedAt?: string; resolutionMeters?: number;
+  metadataUpdatedAt?: string; observationPeriod?: { start?: string; end?: string };
+  administrativeReferences?: string[]; publisher?: { name?: string; identifier?: string };
 }
 export function object(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};

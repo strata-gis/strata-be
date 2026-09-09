@@ -1,3 +1,4 @@
+import { shortlist, distributionIdentity, MAX_VERIFICATIONS, PREVIEW_CANDIDATES } from './discovery.shortlist.js';
 import { discoverySearchTerms } from './discovery.search-terms.js';
 import { publicDestination } from '../../core/public-http.js';
 import { isAppError } from '../../core/errors.js';
@@ -20,7 +21,7 @@ export function createDiscoveryHarness(deps: DiscoveryDeps) {
     const brief = plan.brief as unknown as DiscoveryBrief;
     const profile = plan.profile as unknown as DiscoveryProfile;
     const datasetTerms = discoverySearchTerms(profile);
-    const datasetQuery = `title:(${datasetTerms.map((term) => `"${term}"`).join(' OR ')})`;
+    const datasetQuery = `(${datasetTerms.map((term) => `"${term}"`).join(' OR ')})`;
     const prices = plan.prices as unknown as DiscoveryPriceSnapshot;
     const controller = new AbortController();
     const monitor = setInterval(() => {
@@ -52,6 +53,9 @@ export function createDiscoveryHarness(deps: DiscoveryDeps) {
       for (const candidate of verified) candidates.set(candidate.key, candidate);
       await deps.repo.saveCandidates(planId, verified, { id: stepId, token });
     }
+    const diagnostics = { catalogRecords: 0, matched: 0, incompatible: 0, duplicates: 0, verified: 0, usable: 0,
+      verificationLimitReached: false, catalogsIncomplete: false, exclusions: [] as Array<{ key: string; stage: string; reason: string }>,
+      harvests: [] as Array<{ endpointId: string; result?: unknown; error?: string }> };
     let error: string | undefined;
     try {
       await operation('registry', 'registry', prices.catalog_search, {}, async () => {
@@ -64,7 +68,11 @@ export function createDiscoveryHarness(deps: DiscoveryDeps) {
       const endpoints = sources.flatMap((source) => source.endpoints).filter((endpoint) => ['WFS', 'WMS', 'CSW', 'CKAN', 'STAC'].includes(endpoint.protocol));
       for (let offset = 0; offset < endpoints.length; offset += 4) await Promise.all(endpoints.slice(offset, offset + 4).map(async (endpoint) => {
         await operation(`harvest:${endpoint.id}`, 'harvest', 0, { endpointId: endpoint.id },
-          () => deps.harvestService!.processHarvest({ endpointId: endpoint.id, bbox: brief.bbox, datasetQuery, signal: controller.signal })).catch((e) => {
+          () => deps.harvestService!.processHarvest({ endpointId: endpoint.id, bbox: brief.bbox, datasetQuery, signal: controller.signal })).then((result) => {
+            diagnostics.harvests.push({ endpointId: endpoint.id, result });
+            if (result.status !== 'SUCCEEDED') diagnostics.catalogsIncomplete = true;
+          }).catch((e) => {
+            diagnostics.harvests.push({ endpointId: endpoint.id, error: String(e) }); diagnostics.catalogsIncomplete = true;
             if (isAppError(e) && ['discovery_stopped', 'discovery_lease_lost'].includes(e.code)) throw e;
           });
       }));
@@ -72,19 +80,39 @@ export function createDiscoveryHarness(deps: DiscoveryDeps) {
         bbox: brief.bbox, trustedOnly: brief.trustedOnly, discovery: true, datasetTerms });
       const ranked = registryCandidates(fresh, brief, profile, prices.datahub_extract).map((c) => rankCandidate(c, profile))
         .sort(compareCandidates);
-      const balanced = new Map<string, DiscoveryCandidate>();
-      for (const requirement of profile.required) for (const candidate of ranked.filter((c) => c.requirements.includes(requirement)).slice(0, 4)) balanced.set(candidate.key, candidate);
-      for (const candidate of ranked) { if (balanced.size >= 48) break; balanced.set(candidate.key, candidate); }
-      await add([...balanced.values()], 'verify:registry');
+      diagnostics.catalogsIncomplete ||= fresh.some((source) => 'catalogTruncated' in source && source.catalogTruncated === true);
+      diagnostics.catalogRecords = fresh.reduce((n, source) => n + source.catalogRecords.length, 0);
+      diagnostics.matched = ranked.length;
+      const identities = new Set<string>();
+      const pending = ranked.filter((candidate) => {
+        if (candidate.spatialStatus === 'incompatible') {
+          diagnostics.incompatible++; diagnostics.exclusions.push({ key: candidate.key, stage: 'territory', reason: 'Explicitly incompatible dataset coverage' }); return false;
+        }
+        const identity = distributionIdentity(candidate);
+        if (identities.has(identity)) { diagnostics.duplicates++; return false; }
+        identities.add(identity); return true;
+      });
+      while (pending.length && diagnostics.verified < MAX_VERIFICATIONS) {
+        const batch = shortlist(pending, profile, Math.min(PREVIEW_CANDIDATES, MAX_VERIFICATIONS - diagnostics.verified));
+        if (!batch.length) break;
+        await add(batch, `verify:registry:${diagnostics.verified}`);
+        diagnostics.verified += batch.length;
+        for (const candidate of batch) pending.splice(pending.findIndex((c) => c.key === candidate.key), 1);
+        diagnostics.usable = [...candidates.values()].filter((c) => c.modes.some((m) => m !== 'reference')).length;
+        if (diagnostics.usable >= PREVIEW_CANDIDATES) break;
+      }
+      diagnostics.verificationLimitReached = pending.length > 0 && diagnostics.verified >= MAX_VERIFICATIONS;
+      diagnostics.exclusions.push(...[...candidates.values()].filter((c) => c.modes.every((m) => m === 'reference'))
+        .map((c) => ({ key: c.key, stage: 'verification', reason: c.content?.reason ?? 'Verification checks incomplete' })));
       const publishers = await deps.dataHubRepo.listSources();
       const visited = new Set<string>();
       let queries = 0;
       let pages = 0;
       for (let pass = 0; pass < 3 && queries < 4 && pages < 4; pass++) {
-        const coverage = coverageFor(profile, [...candidates.values()]);
+        const coverage = coverageFor(profile, shortlist([...candidates.values()], profile));
         if (coverage.complete || !deps.webSearchProvider || !deps.webFetchProvider) break;
         for (const gap of coverage.missing) {
-          if (queries >= 4 || pages >= 4) break;
+          if (queries >= 4 || pages >= 4 || diagnostics.verified >= MAX_VERIFICATIONS) break;
           const query = `${brief.comune ?? brief.territory ?? ''} ${labels[gap] ?? gap} ${['geoportale WFS WMS dati aperti', 'open data download GIS', 'catalogo nazionale europeo'][pass]}`;
           const result = await operation(`web:query:${queries++}`, 'web_search', prices.web_search, { query },
             () => deps.webSearchProvider!.search({ query, limit: 3 }));
@@ -100,7 +128,8 @@ export function createDiscoveryHarness(deps: DiscoveryDeps) {
             if (isAppError(e)) throw e;
             return [] as DiscoveryCandidate[];
           });
-          await add(discovered.slice(0, 24), `verify:web:${pageIndex}`);
+          const batch = discovered.slice(0, Math.max(0, Math.min(24, MAX_VERIFICATIONS - diagnostics.verified)));
+          await add(batch, `verify:web:${pageIndex}`); diagnostics.verified += batch.length;
         }
       }
     } catch (e) {
@@ -110,7 +139,7 @@ export function createDiscoveryHarness(deps: DiscoveryDeps) {
       if (!(isAppError(e) && ['discovery_budget_exhausted', 'discovery_stopped'].includes(e.code))) error = String(e);
     }
     clearInterval(monitor);
-    const coverage = coverageFor(profile, [...candidates.values()]);
-    await deps.repo.finishPlan(planId, coverage, error, { id: stepId, token });
+    const coverage = coverageFor(profile, shortlist([...candidates.values()], profile));
+    await deps.repo.finishPlan(planId, coverage, error, { id: stepId, token }, diagnostics);
   };
 }

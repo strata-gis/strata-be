@@ -4,8 +4,10 @@ import type { Database } from '../../core/prisma.js';
 import { sourceQuery, type SourceFilters } from './datahub.search-query.js';
 import { asBbox, intersects } from './spatial.js';
 import { createHarvestRepository } from './harvest.repository.js';
+import { createDiscoveryRecordsRepository } from './discovery-records.repository.js';
 
 export function createDataHubRepository(prisma: Database) {
+  const discoveryRecords = createDiscoveryRecordsRepository(prisma);
   return {
     ...createHarvestRepository(prisma),
     listSources() {
@@ -28,7 +30,7 @@ export function createDataHubRepository(prisma: Database) {
         where,
         include: {
           endpoints: { where: { healthStatus: { not: 'UNAVAILABLE' } }, orderBy: { protocol: 'asc' } },
-          catalogRecords: { where: { AND: [recordMatch, spatialMatch] }, take: filters.discovery ? 500 : 50,
+          catalogRecords: { where: { AND: [recordMatch, spatialMatch] }, take: filters.discovery ? 0 : 50,
             orderBy: filters.discovery ? [{ harvestedAt: 'desc' }, { externalId: 'asc' }] : { externalId: 'asc' } },
         },
         orderBy: [{ trustLevel: 'asc' }, { slug: 'asc' }],
@@ -39,7 +41,16 @@ export function createDataHubRepository(prisma: Database) {
           : query.toLowerCase().split(/\s+/u).filter((term) => name.toLowerCase().includes(term)).length;
         return score(right.name) - score(left.name) || left.slug.localeCompare(right.slug);
       });
-      return ranked.slice(0, limit).map((source) => ({ ...source, catalogRecords: source.catalogRecords.filter((record) => {
+      const selected = ranked.slice(0, limit);
+      if (filters.discovery && filters.datasetTerms?.length) {
+        const result = [];
+        for (const source of selected) {
+          const loaded = await discoveryRecords(source.id, { AND: [recordMatch, spatialMatch] });
+          result.push({ ...source, catalogRecords: loaded.records, catalogTruncated: loaded.truncated });
+        }
+        return result;
+      }
+      return selected.map((source) => ({ ...source, catalogRecords: source.catalogRecords.filter((record) => {
         const extent = asBbox(record.bbox);
         return !bbox || !extent || intersects(bbox, extent);
       }) }));

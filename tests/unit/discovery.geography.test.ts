@@ -1,0 +1,52 @@
+import { describe, expect, it } from 'vitest';
+import { metadataEnvelope, ckanGeography, observationPeriod } from '../../src/modules/datahub/connectors/catalog-geography.js';
+import { assessGeography } from '../../src/modules/discovery/discovery.geography.js';
+import type { DiscoveryBrief } from '../../src/modules/discovery/discovery.intent.js';
+import type { PlaceIndex } from '../../src/modules/discovery/discovery.aoi.js';
+import { shortlist } from '../../src/modules/discovery/discovery.shortlist.js';
+import { profileFor } from '../../src/modules/discovery/discovery.profiles.js';
+import type { DiscoveryCandidate } from '../../src/modules/discovery/discovery.candidates.js';
+
+const places: PlaceIndex = { version: 'synthetic', sourceUrl: 'https://example.test/admin', sourceSha256: 'synthetic', places: [
+  { code: '000001', name: 'First Town', aliases: [], provinceCode: '000', province: 'First Province', regionCode: '00', region: 'First Region', bbox: [0, 0, 3, 3] },
+  { code: '000002', name: 'Second Town', aliases: [], provinceCode: '001', province: 'Second Province', regionCode: '01', region: 'Second Region', bbox: [10, 10, 13, 13] },
+] };
+const brief = { bbox: [1, 1, 2, 2], aoi: { code: '000001' } } as DiscoveryBrief;
+describe('dataset geography rather than aggregator geography', () => {
+  it('extracts Polygon and Feature envelopes', () => {
+    const geometry = { type: 'Polygon', coordinates: [[[0, 0], [3, 0], [3, 3], [0, 3], [0, 0]]] };
+    expect(metadataEnvelope(JSON.stringify(geometry))).toEqual([0, 0, 3, 3]);
+    expect(metadataEnvelope({ type: 'Feature', geometry })).toEqual([0, 0, 3, 3]);
+    expect(ckanGeography({ extras: [{ key: 'spatial', value: JSON.stringify(geometry) }] }).bbox).toEqual([0, 0, 3, 3]);
+  });
+  it('does not transfer publisher territory or a title hint into coverage', () => {
+    expect(assessGeography({ publisher: { name: 'National authority' }, title: 'First Town trees' }, undefined, brief, true, places).spatialStatus).toBe('unknown');
+  });
+  it('uses explicit administrative scope even when point extent is smaller', () => {
+    expect(assessGeography({ administrativeReferences: ['000001'] }, [1.2, 1.2, 1.8, 1.8], brief, true, places).spatialStatus).toBe('covered');
+    expect(assessGeography({ administrativeReferences: ['000001'] }, undefined, brief, false, places).spatialStatus).toBe('unknown');
+  });
+  it('excludes another declared municipality and does not ignore conflicting geometry', () => {
+    expect(assessGeography({ administrativeReferences: ['Second Town'] }, undefined, brief, true, places).spatialStatus).toBe('incompatible');
+    expect(assessGeography({ administrativeReferences: ['000001'] }, [10, 10, 13, 13], brief, true, places).spatialStatus).toBe('incompatible');
+  });
+  it('retains ambiguous names as unknown', () => {
+    const ambiguous = { ...places, places: places.places.map((p) => ({ ...p, name: 'Same Town' })) };
+    expect(assessGeography({ administrativeReferences: ['Same Town'] }, undefined, brief, true, ambiguous).spatialStatus).toBe('unknown');
+  });
+  it('keeps observation dates separate from metadata modification', () => {
+    expect(observationPeriod('[{"temporal_start":"2015-01-01","temporal_end":"2016-01-01"}]')).toEqual({ start: '2015-01-01', end: '2016-01-01' });
+    expect(observationPeriod('[{"metadata_modified":"2026-09-09"}]')).toBeUndefined();
+  });
+});
+it('reserves places for distinct datasets and deduplicates distribution URLs', () => {
+  const candidates = Array.from({ length: 100 }, (_, i) => ({ key: String(i), datasetId: i < 70 ? 'same' : `dataset-${i}`,
+    requirements: [i === 99 ? 'trees' : 'boundary'], rank: 100 - i, distribution: { id: String(i), protocol: 'HTTP', url: `https://example.test/${i}` },
+    spatialStatus: 'covered' })) as DiscoveryCandidate[];
+  candidates.push({ ...candidates[0]!, key: 'duplicate' });
+  const result = shortlist(candidates, profileFor('verde_urbano', 'public_green_trees')!);
+  expect(result).toHaveLength(48);
+  expect(result.some((c) => c.key === '99')).toBe(true);
+  expect(new Set(result.map((c) => c.datasetId)).size).toBe(31);
+  expect(new Set(result.map((c) => c.distribution.url)).size).toBe(result.length);
+});

@@ -18,6 +18,7 @@ export const DiscoveryPlanResponse = Type.Object({
   decisionCase: Json,
   id: Type.String(), version: Type.Integer(), status: Type.String(), phase: Type.String(), brief: DiscoveryBriefSchema,
   profile: Json, coverage: Json, candidates: Type.Array(CandidateResponse), budget: Json, limits: Json,
+  diagnostics: Json,
   steps: Type.Array(Json), error: Type.Union([Type.String(), Type.Null()]), cancelRequested: Type.Boolean(),
   createdAt: Type.String(), expiresAt: Type.String(),
 });

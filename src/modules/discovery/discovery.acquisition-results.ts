@@ -33,7 +33,7 @@ export async function cleanupRunObjects(deps: DiscoveryDeps, runId: string, deli
 export function kitManifest(brief: unknown, profile: unknown, candidates: Array<DiscoveryCandidate & { id: string }>, results: CandidateResult[], coverage: unknown) {
   const layers = results.filter((r) => r.status === 'SUCCEEDED' || r.status === 'PARTIAL').flatMap<Record<string, unknown>>((result) => {
     const candidate = candidates.find((c) => c.id === result.candidateId)!;
-    const provenance = { sourceId: candidate.sourceId, publisher: candidate.sourceName, license: candidate.license,
+    const provenance = { sourceId: candidate.sourceId, publisher: candidate.publisher?.name ?? candidate.sourceName, catalog: candidate.sourceName, license: candidate.license,
       attribution: candidate.attribution, distribution: candidate.distribution, acquiredAt: result.acquiredAt,
       originalSha256: result.originalSha256, checks: candidate.checks };
     if (result.mode === 'service') return [{ id: candidate.key, title: candidate.title, mode: 'service',

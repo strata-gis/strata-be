@@ -21,7 +21,7 @@ export function createDiscoveryPlansRepository(prisma: Database) {
           create: { planId, key: c.key, data: toJsonValue(c), rank: c.rank }, update: { data: toJsonValue(c), rank: c.rank } });
       });
     },
-    async finishPlan(id: string, coverage: unknown, error?: string, worker?: { id: string; token: string }) {
+    async finishPlan(id: string, coverage: unknown, error?: string, worker?: { id: string; token: string }, diagnostics?: unknown) {
       return prisma.$transaction(async (tx) => {
         await tx.$queryRaw`SELECT id FROM discovery_plans WHERE id = ${id} FOR UPDATE`;
         const plan = await tx.discoveryPlan.findUniqueOrThrow({ where: { id } });
@@ -32,6 +32,9 @@ export function createDiscoveryPlansRepository(prisma: Database) {
           if (step.leaseToken !== worker.token || !step.leaseUntil || step.leaseUntil < new Date()) throw conflict('Worker lease lost', 'discovery_lease_lost');
         }
         await wallet.settle(tx, plan.creditHoldId, plan.spentCredits);
+        if (diagnostics) await tx.discoveryStep.upsert({ where: { planId_key: { planId: id, key: 'diagnostics' } },
+          create: { planId: id, key: 'diagnostics', kind: 'diagnostics', status: 'SUCCEEDED', input: {}, output: toJsonValue(diagnostics), finishedAt: new Date() },
+          update: { output: toJsonValue(diagnostics) } });
         const candidateCount = error ? await tx.discoveryCandidate.count({ where: { planId: id } }) : 0;
         const status = plan.cancelRequested ? 'CANCELLED' : error ? candidateCount ? 'PARTIAL' : 'FAILED' : 'SUCCEEDED';
         return tx.discoveryPlan.update({ where: { id }, data: { status, phase: 'preview', coverage: toJsonValue(coverage),

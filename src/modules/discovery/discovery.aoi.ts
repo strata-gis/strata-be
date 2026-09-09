@@ -16,12 +16,12 @@ export interface AoiHints {
   aoiSource?: 'explicit_bbox' | 'map';
 }
 let cached: PlaceIndex | undefined;
-function index() {
+export function administrativeIndex() {
   return cached ??= JSON.parse(readFileSync(new URL('../../../assets/discovery/istat-2026.json', import.meta.url), 'utf8')) as PlaceIndex;
 }
 const normalize = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
-export function resolveAoi(intent: string, hints: AoiHints, data: PlaceIndex = index()) {
+export function resolveAoi(intent: string, hints: AoiHints, data: PlaceIndex = administrativeIndex()) {
   const text = ` ${normalize(intent)} `;
   let matches = data.places.filter((p) => hints.administrativeCode ? p.code === hints.administrativeCode
     : [p.name, ...p.aliases].some((name) => hints.comune ? normalize(name) === normalize(hints.comune)

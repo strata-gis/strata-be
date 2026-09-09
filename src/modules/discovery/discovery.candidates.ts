@@ -4,6 +4,7 @@ import { array, object, string, distribution, type Distribution } from '../datah
 import type { DiscoveryBrief } from './discovery.intent.js';
 import type { DiscoveryProfile } from './discovery.profiles.js';
 import { matchThemes } from './discovery.themes.js';
+import { assessGeography } from './discovery.geography.js';
 import { eligibleRequirements, type CandidateAssessment } from './discovery.assessment.js';
 
 export interface CandidateCheck { id: string; passed: boolean | null; reason: string; level: 'L0' | 'L1' | 'L2'; evidence?: string }
@@ -17,6 +18,7 @@ export interface CandidateSource {
 export interface DiscoveryCandidate extends CandidateAssessment {
   key: string; datasetId: string; title: string; sourceId?: string; sourceName: string;
   origin: 'registry' | 'web'; distribution: Distribution; license?: string; attribution?: string;
+  publisher?: { name?: string; identifier?: string };
   bbox?: number[]; publishedAt?: string; resolutionMeters?: number; requirements: string[];
   modes: Array<'file' | 'service' | 'reference'>; checks: CandidateCheck[]; rank: number; reasons: string[];
   estimatedBytes?: number; maxCredits: number; trustLevel: string; retrievedAt: string;
@@ -49,14 +51,18 @@ export function registryCandidates(sources: CandidateSource[],
       const license = string(metadata.license) ?? source.license;
       const trusted = ['OFFICIAL', 'CURATED'].includes(source.trustLevel);
       const fresh = !record.expiresAt || record.expiresAt > new Date();
+      const geography = assessGeography(metadata, bbox, brief, trusted);
+      const period = object(metadata.observationPeriod);
       const datasetId = stableId(`${source.id}|${record.dataSourceEndpointId ?? ''}|${record.externalId}`);
       result.push({ key: stableId(`${datasetId}|${d.url}|${d.id}`), datasetId, title, sourceId: source.id,
         sourceName: source.name, origin: 'registry', distribution: d, license, attribution: source.attribution,
-        bbox, publishedAt: string(metadata.updatedAt), resolutionMeters: typeof metadata.resolutionMeters === 'number' ? metadata.resolutionMeters : undefined,
+        publisher: { name: string(object(metadata.publisher).name), identifier: string(object(metadata.publisher).identifier) },
+        bbox, ...geography, observationPeriod: { start: string(period.start), end: string(period.end) },
+        metadataUpdatedAt: string(metadata.metadataUpdatedAt ?? metadata.updatedAt), publishedAt: string(period.end ?? period.start), resolutionMeters: typeof metadata.resolutionMeters === 'number' ? metadata.resolutionMeters : undefined,
         requirements, modes: ['reference'], checks: [
           { id: 'publisher', passed: trusted, level: 'L1', reason: trusted ? 'Curated publisher and catalog endpoint' : 'Publisher requires review', evidence: endpoint?.url },
           { id: 'license', passed: licenseKnown(license), level: 'L0', reason: licenseKnown(license) ? license : 'License requires verification' },
-          { id: 'coverage', passed: bbox && brief.bbox ? covers(bbox, brief.bbox) : null, level: 'L0', reason: bbox ? 'Dataset envelope compared with AOI' : 'Missing geographic extent' },
+          { id: 'coverage', passed: geography.spatialStatus === 'unknown' ? null : geography.spatialStatus === 'covered', level: 'L0', reason: `Dataset geography: ${geography.spatialStatus}` },
           { id: 'freshness', passed: fresh, level: 'L0', reason: fresh ? 'Catalog cache valid' : 'Metadata expired' },
           { id: 'protocol', passed: null, level: 'L0', reason: 'Distribution not checked yet', evidence: d.url },
         ], rank: 0, reasons: [], estimatedBytes: d.estimatedBytes,
@@ -82,12 +88,13 @@ export function rankCandidate(candidate: DiscoveryCandidate, profile: DiscoveryP
   const requirements = candidate.requirements.filter((r) => profile.required.includes(r)).length;
   const timestamp = Date.parse(candidate.publishedAt ?? '');
   const recent = Number.isFinite(timestamp) ? Math.max(0, 20 - Math.floor(Math.max(0, Date.now() - timestamp) / 31_536_000_000)) : 0;
-  const verified = ['publisher', 'license', 'protocol', 'freshness'].every(passed);
+  const verified = ['publisher', 'license', 'protocol', 'freshness'].every(passed)
+    && candidate.modes.some((m) => m !== 'reference') && candidate.content?.status !== 'unverified';
   const availableProtocol = candidate.distribution.protocol !== 'REFERENCE' && !candidate.distribution.access;
-  candidate.rank = (verified ? 100_000 : 0) + (availableProtocol ? 20_000 : 0) + requirements * 1000 + (passed('coverage') ? 100 : 0)
+  candidate.rank = (candidate.spatialStatus === 'incompatible' ? -1_000_000 : 0) + (verified ? 100_000 : 0) + (availableProtocol ? 20_000 : 0) + requirements * 1000 + (passed('coverage') ? 10_000 : 0)
     + recent + (candidate.trustLevel === 'OFFICIAL' ? 30 : 10) - Math.min(candidate.maxCredits, 20);
   candidate.reasons = [`${requirements} required themes matched`, passed('coverage') ? 'AOI covered' : 'Coverage incomplete or unknown',
-    Number.isFinite(timestamp) ? `Latest recorded date: ${candidate.publishedAt}` : 'Date unavailable',
+    Number.isFinite(timestamp) ? `Observation date: ${candidate.publishedAt}` : 'Date unavailable',
     candidate.resolutionMeters ? `Declared resolution: ${candidate.resolutionMeters} m; suitability not assessed` : 'Resolution unavailable',
     verified ? 'Publisher, license and distribution checked' : 'Verification gaps remain'];
   return candidate;

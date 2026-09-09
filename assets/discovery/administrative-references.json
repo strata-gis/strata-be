@@ -1,0 +1,7 @@
+{
+  "version": "2026-09-09",
+  "description": "Curated, non-exhaustive URI crosswalk. Unmapped identifiers remain unknown; no coordinates are supplied by this mapping.",
+  "references": [
+    { "uri": "https://www.geonames.org/3173435", "code": "015146", "evidence": "https://dati.camera.it/ocd/luogo.rdf/milano_milano_lombardia" }
+  ]
+}

@@ -82,7 +82,7 @@ describe('discovery efficacy through real Fastify, PostgreSQL, workers and GDAL'
       });
     }
   }
-  it.fails('known efficacy gap: retrieves the supported English alias Public parks', async () => {
+  it('regression: retrieves the supported English alias Public parks', async () => {
     await prisma.catalogRecord.updateMany({ where: { externalId: 'fixture-02' }, data: { title: 'Public parks' } });
     const plan = await preview('public_green_trees');
     expect(plan.coverage).toMatchObject({ complete: true });

@@ -1,4 +1,5 @@
 import { asBbox } from '../spatial.js';
+import { ckanGeography, observationPeriod } from './catalog-geography.js';
 import { array, distribution, object, string, type Distribution, type HarvestedRecord } from './catalog.types.js';
 export function parseCkanPackages(payload: unknown): HarvestedRecord[] {
   const root = object(payload);
@@ -13,15 +14,12 @@ export function parseCkanPackages(payload: unknown): HarvestedRecord[] {
       if (!d) return [];
       return [{ ...d, estimatedBytes: typeof resource.size === 'number' && resource.size > 0 ? resource.size : undefined }];
     });
-    let bbox = asBbox(record.bbox);
-    const spatial = array(record.extras).map(object).find((e) => e.key === 'spatial')?.value;
-    if (!bbox && typeof spatial === 'string') {
-      try { bbox = asBbox(object(JSON.parse(spatial)).bbox); } catch { /* Missing extent stays unknown. */ }
-    }
+    const geography = ckanGeography(record);
     return [{ externalId, title, description: string(record.notes),
       keywords: array(record.tags).map((t) => string(object(t).name)).filter((v): v is string => Boolean(v)),
-      format: distributions[0]?.format ?? 'CKAN', distributions, bbox,
-      license: string(record.license_id ?? record.license_title), updatedAt: string(record.metadata_modified),
+      format: distributions[0]?.format ?? 'CKAN', distributions, ...geography,
+      license: string(record.license_id ?? record.license_title), metadataUpdatedAt: string(record.metadata_modified),
+      observationPeriod: observationPeriod(record.temporal_coverage),
       downloadUrl: distributions.find((d) => d.protocol === 'HTTP')?.url,
       serviceUri: distributions.find((d) => ['WFS', 'WMS'].includes(d.protocol))?.url }];
   });
@@ -52,6 +50,8 @@ export function parseStacItems(payload: unknown): HarvestedRecord[] {
       keywords: [string(record.collection), ...array(properties.keywords).map(string)].filter((v): v is string => Boolean(v)),
       bbox: asBbox(record.bbox), license: string(record.license ?? properties.license),
       updatedAt: string(properties.datetime ?? properties.end_datetime),
+      observationPeriod: observationPeriod([{ start: properties.start_datetime ?? properties.datetime, end: properties.end_datetime ?? properties.datetime }]),
+      metadataUpdatedAt: string(properties.updated),
       resolutionMeters: typeof properties.gsd === 'number' && properties.gsd > 0 ? properties.gsd : undefined,
       distributions, format: distributions[0]?.format ?? 'STAC',
       downloadUrl: distributions.find((d) => d.protocol === 'HTTP')?.url }];

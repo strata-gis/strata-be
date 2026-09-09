@@ -11,6 +11,8 @@ import { coverageFor, compareCandidates, type DiscoveryCandidate } from './disco
 import type { DiscoveryPriceSnapshot, SelectionItem } from './discovery.requests.repository.js';
 import { object } from '../datahub/connectors/catalog.types.js';
 import { VERIFICATION_POLICY } from './discovery.assessment.js';
+import { shortlist } from './discovery.shortlist.js';
+import type { DiscoveryProfile } from './discovery.profiles.js';
 
 export interface PlanInput extends ManagedToolContext { brief: unknown; maxCredits?: number }
 export interface SelectedRunInput extends ManagedToolContext {
@@ -31,8 +33,10 @@ export function createDiscoveryPreviewService(deps: DiscoveryDeps, dispatch: () 
   async function getPlan(user: UserContext, id: string) {
     const plan = await deps.repo.findPlanForUser(id, user.id);
     if (!plan) throw notFound('Plan not found', 'discovery_plan_not_found');
+    const candidateKeys = new Set(shortlist(plan.candidates.map((row) => row.data as unknown as DiscoveryCandidate), plan.profile as unknown as DiscoveryProfile).map((c) => c.key));
     return { decisionCase: discoveryDecision(plan), id: plan.id, version: plan.version, status: plan.status, phase: plan.phase, brief: plan.brief as unknown as DiscoveryBrief,
-      profile: object(plan.profile), coverage: object(plan.coverage), candidates: plan.candidates.map((row) => ({ ...(row.data as unknown as DiscoveryCandidate), id: row.id })).sort(compareCandidates),
+      profile: object(plan.profile), coverage: object(plan.coverage), candidates: plan.candidates.filter((row) => candidateKeys.has(row.key)).map((row) => ({ ...(row.data as unknown as DiscoveryCandidate), id: row.id })).sort(compareCandidates),
+      diagnostics: object(plan.steps.find((s) => s.key === 'diagnostics')?.output),
       budget: { maxCredits: plan.budgetCredits, creditsUsed: plan.spentCredits,
         creditsCharged: ['QUEUED', 'RUNNING'].includes(plan.status) ? 0 : plan.spentCredits,
         reservedCredits: ['QUEUED', 'RUNNING'].includes(plan.status) ? plan.budgetCredits : 0, prices: plan.prices },
