@@ -96,6 +96,11 @@ import { createDiscoveryService, type DiscoveryService } from './modules/discove
 import { createTreesRoutes } from './modules/trees/trees.routes.js';
 import { createTreesService } from './modules/trees/trees.service.js';
 import { createLocalTestTreesRunner, createPythonTreesRunner, type TreesPipelineRunner } from './modules/trees/trees.pipeline.js';
+import { createProjectsRepository } from './modules/projects/projects.repository.js';
+import { createProjectsReconciler } from './modules/projects/projects.reconciler.js';
+import { createProjectsRoutes } from './modules/projects/projects.routes.js';
+import { createProjectsService } from './modules/projects/projects.service.js';
+import { createProjectObjectStore, type ProjectObjectStore } from './modules/projects/projects.storage.js';
 
 export interface AppDeps {
   config: AppConfig;
@@ -116,6 +121,8 @@ export interface AppDeps {
   artifactStorage?: ArtifactStorage;
   /** Test seam for the public-tree detection worker. */
   treesPipelineRunner?: TreesPipelineRunner;
+  /** Test seam for cloud project object storage (defaults to DATAHUB_STORAGE_DRIVER). */
+  projectObjectStore?: ProjectObjectStore;
 }
 
 function buildLoggerOptions(config: AppConfig) {
@@ -303,6 +310,18 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
   });
   const enterpriseService = createEnterpriseService({ repo: createEnterpriseRepository(prisma) });
   const publicApiService = createPublicApiService({ repo: createPublicApiRepository(prisma), taskQueue });
+  const projectObjectStore = deps.projectObjectStore ?? createProjectObjectStore(config);
+  const projectsRepository = createProjectsRepository(prisma);
+  const projectsService = createProjectsService({
+    repo: projectsRepository,
+    storage: projectObjectStore,
+    config,
+    authorizeWorkspace,
+  });
+  const runProjectsReconcile = createProjectsReconciler({
+    repo: projectsRepository,
+    storage: projectObjectStore,
+  });
 
   const stripe =
     deps.stripe !== undefined ? deps.stripe : config.STRIPE_SECRET_KEY ? new Stripe(config.STRIPE_SECRET_KEY) : null;
@@ -347,6 +366,7 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(createDataHubRoutes({ dataHubService }), { prefix: '/v1/datahub' });
   await app.register(createDiscoveryRoutes({ discoveryService }), { prefix: '/v1' });
   await app.register(createTreesRoutes({ treesService }), { prefix: '/v1/trees' });
+  await app.register(createProjectsRoutes({ projectsService }), { prefix: '/v1' });
   await app.register(
     createTaskRoutes({
       config,
@@ -361,6 +381,7 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
       processDiscoveryPack: discoveryService.processPack,
       processDiscoveryStep: discoveryService.processStep,
       runDiscoveryReconcile: discoveryService.reconcile,
+      runProjectsReconcile,
       processTreesDetect: treesService.processDetect,
       runChatRetention: createChatRetentionRunner({
         chatService,

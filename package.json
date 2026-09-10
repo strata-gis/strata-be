@@ -41,6 +41,7 @@
     "test:discovery:efficacy": "vitest run tests/integration/discovery.efficacy.test.ts",
     "eval:discovery": "tsx scripts/discovery-eval.ts",
     "eval:discovery:supplement": "tsx scripts/discovery-eval-supplement.ts",
+    "smoke:projects-storage": "node scripts/projects-storage-smoke.mjs",
     "typecheck:discovery-eval": "tsc --noEmit -p tsconfig.discovery-eval.json"
   },
   "dependencies": {

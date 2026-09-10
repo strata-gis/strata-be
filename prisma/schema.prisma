@@ -119,6 +119,7 @@ model User {
   discoveryRequests DiscoveryRequest[]
   discoveryReviews DiscoveryReview[]
   catalogQueries CatalogQuery[]
+  projects        Project[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -133,6 +134,9 @@ model Account {
   user        User    @relation(fields: [userId], references: [id], onDelete: Cascade)
   displayName String?
   tier        Tier    @default(FREE)
+
+  // Running total of committed cloud-project bytes, enforced against Plan.storageQuotaMiB.
+  storageUsedBytes BigInt @default(0)
 
   creditLedger     CreditLedger[]
   creditBalance    CreditBalance?
@@ -259,6 +263,10 @@ model Plan {
   allowedModels   String[]
   allowedTools    String[]
   stripePriceId   String? // Stripe Price for checkout (B1 Stripe); null for FREE/ENTERPRISE.
+
+  // Cloud project storage quota per tier. 0 = no cloud save (FREE). maxVersionsRetained 0 = unlimited.
+  storageQuotaMiB     Int @default(0)
+  maxVersionsRetained Int @default(0)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -673,6 +681,7 @@ model Workspace {
   skills       AgentSkill[]
   indexedFiles IndexedFile[]
   indexJobs    IndexJob[]
+  projects      Project[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1256,4 +1265,67 @@ model DiscoveryObject {
   @@index([expiresAt, deletedAt])
   @@index([runId, kind])
   @@map("discovery_objects")
+}
+
+enum ProjectSaveMode {
+  LIGHT // project file only (.qgz), typically KB–MB
+  HEAVY // project + bundled data layers, up to GB (multipart) — later phase
+}
+
+enum ProjectUploadState {
+  PENDING // presigned upload issued, bytes not yet verified
+  COMMITTED // bytes verified in the bucket; this version is durable
+  EXPIRED // upload window lapsed without a commit; eligible for cleanup
+}
+
+/// A user's cloud-saved Strata/QGIS project. Byte artifacts live in ProjectVersion, never here.
+model Project {
+  id               String          @id @default(cuid())
+  ownerId          String
+  owner            User            @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  workspaceId      String?
+  workspace        Workspace?      @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+  name             String
+  fingerprint      String? // sha1 of the project root (mirrors Workspace.fingerprint), for dedupe
+  currentVersionId String?         @unique
+  currentVersion   ProjectVersion? @relation("ProjectCurrentVersion", fields: [currentVersionId], references: [id], onDelete: SetNull)
+  deletionRequestedAt DateTime?
+
+  versions ProjectVersion[] @relation("ProjectVersions")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([ownerId, updatedAt])
+  @@index([workspaceId])
+  @@map("projects")
+}
+
+/// One saved snapshot of a Project. `objectKey` locates the bytes in the Data Hub object store.
+model ProjectVersion {
+  id            String             @id @default(cuid())
+  projectId     String
+  project       Project            @relation("ProjectVersions", fields: [projectId], references: [id], onDelete: Cascade)
+  version       Int
+  objectKey     String             @unique
+  sizeBytes     BigInt             @default(0)
+  contentHash   String
+  mode          ProjectSaveMode    @default(LIGHT)
+  uploadState   ProjectUploadState @default(PENDING)
+  bundledLayers Json? // layer cards only (name/CRS/extent/fieldCount) — never geometries
+  savedById     String?
+  expiresAt     DateTime? // when a PENDING upload window lapses
+  committedAt   DateTime?
+  deletionRequestedAt DateTime?
+
+  currentOf Project? @relation("ProjectCurrentVersion")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([projectId, version])
+  @@index([projectId, uploadState])
+  @@index([uploadState, expiresAt])
+  @@index([deletionRequestedAt])
+  @@map("project_versions")
 }

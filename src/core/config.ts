@@ -36,6 +36,11 @@ const EnvSchema = Type.Object({
   DATAHUB_GCS_BUCKET: Type.Optional(Type.String()),
   DATAHUB_ARTIFACT_TTL_SECONDS: Type.Integer({ default: 86400, minimum: 60 }),
   DATAHUB_PUBLIC_BASE_URL: Type.String({ default: 'http://localhost:3001' }),
+  // Cloud project saves reuse DATAHUB_STORAGE_DRIVER / DATAHUB_GCS_BUCKET. TTLs apply only to
+  // the presigned PUT/GET issued for .qgz versions — they are not a second object store.
+  PROJECT_UPLOAD_URL_TTL: Type.Integer({ default: 900, minimum: 60 }),
+  PROJECT_DOWNLOAD_URL_TTL: Type.Integer({ default: 3600, minimum: 60 }),
+  PROJECT_MAX_LIGHT_BYTES: Type.Integer({ default: 268435456, minimum: 1 }),
 
   // OAuth social login (B0.2). All optional so the app boots without OAuth configured; the
   // OAuth service raises `provider_not_configured` at request time for an unconfigured provider.
@@ -112,6 +117,9 @@ export function createConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     DATAHUB_GCS_BUCKET: env.DATAHUB_GCS_BUCKET,
     DATAHUB_ARTIFACT_TTL_SECONDS: env.DATAHUB_ARTIFACT_TTL_SECONDS,
     DATAHUB_PUBLIC_BASE_URL: env.DATAHUB_PUBLIC_BASE_URL,
+    PROJECT_UPLOAD_URL_TTL: env.PROJECT_UPLOAD_URL_TTL,
+    PROJECT_DOWNLOAD_URL_TTL: env.PROJECT_DOWNLOAD_URL_TTL,
+    PROJECT_MAX_LIGHT_BYTES: env.PROJECT_MAX_LIGHT_BYTES,
     OAUTH_BASE_URL: env.OAUTH_BASE_URL,
     GOOGLE_CLIENT_ID: env.GOOGLE_CLIENT_ID,
     GOOGLE_CLIENT_SECRET: env.GOOGLE_CLIENT_SECRET,
