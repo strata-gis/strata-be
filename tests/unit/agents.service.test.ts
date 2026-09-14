@@ -144,6 +144,16 @@ describe('agents.service authorizeGatewayRequest', () => {
     ).resolves.toEqual({ mode: 'auto_edit', runId: undefined });
   });
 
+  it('allows read-only MCP tools when mode is omitted', async () => {
+    const { service } = makeService();
+    await expect(
+      service.authorizeGatewayRequest(user, {
+        model: 'managed-plan',
+        tools: ['mcp__nominatim__geocode'],
+      }),
+    ).resolves.toEqual({ mode: 'ask', runId: undefined });
+  });
+
   it('maps editor to auto_edit', async () => {
     const { service } = makeService();
     await expect(

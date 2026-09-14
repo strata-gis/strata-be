@@ -11,6 +11,12 @@ import {
   GalleryRulesResponse,
   GallerySkillBody,
   GallerySkillPatchBody,
+  GalleryPackBody,
+  GalleryPackCloneBody,
+  GalleryPackCloneResponse,
+  GalleryPackPatchBody,
+  GalleryPackResponse,
+  GalleryPacksResponse,
   GallerySkillResponse,
   GallerySkillsResponse,
   GallerySlugParams,
@@ -59,6 +65,36 @@ export function createGalleryRoutes(deps: {
         response: { 200: GalleryRuleResponse, ...errorResponses },
       },
     }, async (request) => deps.galleryService.getRule(request.params.slug));
+
+    app.get('/gallery/packs', {
+      schema: {
+        tags: ['gallery'],
+        summary: 'List published public plugin packs',
+        querystring: GalleryListQuery,
+        response: { 200: GalleryPacksResponse, ...errorResponses },
+      },
+    }, async (request) => deps.galleryService.listPacks(request.query));
+
+    app.get('/gallery/packs/:slug', {
+      schema: {
+        tags: ['gallery'],
+        summary: 'Get one published public plugin pack',
+        params: GallerySlugParams,
+        response: { 200: GalleryPackResponse, ...errorResponses },
+      },
+    }, async (request) => deps.galleryService.getPack(request.params.slug));
+
+    app.post('/gallery/packs/:slug/clone', {
+      preHandler: app.authenticate,
+      schema: {
+        tags: ['gallery'],
+        summary: 'Copy pack skills and rules into a workspace',
+        security: [{ bearerAuth: [] }],
+        params: GallerySlugParams,
+        body: GalleryPackCloneBody,
+        response: { 200: GalleryPackCloneResponse, ...errorResponses },
+      },
+    }, async (request) => deps.galleryService.clonePack(request.user, request.params.slug, request.body));
 
     app.post('/gallery/skills', {
       preHandler: staffOnly,
@@ -127,5 +163,39 @@ export function createGalleryRoutes(deps: {
         response: { 200: GalleryDeleteResponse, ...errorResponses },
       },
     }, async (request) => deps.galleryService.deleteRule(request.params.slug));
+
+    app.post('/gallery/packs', {
+      preHandler: staffOnly,
+      schema: {
+        tags: ['gallery'],
+        summary: 'Publish a staff-curated plugin pack',
+        security: [{ bearerAuth: [] }],
+        body: GalleryPackBody,
+        response: { 201: GalleryPackResponse, ...errorResponses },
+      },
+    }, async (request, reply) => reply.code(201).send(await deps.galleryService.createPack(request.body)));
+
+    app.patch('/gallery/packs/:slug', {
+      preHandler: staffOnly,
+      schema: {
+        tags: ['gallery'],
+        summary: 'Update a staff-curated plugin pack',
+        security: [{ bearerAuth: [] }],
+        params: GallerySlugParams,
+        body: GalleryPackPatchBody,
+        response: { 200: GalleryPackResponse, ...errorResponses },
+      },
+    }, async (request) => deps.galleryService.updatePack(request.params.slug, request.body));
+
+    app.delete('/gallery/packs/:slug', {
+      preHandler: staffOnly,
+      schema: {
+        tags: ['gallery'],
+        summary: 'Delete a staff-curated plugin pack',
+        security: [{ bearerAuth: [] }],
+        params: GallerySlugParams,
+        response: { 200: GalleryDeleteResponse, ...errorResponses },
+      },
+    }, async (request) => deps.galleryService.deletePack(request.params.slug));
   };
 }

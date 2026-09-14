@@ -16,8 +16,13 @@ interface GallerySource {
   year?: number;
 }
 
+interface PackConnector {
+  slug: string;
+  enabled?: boolean;
+}
+
 interface ManifestEntry {
-  type: 'skill' | 'rule';
+  type: 'skill' | 'rule' | 'pack';
   slug: string;
   name: string;
   description: string;
@@ -32,6 +37,9 @@ interface ManifestEntry {
   sha256: string;
   globs?: string[];
   alwaysApply?: boolean;
+  skills?: string[];
+  rules?: string[];
+  connectors?: PackConnector[];
 }
 
 interface GalleryManifest {
@@ -63,21 +71,36 @@ export function validateManifest(value: unknown): GalleryManifest {
   const manifest = value as Partial<GalleryManifest>;
   if (manifest.version !== 1 || !Array.isArray(manifest.items)) throw new Error('Unsupported gallery manifest');
   const seen = new Set<string>();
+  const skillSlugs = new Set<string>();
+  const ruleSlugs = new Set<string>();
+  const packs: ManifestEntry[] = [];
   for (const item of manifest.items) {
-    if (!item || !['skill', 'rule'].includes(item.type) || !item.slug || !item.path || !item.sha256) {
+    if (!item || !['skill', 'rule', 'pack'].includes(item.type) || !item.slug || !item.path || !item.sha256) {
       throw new Error('Gallery manifest contains an invalid item');
     }
     const key = `${item.type}:${item.slug}`;
     if (seen.has(key)) throw new Error(`Duplicate gallery manifest item: ${key}`);
     seen.add(key);
+    if (item.type === 'skill') skillSlugs.add(item.slug);
+    else if (item.type === 'rule') ruleSlugs.add(item.slug);
+    else packs.push(item);
+  }
+  for (const pack of packs) {
+    for (const slug of pack.skills ?? []) {
+      if (!skillSlugs.has(slug)) throw new Error(`Gallery pack ${pack.slug} references missing skill: ${slug}`);
+    }
+    for (const slug of pack.rules ?? []) {
+      if (!ruleSlugs.has(slug)) throw new Error(`Gallery pack ${pack.slug} references missing rule: ${slug}`);
+    }
   }
   return manifest as GalleryManifest;
 }
 
-export async function seedGallery(repo: GalleryRepository, root: string): Promise<{ skills: number; rules: number; disabled: number }> {
+export async function seedGallery(repo: GalleryRepository, root: string): Promise<{ skills: number; rules: number; packs: number; disabled: number }> {
   const manifest = validateManifest(JSON.parse(await readFile(resolve(root, 'manifest.json'), 'utf8')));
   const skillPaths: string[] = [];
   const rulePaths: string[] = [];
+  const packPaths: string[] = [];
   for (const item of manifest.items) {
     const content = await readFile(safeContentPath(root, item.path), 'utf8');
     const actualHash = sha256(content);
@@ -100,16 +123,41 @@ export async function seedGallery(repo: GalleryRepository, root: string): Promis
     if (item.type === 'skill') {
       skillPaths.push(item.path);
       await repo.upsertSeedSkill(common);
-    } else {
+    } else if (item.type === 'rule') {
       rulePaths.push(item.path);
       await repo.upsertSeedRule({ ...common, globs: item.globs ?? [], alwaysApply: item.alwaysApply ?? true });
+    } else {
+      let skillSlugs = item.skills ?? [];
+      let ruleSlugs = item.rules ?? [];
+      let connectors: PackConnector[] = item.connectors ?? [];
+      try {
+        const parsed = JSON.parse(content) as { skills?: string[]; rules?: string[]; connectors?: PackConnector[] };
+        if (Array.isArray(parsed.skills)) skillSlugs = parsed.skills;
+        if (Array.isArray(parsed.rules)) ruleSlugs = parsed.rules;
+        if (Array.isArray(parsed.connectors)) connectors = parsed.connectors;
+      } catch {
+        throw new Error(`Gallery pack is not valid JSON: ${item.path}`);
+      }
+      packPaths.push(item.path);
+      await repo.upsertSeedPack({
+        ...common,
+        skillSlugs,
+        ruleSlugs,
+        connectors: connectors as Prisma.InputJsonValue,
+      });
     }
   }
-  const [disabledSkills, disabledRules] = await Promise.all([
+  const [disabledSkills, disabledRules, disabledPacks] = await Promise.all([
     repo.disableMissingSeedSkills(skillPaths),
     repo.disableMissingSeedRules(rulePaths),
+    repo.disableMissingSeedPacks(packPaths),
   ]);
-  return { skills: skillPaths.length, rules: rulePaths.length, disabled: disabledSkills.count + disabledRules.count };
+  return {
+    skills: skillPaths.length,
+    rules: rulePaths.length,
+    packs: packPaths.length,
+    disabled: disabledSkills.count + disabledRules.count + disabledPacks.count,
+  };
 }
 
 async function main(): Promise<void> {
@@ -121,7 +169,7 @@ async function main(): Promise<void> {
   try {
     const result = await seedGallery(repo, root);
     process.stdout.write(
-      `[gallery-seed] upserted ${result.skills} skills and ${result.rules} rules; disabled ${result.disabled} removed seed items\n`,
+      `[gallery-seed] upserted ${result.skills} skills, ${result.rules} rules, ${result.packs} packs; disabled ${result.disabled} removed seed items\n`,
     );
   } finally {
     await prisma.$disconnect();

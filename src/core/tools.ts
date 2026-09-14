@@ -62,6 +62,8 @@ export const ALL_TOOL_IDS = [...READ_ONLY_TOOL_IDS, ...MUTATING_TOOL_IDS] as con
 
 export const SERVER_MANAGED_TOOL_IDS = ['web_search', 'web_fetch', 'catalog_search', 'discovery_resolve', 'discovery_search', 'discovery_status'] as const;
 
+const MCP_READ_ONLY_SERVERS = new Set(['nominatim', 'stac']);
+
 const READ_ONLY_TOOLS = new Set<string>(READ_ONLY_TOOL_IDS);
 const SERVER_MANAGED_TOOLS = new Set<string>(SERVER_MANAGED_TOOL_IDS);
 
@@ -94,7 +96,10 @@ export function normalizeAllowedTools(tools: string[]): string[] {
 }
 
 export function isMutatingTool(tool: string): boolean {
-  return !READ_ONLY_TOOLS.has(tool);
+  if (READ_ONLY_TOOLS.has(tool)) return false;
+  const match = /^mcp__([a-z0-9-]+)__/.exec(tool);
+  if (match?.[1] && MCP_READ_ONLY_SERVERS.has(match[1])) return false;
+  return true;
 }
 
 export function classifyToolCalls(names: string[]): {
@@ -106,7 +111,7 @@ export function classifyToolCalls(names: string[]): {
   const mutating: string[] = [];
   const serverManaged: string[] = [];
   for (const name of names) {
-    if (SERVER_MANAGED_TOOLS.has(name)) serverManaged.push(name);
+    if (SERVER_MANAGED_TOOLS.has(name) || name.startsWith('mcp__')) serverManaged.push(name);
     if (isMutatingTool(name)) mutating.push(name);
     else readOnly.push(name);
   }

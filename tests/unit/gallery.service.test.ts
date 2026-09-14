@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { seedGallery } from '../../prisma/seed-gallery.js';
+import { seedGallery, validateManifest } from '../../prisma/seed-gallery.js';
 import { createRequireStaff } from '../../src/modules/gallery/gallery.guard.js';
 import type { GalleryRepository } from '../../src/modules/gallery/gallery.repository.js';
 import { createGalleryService } from '../../src/modules/gallery/gallery.service.js';
@@ -61,13 +61,57 @@ describe('gallery seed', () => {
       path: 'skills/sample/SKILL.md', sha256: createHash('sha256').update(content).digest('hex'),
     }] }));
     const repo = {
-      upsertSeedSkill: vi.fn().mockResolvedValue(row), upsertSeedRule: vi.fn(),
+      upsertSeedSkill: vi.fn().mockResolvedValue(row), upsertSeedRule: vi.fn(), upsertSeedPack: vi.fn(),
       disableMissingSeedSkills: vi.fn().mockResolvedValue({ count: 1 }),
       disableMissingSeedRules: vi.fn().mockResolvedValue({ count: 2 }),
+      disableMissingSeedPacks: vi.fn().mockResolvedValue({ count: 0 }),
     } as unknown as GalleryRepository;
-    await expect(seedGallery(repo, root)).resolves.toEqual({ skills: 1, rules: 0, disabled: 3 });
+    await expect(seedGallery(repo, root)).resolves.toEqual({ skills: 1, rules: 0, packs: 0, disabled: 3 });
     expect(repo.upsertSeedSkill).toHaveBeenCalledWith(expect.objectContaining({ seedPath: 'skills/sample/SKILL.md', content }));
     expect(repo.disableMissingSeedSkills).toHaveBeenCalledWith(['skills/sample/SKILL.md']);
     expect(repo.disableMissingSeedRules).toHaveBeenCalledWith([]);
+    expect(repo.disableMissingSeedPacks).toHaveBeenCalledWith([]);
+  });
+
+  it('accepts plugin packs whose children exist and rejects missing skill slugs', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'strata-gallery-pack-'));
+    await mkdir(join(root, 'skills', 'sample'), { recursive: true });
+    await mkdir(join(root, 'packs', 'bundle'), { recursive: true });
+    const skillContent = '---\nname: Sample\n---\nBody\n';
+    const packContent = `${JSON.stringify({
+      name: 'bundle', description: 'Pack', version: '1.0.0', skills: ['sample'], rules: [], connectors: [],
+    }, null, 2)}\n`;
+    await writeFile(join(root, 'skills', 'sample', 'SKILL.md'), skillContent);
+    await writeFile(join(root, 'packs', 'bundle', 'plugin.json'), packContent);
+    await writeFile(join(root, 'manifest.json'), JSON.stringify({ version: 1, items: [
+      {
+        type: 'skill', slug: 'sample', name: 'Sample', description: 'Sample', category: 'test', tags: ['test'],
+        source, license: 'CC-BY-4.0', attribution: 'Original', trustLevel: 'CURATED', enabled: true,
+        path: 'skills/sample/SKILL.md', sha256: createHash('sha256').update(skillContent).digest('hex'),
+      },
+      {
+        type: 'pack', slug: 'bundle', name: 'Bundle', description: 'Pack', category: 'test', tags: ['test'],
+        source, license: 'CC-BY-4.0', attribution: 'Original', trustLevel: 'CURATED', enabled: true,
+        path: 'packs/bundle/plugin.json', sha256: createHash('sha256').update(packContent).digest('hex'),
+        skills: ['sample'], rules: [], connectors: [],
+      },
+    ] }));
+    const repo = {
+      upsertSeedSkill: vi.fn().mockResolvedValue(row), upsertSeedRule: vi.fn(), upsertSeedPack: vi.fn().mockResolvedValue(row),
+      disableMissingSeedSkills: vi.fn().mockResolvedValue({ count: 0 }),
+      disableMissingSeedRules: vi.fn().mockResolvedValue({ count: 0 }),
+      disableMissingSeedPacks: vi.fn().mockResolvedValue({ count: 0 }),
+    } as unknown as GalleryRepository;
+    await expect(seedGallery(repo, root)).resolves.toEqual({ skills: 1, rules: 0, packs: 1, disabled: 0 });
+    expect(repo.upsertSeedPack).toHaveBeenCalledWith(expect.objectContaining({ slug: 'bundle', skillSlugs: ['sample'] }));
+
+    expect(() => validateManifest({
+      version: 1,
+      items: [{
+        type: 'pack', slug: 'broken', name: 'Broken', description: 'x', category: 'test', tags: [],
+        source, license: 'CC-BY-4.0', attribution: 'x', trustLevel: 'CURATED', enabled: true,
+        path: 'packs/broken/plugin.json', sha256: 'abc', skills: ['missing-skill'], rules: [],
+      }],
+    })).toThrow(/missing skill/);
   });
 });

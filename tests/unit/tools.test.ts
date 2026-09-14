@@ -35,5 +35,7 @@ describe('tools catalog', () => {
     expect(classified.mutating).toEqual(['run_python']);
     expect(classified.serverManaged).toEqual(['web_search']);
     expect(classifyToolCalls(['discovery_resolve']).serverManaged).toEqual(['discovery_resolve']);
+    expect(isMutatingTool('mcp__nominatim__geocode')).toBe(false);
+    expect(classifyToolCalls(['mcp__nominatim__geocode']).serverManaged).toEqual(['mcp__nominatim__geocode']);
   });
 });

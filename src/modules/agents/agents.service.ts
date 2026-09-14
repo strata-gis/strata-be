@@ -12,7 +12,7 @@ import { agentToolRoundsForModel } from '../pricing/curated-models.js';
 
 const MODES = ['reviewer', 'planner', 'editor'];
 const RUNTIME_MODES = ['ask', 'plan', 'ask_before_edits', 'auto_edit'];
-const TOOL_CATALOG_VERSION = 10;
+const TOOL_CATALOG_VERSION = 11;
 const DEFAULT_SESSION_TTL_MS = 15 * 60_000;
 const DEFAULT_SESSION_MAX_AGE_MS = 4 * 60 * 60_000;
 const TERMINAL: ReadonlySet<AgentRunStatus> = new Set(['completed', 'revoked', 'expired']);
@@ -96,6 +96,14 @@ export function createAgentsService(deps: {
   sessionTtlMs?: number;
   sessionMaxAgeMs?: number;
   now?: () => Date;
+  listMcpTools?: (user: UserContext) => Promise<Array<{
+    name: string;
+    description: string;
+    inputSchema: Record<string, unknown>;
+    mutating: boolean;
+    serverId: string;
+    enabled: boolean;
+  }>>;
 }) {
   const { repo, featureFlagsService, authorize } = deps;
   const sessionTtlMs = deps.sessionTtlMs ?? DEFAULT_SESSION_TTL_MS;
@@ -127,6 +135,7 @@ export function createAgentsService(deps: {
       allowedTools: features.allowedTools,
       allowedModels: features.allowedModels,
       presets: presets.map((preset) => scopedPreset(preset, features)),
+      mcpTools: ((await deps.listMcpTools?.(user)) ?? []).filter((tool) => tool.enabled),
     };
   }
 
@@ -313,7 +322,7 @@ export function createAgentsService(deps: {
         if (run.revokedAt || run.completedAt) throw forbidden('Agent run is no longer active', 'agent_run_inactive');
         if (run.model !== input.model) throw forbidden('Agent run model does not match', 'agent_run_model_mismatch');
         if ((run.workspaceId ?? undefined) !== input.workspaceId) throw forbidden('Agent run workspace does not match', 'agent_run_workspace_mismatch');
-        const outsideRun = input.tools.find((tool) => !run.requestedTools.includes(tool));
+        const outsideRun = input.tools.find((tool) => !tool.startsWith('mcp__') && !run.requestedTools.includes(tool));
         if (outsideRun) throw forbidden(`Tool ${outsideRun} was not approved for this task`, 'agent_run_tool_mismatch');
       }
       if (input.countToolRound && run && input.tools.length > 0) {

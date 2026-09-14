@@ -71,6 +71,9 @@ import { createRequireStaff } from './modules/gallery/gallery.guard.js';
 import { createAgentsRepository } from './modules/agents/agents.repository.js';
 import { createAgentsRoutes } from './modules/agents/agents.routes.js';
 import { createAgentsService } from './modules/agents/agents.service.js';
+import { createMcpRepository } from './modules/mcp/mcp.repository.js';
+import { createMcpRoutes } from './modules/mcp/mcp.routes.js';
+import { createMcpService } from './modules/mcp/mcp.service.js';
 import { createWebSearchProvider } from './modules/search/search.provider.js';
 import { createSearchRoutes } from './modules/search/search.routes.js';
 import { createSearchService } from './modules/search/search.service.js';
@@ -128,6 +131,8 @@ export interface AppDeps {
   projectObjectStore?: ProjectObjectStore;
   /** Test seam for landing feedback publishers (GitHub + Frasma). */
   feedbackService?: FeedbackService;
+  /** Test seam: override fetch used by builtin MCP servers (Nominatim/STAC). */
+  mcpFetch?: typeof fetch;
 }
 
 function buildLoggerOptions(config: AppConfig) {
@@ -213,13 +218,24 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
     vectorStore,
     chromaStore,
   });
+  const mcpRef: { current?: ReturnType<typeof createMcpService> } = {};
   const agentsService = createAgentsService({
     repo: createAgentsRepository(prisma),
     featureFlagsService,
     authorize: authorizeWorkspace,
     sessionTtlMs: config.AGENT_SESSION_TTL_MS,
     sessionMaxAgeMs: config.AGENT_SESSION_MAX_AGE_MS,
+    listMcpTools: (user) => mcpRef.current?.listToolsForUser(user) ?? Promise.resolve([]),
   });
+  const mcpService = createMcpService({
+    repo: createMcpRepository(prisma),
+    creditsService,
+    eventsService,
+    pricingRepo,
+    auditService: agentsService,
+    fetchImpl: deps.mcpFetch,
+  });
+  mcpRef.current = mcpService;
   const workspacesService = createWorkspacesService({
     repo: workspacesRepository,
     authorize: authorizeWorkspace,
@@ -245,7 +261,11 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
     repo: createInstructionsRepository(prisma),
     authorize: authorizeWorkspace,
   });
-  const galleryService = createGalleryService({ repo: createGalleryRepository(prisma) });
+  const galleryService = createGalleryService({
+    repo: createGalleryRepository(prisma),
+    authorize: authorizeWorkspace,
+    enableConnectors: (user, connectors) => mcpService.enableConnectors(user, connectors),
+  });
   const webSearchProvider = createWebSearchProvider(config);
   const dataHubRepo = createDataHubRepository(prisma);
   const artifactStorage = deps.artifactStorage ?? createArtifactStorage(config);
@@ -365,6 +385,7 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(createGalleryRoutes({ galleryService, requireStaff }), { prefix: '/v1' });
   await app.register(createIndexRoutes({ indexService }), { prefix: '/v1' });
   await app.register(createAgentsRoutes({ agentsService }), { prefix: '/v1' });
+  await app.register(createMcpRoutes({ mcpService }), { prefix: '/v1' });
   await app.register(createSearchRoutes({ searchService }), { prefix: '/v1' });
   await app.register(createFetchRoutes({ fetchService }), { prefix: '/v1' });
   await app.register(createEnterpriseRoutes({ enterpriseService }), { prefix: '/v1' });

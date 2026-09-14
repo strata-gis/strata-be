@@ -19,6 +19,14 @@ export const AgentPolicyResponse = Type.Object({
   allowedTools: Type.Array(Type.String()),
   allowedModels: Type.Array(Type.String()),
   presets: Type.Array(AgentPreset),
+  mcpTools: Type.Optional(Type.Array(Type.Object({
+    name: Type.String(),
+    description: Type.String(),
+    inputSchema: Type.Record(Type.String(), Type.Unknown()),
+    mutating: Type.Boolean(),
+    serverId: Type.String(),
+    enabled: Type.Boolean(),
+  }))),
 });
 
 export const AgentRunBody = Type.Object({

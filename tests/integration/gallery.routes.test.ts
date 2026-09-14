@@ -45,7 +45,7 @@ beforeAll(async () => {
   if (!config.isTest) throw new Error(`Refusing integration with NODE_ENV=${config.NODE_ENV}`);
   prisma = createPrisma(config.DATABASE_URL);
   app = await createApp({ config, prisma });
-  await prisma.$executeRawUnsafe('TRUNCATE TABLE gallery_skills, gallery_rules, users, rate_limit_buckets CASCADE');
+  await prisma.$executeRawUnsafe('TRUNCATE TABLE gallery_skills, gallery_rules, gallery_plugin_packs, agent_skills, agent_rules, workspaces, users, rate_limit_buckets CASCADE');
 });
 
 afterAll(async () => {
@@ -147,5 +147,121 @@ describe('public gallery and staff curation', () => {
     });
     expect(deleted.statusCode).toBe(200);
     expect(deleted.json()).toEqual({ success: true });
+  });
+
+  it('publishes packs, lists children, and clones into a workspace without overwriting slugs', async () => {
+    const staff = await register('gallery-packs@example.com');
+    await prisma.user.update({ where: { id: staff.userId }, data: { role: 'STAFF' } });
+    const owner = await register('gallery-pack-owner@example.com');
+    const workspace = await app.inject({
+      method: 'POST',
+      url: '/v1/workspaces',
+      headers: auth(owner.token),
+      payload: { fingerprint: 'gallery-pack-ws', name: 'Pack workspace' },
+    });
+    expect(workspace.statusCode).toBe(200);
+    const workspaceId = workspace.json().id as string;
+
+    const skill = await app.inject({
+      method: 'POST',
+      url: '/v1/gallery/skills',
+      headers: auth(staff.token),
+      payload: { ...skillPayload, slug: 'pack-skill' },
+    });
+    expect(skill.statusCode).toBe(201);
+
+    const rule = await app.inject({
+      method: 'POST',
+      url: '/v1/gallery/rules',
+      headers: auth(staff.token),
+      payload: {
+        ...skillPayload,
+        slug: 'pack-rule',
+        name: 'Pack rule',
+        description: 'Safe raster constraint',
+        tags: ['raster'],
+        globs: ['*.tif'],
+        alwaysApply: true,
+      },
+    });
+    expect(rule.statusCode).toBe(201);
+
+    const missingChild = await app.inject({
+      method: 'POST',
+      url: '/v1/gallery/packs',
+      headers: auth(staff.token),
+      payload: {
+        slug: 'urban-green-nbs',
+        name: 'Urban green pack',
+        description: 'Skill plus raster safety rule',
+        category: 'urban-green',
+        tags: ['nbs'],
+        source,
+        license: 'CC-BY-4.0',
+        attribution: 'Pack from cited sources.',
+        skills: ['missing-skill'],
+        rules: ['pack-rule'],
+      },
+    });
+    expect(missingChild.statusCode).toBe(422);
+
+    const created = await app.inject({
+      method: 'POST',
+      url: '/v1/gallery/packs',
+      headers: auth(staff.token),
+      payload: {
+        slug: 'urban-green-nbs',
+        name: 'Urban green pack',
+        description: 'Skill plus raster safety rule',
+        category: 'urban-green',
+        tags: ['nbs'],
+        source,
+        license: 'CC-BY-4.0',
+        attribution: 'Pack from cited sources.',
+        skills: ['pack-skill'],
+        rules: ['pack-rule'],
+        connectors: [],
+      },
+    });
+    expect(created.statusCode).toBe(201);
+    expect(created.json()).toMatchObject({
+      type: 'pack',
+      slug: 'urban-green-nbs',
+      skills: ['pack-skill'],
+      rules: ['pack-rule'],
+    });
+    expect(created.json().children).toEqual(expect.arrayContaining([
+      expect.objectContaining({ type: 'skill', slug: 'pack-skill' }),
+      expect.objectContaining({ type: 'rule', slug: 'pack-rule' }),
+    ]));
+
+    const list = await app.inject({ method: 'GET', url: '/v1/gallery/packs' });
+    expect(list.statusCode).toBe(200);
+    expect(list.json().items).toHaveLength(1);
+    expect(list.json().items[0].content).toBeUndefined();
+
+    const cloned = await app.inject({
+      method: 'POST',
+      url: '/v1/gallery/packs/urban-green-nbs/clone',
+      headers: auth(owner.token),
+      payload: { workspaceId },
+    });
+    expect(cloned.statusCode).toBe(200);
+    expect(cloned.json().items).toEqual(expect.arrayContaining([
+      { type: 'skill', slug: 'pack-skill', status: 'copied' },
+      { type: 'rule', slug: 'pack-rule', status: 'copied' },
+    ]));
+
+    const again = await app.inject({
+      method: 'POST',
+      url: '/v1/gallery/packs/urban-green-nbs/clone',
+      headers: auth(owner.token),
+      payload: { workspaceId },
+    });
+    expect(again.statusCode).toBe(200);
+    expect(again.json().items).toEqual(expect.arrayContaining([
+      { type: 'skill', slug: 'pack-skill', status: 'existing' },
+      { type: 'rule', slug: 'pack-rule', status: 'existing' },
+    ]));
   });
 });

@@ -120,6 +120,7 @@ model User {
   discoveryReviews DiscoveryReview[]
   catalogQueries CatalogQuery[]
   projects        Project[]
+  mcpServers      UserMcpServer[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -971,6 +972,81 @@ model GalleryRule {
 
   @@index([enabled, category])
   @@map("gallery_rules")
+}
+
+/// Staff-curated installable pack: references existing gallery skills/rules and optional MCP connectors.
+model GalleryPluginPack {
+  id          String            @id @default(cuid())
+  slug        String            @unique
+  name        String
+  description String
+  content     String            @db.Text
+  category    String
+  tags        String[]          @default([])
+  skillSlugs  String[]          @default([])
+  ruleSlugs   String[]          @default([])
+  connectors  Json             @default("[]")
+  source      Json
+  license     String
+  attribution String
+  trustLevel  GalleryTrustLevel @default(CURATED)
+  enabled     Boolean           @default(true)
+  contentHash String
+  seedPath    String?           @unique
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([enabled, category])
+  @@map("gallery_plugin_packs")
+}
+
+enum McpTransport {
+  builtin
+  http
+}
+
+enum McpScanStatus {
+  pending
+  passed
+  blocked
+}
+
+/// Curated MCP connector. Never an open registry: pin version, scan descriptions, allowlist per host.
+model McpServer {
+  id          String        @id @default(cuid())
+  slug        String        @unique
+  name        String
+  description String
+  url         String
+  transport   McpTransport
+  versionPin  String
+  mutating    Boolean       @default(false)
+  enabled     Boolean       @default(true)
+  scanStatus  McpScanStatus @default(passed)
+
+  userToggles UserMcpServer[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("mcp_servers")
+}
+
+model UserMcpServer {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  serverId  String
+  server    McpServer @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  enabled   Boolean   @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, serverId])
+  @@index([userId])
+  @@map("user_mcp_servers")
 }
 
 model AgentPreset {
