@@ -87,6 +87,15 @@ const EnvSchema = Type.Object({
   AGENT_SESSION_TTL_MS: Type.Integer({ default: 15 * 60_000, minimum: 1_000 }),
   AGENT_SESSION_MAX_AGE_MS: Type.Integer({ default: 4 * 60 * 60_000, minimum: 1_000 }),
   CHAT_RETENTION_DAYS: Type.Integer({ default: 90, minimum: 1, maximum: 3650 }),
+
+  // Public landing feedback → GitHub issue + Frasma Kanban. Optional so the app boots without them;
+  // each destination is skipped independently when its secret is missing.
+  GITHUB_FEEDBACK_TOKEN: Type.Optional(Type.String({ minLength: 1 })),
+  GITHUB_FEEDBACK_REPO: Type.String({ default: 'strata-gis/strata-fe' }),
+  FRASMA_API_URL: Type.String({ default: '' }),
+  FRASMA_EMAIL: Type.Optional(Type.String({ minLength: 1 })),
+  FRASMA_PASSWORD: Type.Optional(Type.String({ minLength: 1 })),
+  FRASMA_PROJECT_ID: Type.String({ default: 'cmt8oxgmo000ds601wb7y87yc' }),
 });
 
 export type AppConfig = Static<typeof EnvSchema> & {
@@ -148,6 +157,12 @@ export function createConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     AGENT_SESSION_TTL_MS: env.AGENT_SESSION_TTL_MS,
     AGENT_SESSION_MAX_AGE_MS: env.AGENT_SESSION_MAX_AGE_MS,
     CHAT_RETENTION_DAYS: env.CHAT_RETENTION_DAYS,
+    GITHUB_FEEDBACK_TOKEN: env.GITHUB_FEEDBACK_TOKEN,
+    GITHUB_FEEDBACK_REPO: env.GITHUB_FEEDBACK_REPO,
+    FRASMA_API_URL: env.FRASMA_API_URL,
+    FRASMA_EMAIL: env.FRASMA_EMAIL,
+    FRASMA_PASSWORD: env.FRASMA_PASSWORD,
+    FRASMA_PROJECT_ID: env.FRASMA_PROJECT_ID,
   };
 
   const withDefaults = Value.Default(EnvSchema, raw);

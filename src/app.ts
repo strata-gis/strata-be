@@ -101,6 +101,9 @@ import { createProjectsReconciler } from './modules/projects/projects.reconciler
 import { createProjectsRoutes } from './modules/projects/projects.routes.js';
 import { createProjectsService } from './modules/projects/projects.service.js';
 import { createProjectObjectStore, type ProjectObjectStore } from './modules/projects/projects.storage.js';
+import { createFeedbackFactory } from './modules/feedback/feedback.factory.js';
+import { createFeedbackRoutes } from './modules/feedback/feedback.routes.js';
+import type { FeedbackService } from './modules/feedback/feedback.service.js';
 
 export interface AppDeps {
   config: AppConfig;
@@ -123,6 +126,8 @@ export interface AppDeps {
   treesPipelineRunner?: TreesPipelineRunner;
   /** Test seam for cloud project object storage (defaults to DATAHUB_STORAGE_DRIVER). */
   projectObjectStore?: ProjectObjectStore;
+  /** Test seam for landing feedback publishers (GitHub + Frasma). */
+  feedbackService?: FeedbackService;
 }
 
 function buildLoggerOptions(config: AppConfig) {
@@ -310,6 +315,7 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
   });
   const enterpriseService = createEnterpriseService({ repo: createEnterpriseRepository(prisma) });
   const publicApiService = createPublicApiService({ repo: createPublicApiRepository(prisma), taskQueue });
+  const feedbackService = deps.feedbackService ?? createFeedbackFactory(config);
   const projectObjectStore = deps.projectObjectStore ?? createProjectObjectStore(config);
   const projectsRepository = createProjectsRepository(prisma);
   const projectsService = createProjectsService({
@@ -367,6 +373,7 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(createDiscoveryRoutes({ discoveryService }), { prefix: '/v1' });
   await app.register(createTreesRoutes({ treesService }), { prefix: '/v1/trees' });
   await app.register(createProjectsRoutes({ projectsService }), { prefix: '/v1' });
+  await app.register(createFeedbackRoutes({ feedbackService }), { prefix: '/v1' });
   await app.register(
     createTaskRoutes({
       config,
