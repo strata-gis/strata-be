@@ -114,6 +114,33 @@ describe('gateway service streaming', () => {
     }
   });
 
+  it('allows namespaced MCP tools that are outside the tier catalog', async () => {
+    const complete = vi.fn(async () => ({ text: 'ok', provider: 'test', model: 'managed-plan', usage: { input_tokens: 1, output_tokens: 1 } }));
+    const { service } = makeGatewayService({ complete }, ['read_file']);
+    const result = await service.prepare(user, {
+      model: 'managed-plan',
+      stream: false,
+      messages: [{ role: 'user', content: 'geocode Ferrara' }],
+      tools: [{ name: 'read_file' }, { name: 'mcp__nominatim__geocode' }],
+    });
+    expect(complete).toHaveBeenCalledTimes(1);
+    await result.release();
+  });
+
+  it('rejects catalog tools that the tier does not include', async () => {
+    const complete = vi.fn(async () => ({ text: 'ok', provider: 'test', model: 'managed-plan', usage: { input_tokens: 1, output_tokens: 1 } }));
+    const { service } = makeGatewayService({ complete }, ['read_file']);
+    await expect(
+      service.prepare(user, {
+        model: 'managed-plan',
+        stream: false,
+        messages: [{ role: 'user', content: 'run code' }],
+        tools: [{ name: 'run_python' }],
+      }),
+    ).rejects.toMatchObject({ statusCode: 403, code: 'tool_not_allowed' });
+    expect(complete).not.toHaveBeenCalled();
+  });
+
   it('authorizes a persisted workspace before consulting policy or calling the provider', async () => {
     const complete = vi.fn(async () => ({ text: 'ok', provider: 'test', model: 'managed-plan', usage: { input_tokens: 1, output_tokens: 1 } }));
     const { service, authorizeWorkspace } = makeGatewayService({ complete });

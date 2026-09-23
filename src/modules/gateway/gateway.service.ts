@@ -14,6 +14,7 @@ import { createGatewayTelemetry } from './gateway.telemetry.js';
 import { validateGatewayImages } from './gateway.images.js';
 import type { WorkspaceAuthorizer } from '../workspaces/workspaces.authorizer.js';
 import { isMutatingTool } from '../../core/tools.js';
+import { parseMcpToolName } from '../mcp/mcp.namespace.js';
 
 export interface GatewayInput {
   model: string;
@@ -124,7 +125,8 @@ export function createGatewayService(deps: {
     if (hasRemoteUrl(input.messages) || hasRemoteUrl(input.tools) || hasRemoteUrl(input.system)) {
       throw badRequest('Managed requests cannot contain remote URLs', 'remote_content_not_allowed');
     }
-    const deniedTools = tools.filter((tool) => !features.allowedTools.includes(tool));
+    // Namespaced MCP tools are entitled through the MCP catalog, not Plan.allowedTools.
+    const deniedTools = tools.filter((tool) => !parseMcpToolName(tool) && !features.allowedTools.includes(tool));
     if (deniedTools.length > 0) {
       await auditDenied(user, { model: requestedModel, tier: user.tier, deniedTools }, deniedTools[0]);
       throw forbidden(`Tool ${deniedTools[0]} is not available for tier ${user.tier}`, 'tool_not_allowed');
