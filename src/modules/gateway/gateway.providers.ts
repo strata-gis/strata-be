@@ -52,6 +52,33 @@ type ProviderConfig = Pick<AppConfig, 'OPENROUTER_API_KEY' | 'isProduction'>;
 const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
 const AUTO_ROUTER_MODEL = 'openrouter/auto';
 
+export type UpstreamStreamFailure = Error & {
+  status?: number;
+  retryAfter?: number;
+};
+
+function parseOpenRouterErrorMessage(body: string): string | undefined {
+  try {
+    const parsed = JSON.parse(body) as { error?: { message?: string; metadata?: { raw?: string } } };
+    const message = parsed.error?.message?.trim();
+    const raw = parsed.error?.metadata?.raw?.trim();
+    if (message && raw && !message.includes(raw)) return `${message} (${raw})`;
+    if (message) return message;
+  } catch {
+    /* ignore malformed JSON */
+  }
+  return undefined;
+}
+
+export function openRouterUpstreamError(status: number, body: string, retryAfterHeader: string | null): UpstreamStreamFailure {
+  const parsed = parseOpenRouterErrorMessage(body);
+  const error = new Error(parsed ?? `openrouter upstream failed with ${status}`) as UpstreamStreamFailure;
+  error.status = status;
+  const retryAfter = Number.parseInt(retryAfterHeader ?? '', 10);
+  if (Number.isFinite(retryAfter) && retryAfter >= 0) error.retryAfter = retryAfter;
+  return error;
+}
+
 function estimateTokens(text: string): number {
   return Math.max(1, Math.ceil(text.length / 4));
 }
@@ -198,7 +225,7 @@ async function* openRouterStream(config: ProviderConfig, input: ProviderCompleti
   });
   if (!response.ok || !response.body) {
     const body = await response.text().catch(() => '');
-    throw new Error(`openrouter upstream failed with ${response.status}: ${body.slice(0, 500)}`);
+    throw openRouterUpstreamError(response.status, body, response.headers.get('retry-after'));
   }
 
   // OpenAI-style streaming sends tool_calls incrementally (by index); accumulate until usage arrives.

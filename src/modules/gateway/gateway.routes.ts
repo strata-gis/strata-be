@@ -9,6 +9,21 @@ function sseData(value: unknown): string {
   return `data: ${JSON.stringify(value)}\n\n`;
 }
 
+function sseErrorPayload(error: unknown): { error: Record<string, unknown> } {
+  const err = error as { message?: string; status?: number; statusCode?: number; retryAfter?: number };
+  const status = typeof err.status === 'number' ? err.status : typeof err.statusCode === 'number' ? err.statusCode : undefined;
+  const message =
+    typeof err.message === 'string' && err.message.trim().length > 0
+      ? err.message
+      : 'The managed model provider closed the stream without a completion.';
+  const payload: Record<string, unknown> = { type: 'api_error', message };
+  if (status !== undefined) payload.code = status;
+  if (typeof err.retryAfter === 'number' && Number.isFinite(err.retryAfter) && err.retryAfter >= 0) {
+    payload.retry_after = err.retryAfter;
+  }
+  return { error: payload };
+}
+
 function estimateTokens(text: string): number {
   return Math.max(1, Math.ceil(text.length / 4));
 }
@@ -127,12 +142,15 @@ export function createGatewayRoutes(deps: { gatewayService: GatewayService }): F
         } catch (error) {
           // Upstream failed mid-stream. Bill for what it already produced (the provider charged
           // us for those tokens); release only when nothing came back. Never re-throw at the socket.
+          // Headers are already 200 (SSE), so the desktop only sees the failure if we write an
+          // error event before ending — otherwise it treats the empty stream as success.
           if (usage || text || toolUseBlocks.length > 0) {
             await prepared.settle({ text, provider, model: upstreamModel, usage: finalUsage() });
           } else {
             await prepared.release();
           }
           request.log.warn({ err: error }, 'gateway stream ended early');
+          write(sseErrorPayload(error));
         } finally {
           if (!reply.raw.writableEnded) reply.raw.end();
         }

@@ -264,4 +264,22 @@ describe('managed gateway provider adapter', () => {
       { role: 'tool', tool_call_id: 'call_1', content: 'hi' },
     ]);
   });
+
+  it('throws a typed upstream error when OpenRouter rejects the stream', async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ error: { message: 'Provider returned error', metadata: { raw: 'in_flight_budget_exhausted' } } }), {
+          status: 402,
+          headers: { 'content-type': 'application/json', 'retry-after': '120' },
+        }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const adapter = createManagedProviderAdapter({ ...baseConfig, OPENROUTER_API_KEY: 'sk-or-test' });
+
+    await expect(collect(adapter.stream!(input('google/gemini-3.5-flash')))).rejects.toMatchObject({
+      status: 402,
+      retryAfter: 120,
+      message: 'Provider returned error (in_flight_budget_exhausted)',
+    });
+  });
 });
