@@ -85,6 +85,32 @@ describe('MCP gateway', () => {
     expect(mcpFetch).toHaveBeenCalled();
   });
 
+  it('runs a call once per idempotency key and replays it to a retry', async () => {
+    const calls = mcpFetch.mock.calls.length;
+    const payload = { name: 'mcp__nominatim__geocode', arguments: { query: 'Ferrara' }, idempotencyKey: 'strata-call_1-0123456789abcdef' };
+    const first = await app.inject({ method: 'POST', url: '/v1/tools/mcp-call', headers: auth(), payload });
+    // A client that timed out sends the same key again, this time as the header.
+    const retry = await app.inject({
+      method: 'POST',
+      url: '/v1/tools/mcp-call',
+      headers: { ...auth(), 'idempotency-key': payload.idempotencyKey },
+      payload: { name: payload.name, arguments: payload.arguments },
+    });
+    expect(first.statusCode).toBe(200);
+    expect(retry.statusCode).toBe(200);
+    expect(retry.json()).toMatchObject({ output: first.json().output, creditsCharged: 0, replayed: true });
+    expect(mcpFetch.mock.calls.length).toBe(calls + 1);
+
+    const reused = await app.inject({
+      method: 'POST',
+      url: '/v1/tools/mcp-call',
+      headers: auth(),
+      payload: { name: 'mcp__stac__search', arguments: {}, idempotencyKey: payload.idempotencyKey },
+    });
+    expect(reused.statusCode).toBe(422);
+    expect(reused.json().error).toBe('idempotency_key_reused');
+  });
+
   it('rejects an invalid MCP tool name', async () => {
     const result = await app.inject({
       method: 'POST',
