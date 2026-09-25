@@ -89,6 +89,7 @@ import { createPublicApiService } from './modules/public-api/public-api.service.
 import type { AccessTokenPayload } from './modules/auth/auth.types.js';
 import { createArtifactStorage, type ArtifactStorage } from './modules/datahub/artifact-storage.js';
 import { createDataHubRepository } from './modules/datahub/datahub.repository.js';
+import { createDataJobCancellation } from './modules/datahub/datahub.cancel.js';
 import { createDataHubRoutes } from './modules/datahub/datahub.routes.js';
 import { createDataHubService } from './modules/datahub/datahub.service.js';
 import { createHarvestService } from './modules/datahub/harvest.service.js';
@@ -270,6 +271,7 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
   const dataHubRepo = createDataHubRepository(prisma);
   const artifactStorage = deps.artifactStorage ?? createArtifactStorage(config);
   const harvestService = createHarvestService({ repo: dataHubRepo, queryRepo: dataHubRepo, taskQueue });
+  const jobCancellation = createDataJobCancellation({ repo: dataHubRepo, creditsService });
   const discoveryRef: { current?: DiscoveryService } = {};
   const dataHubService = createDataHubService({
     repo: dataHubRepo,
@@ -315,6 +317,7 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
     pipelineRunner: deps.treesPipelineRunner ?? (config.isTest ? createLocalTestTreesRunner() : createPythonTreesRunner()),
     pipelineMode: config.isTest ? 'local-test' : 'live',
     auditService: agentsService,
+    jobCancellation,
   });
   const searchService = createSearchService({
     provider: webSearchProvider,
@@ -390,9 +393,9 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(createFetchRoutes({ fetchService }), { prefix: '/v1' });
   await app.register(createEnterpriseRoutes({ enterpriseService }), { prefix: '/v1' });
   await app.register(createPublicApiRoutes({ publicApiService }), { prefix: '/v1' });
-  await app.register(createDataHubRoutes({ dataHubService }), { prefix: '/v1/datahub' });
+  await app.register(createDataHubRoutes({ dataHubService, jobCancellation }), { prefix: '/v1/datahub' });
   await app.register(createDiscoveryRoutes({ discoveryService }), { prefix: '/v1' });
-  await app.register(createTreesRoutes({ treesService }), { prefix: '/v1/trees' });
+  await app.register(createTreesRoutes({ treesService, jobCancellation }), { prefix: '/v1/trees' });
   await app.register(createProjectsRoutes({ projectsService }), { prefix: '/v1' });
   await app.register(createFeedbackRoutes({ feedbackService }), { prefix: '/v1' });
   await app.register(

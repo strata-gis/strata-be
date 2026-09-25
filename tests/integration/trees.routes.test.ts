@@ -210,6 +210,42 @@ describe('Trees detect routes', () => {
     expect(stored.provenance.quality.imagery.source).toBe('local-test://ade-lombardia-zip');
   });
 
+  it('cancels a queued detection: it never runs and its credits come back', async () => {
+    files.clear();
+    const auth = { authorization: `Bearer ${token}` };
+    const queued = await app.inject({
+      method: 'POST',
+      url: '/v1/trees/detect',
+      headers: auth,
+      payload: { bbox: milan, region: 'lombardia', format: 'geojson', agent_mode: 'auto_edit' },
+    });
+    expect(queued.statusCode).toBe(202);
+    const id = queued.json().id as string;
+
+    const cancelled = await app.inject({ method: 'POST', url: `/v1/trees/jobs/${id}/cancel`, headers: auth, payload: {} });
+    expect(cancelled.statusCode).toBe(200);
+    expect(cancelled.json()).toEqual({ id, status: 'CANCELLED' });
+    const hold = await prisma.dataJob.findUniqueOrThrow({ where: { id }, include: { creditHold: true } });
+    expect(hold.creditHold?.status).toBe('RELEASED');
+
+    // The queued task arrives afterwards and does nothing.
+    await app.inject({
+      method: 'POST',
+      url: '/internal/tasks/trees-detect',
+      headers: { 'x-strata-task-secret': createConfig().TASK_HANDLER_SECRET },
+      payload: { jobId: id, region: 'lombardia', cadastreZipUrl: 'local-test://ade-lombardia-zip' },
+    });
+    const job = await app.inject({ method: 'GET', url: `/v1/trees/jobs/${id}`, headers: auth });
+    expect(job.json()).toMatchObject({ status: 'CANCELLED', artifact: null });
+    expect(files.size).toBe(0);
+
+    // Cancelling again, or a job that already ended, only reports its state.
+    const again = await app.inject({ method: 'POST', url: `/v1/trees/jobs/${id}/cancel`, headers: auth, payload: {} });
+    expect(again.json()).toEqual({ id, status: 'CANCELLED' });
+    const missing = await app.inject({ method: 'POST', url: '/v1/trees/jobs/not-a-job/cancel', headers: auth, payload: {} });
+    expect(missing.statusCode).toBe(404);
+  });
+
   it('denies detect in plan mode', async () => {
     const queued = await app.inject({
       method: 'POST',

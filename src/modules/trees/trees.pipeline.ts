@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { badGateway } from '../../core/errors.js';
+import { jobCancelled } from '../datahub/datahub.cancel.js';
 import { placeholderTreesQuality, type TreesQuality } from './trees.quality.js';
 
 export interface TreesPipelineInput {
@@ -27,7 +28,8 @@ export interface TreesFeatureCollection {
 }
 
 export interface TreesPipelineRunner {
-  run(input: TreesPipelineInput): Promise<TreesFeatureCollection>;
+  /** Runs the pipeline; aborting `signal` stops it and rejects. */
+  run(input: TreesPipelineInput, signal?: AbortSignal): Promise<TreesFeatureCollection>;
 }
 
 const WORKER_ROOT = fileURLToPath(new URL('../../../python/alberi_pubblici', import.meta.url));
@@ -93,12 +95,20 @@ export function createLocalTestTreesRunner(): TreesPipelineRunner {
 
 export function createPythonTreesRunner(): TreesPipelineRunner {
   return {
-    run(input) {
+    run(input, signal) {
       return new Promise((resolve, reject) => {
+        if (signal?.aborted) {
+          reject(jobCancelled());
+          return;
+        }
         const child = spawn('python3', ['-m', 'alberi_pubblici'], {
           cwd: WORKER_ROOT,
           env: { ...process.env, PYTHONPATH: WORKER_ROOT },
         });
+        signal?.addEventListener('abort', () => {
+          child.kill('SIGTERM');
+          reject(jobCancelled());
+        }, { once: true });
         const stdout: Buffer[] = [];
         const stderr: Buffer[] = [];
         child.stdout.on('data', (chunk: Buffer) => stdout.push(chunk));

@@ -10,6 +10,7 @@ import type { PricingRepository } from '../pricing/pricing.repository.js';
 import type { AgentsService } from '../agents/agents.service.js';
 import { authorizeManagedTool, type ManagedToolContext } from '../agents/agents.tool-policy.js';
 import type { ArtifactStorage } from '../datahub/artifact-storage.js';
+import { jobCancelled, type DataJobCancellation } from '../datahub/datahub.cancel.js';
 import type { DataHubRepository } from '../datahub/datahub.repository.js';
 import { creditsForArtifact, estimateExtractHoldCredits } from '../datahub/datahub.service.js';
 import { validateBbox } from '../datahub/connectors/wfs.connector.js';
@@ -32,6 +33,7 @@ export function createTreesService(deps: {
   pipelineRunner: TreesPipelineRunner;
   pipelineMode: 'local-test' | 'live';
   auditService?: Pick<AgentsService, 'authorizeGatewayRequest'>;
+  jobCancellation?: Pick<DataJobCancellation, 'watch'>;
 }) {
   const { repo, storage, taskQueue, creditsService, featureFlagsService, pricingRepo } = deps;
 
@@ -145,6 +147,8 @@ export function createTreesService(deps: {
       if (claimed.count === 0) return;
       const job = await repo.findJobForProcessing(task.jobId);
       if (!job) return;
+      // Cancelling the job stops the pipeline instead of letting it spend quota for nobody.
+      const cancellation = deps.jobCancellation?.watch(job.id);
       try {
         const bbox = validateBbox(job.bbox as number[]);
         const geojson = await deps.pipelineRunner.run({
@@ -162,14 +166,14 @@ export function createTreesService(deps: {
           regionInferred: task.regionInferred,
           requestedRegion: task.requestedRegion,
           mismatch: Boolean(task.requestedRegion && task.requestedRegion !== task.region),
-        });
+        }, cancellation?.signal);
         const content = Buffer.from(JSON.stringify(geojson));
         if (content.byteLength > MAX_ARTIFACT_BYTES) throw payloadTooLarge('Trees artifact exceeds 2 GiB', 'artifact_too_large');
         const sha256 = createHash('sha256').update(content).digest('hex');
         const storagePath = `trees/${job.userId}/${job.id}/v1-${sha256.slice(0, 12)}.geojson`;
         await storage.put(storagePath, content, 'application/geo+json');
         const quality = geojson.provenance?.quality;
-        await repo.completeJob({
+        const artifact = await repo.completeJob({
           jobId: job.id,
           userId: job.userId,
           storagePath,
@@ -179,11 +183,14 @@ export function createTreesService(deps: {
           format: 'GEOJSON',
           quality: quality ? (JSON.parse(JSON.stringify(quality)) as Prisma.InputJsonValue) : undefined,
         });
+        if (!artifact) throw jobCancelled();
         const creditsPerMib = await toolCredits('trees_detect', DEFAULT_EXTRACT_CREDITS_PER_MIB);
         if (job.creditHoldId) await creditsService.settle(job.creditHoldId, creditsForArtifact(content.byteLength, creditsPerMib));
       } catch (error) {
         if (job.creditHoldId) await creditsService.release(job.creditHoldId);
         await repo.failJob(job.id, (error as Error).message);
+      } finally {
+        cancellation?.stop();
       }
     },
   };

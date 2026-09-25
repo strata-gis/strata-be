@@ -60,6 +60,8 @@ export const DataHubExtractResponse = Type.Object({
 });
 
 export const DataHubIdParams = Type.Object({ id: Type.String({ minLength: 1 }) });
+/** State of a Data Hub or trees job after a cancel request. */
+export const DataJobCancelResponse = Type.Object({ id: Type.String(), status: Type.String() });
 export const DataHubArtifactsQuery = Type.Object({
   limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
 });
