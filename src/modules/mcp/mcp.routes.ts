@@ -45,6 +45,10 @@ export function createMcpRoutes(deps: { mcpService: McpService }): FastifyPlugin
         body: McpCallBody,
         response: { 200: McpCallResponse, ...errorResponses },
       },
-    }, async (request) => deps.mcpService.call(request.user, request.body));
+    }, async (request) => {
+      const header = request.headers['idempotency-key'];
+      const idempotencyKey = request.body.idempotencyKey ?? (Array.isArray(header) ? header[0] : header);
+      return deps.mcpService.call(request.user, { ...request.body, idempotencyKey });
+    });
   };
 }

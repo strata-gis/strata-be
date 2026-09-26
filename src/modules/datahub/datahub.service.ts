@@ -11,6 +11,7 @@ import type { AgentsService } from '../agents/agents.service.js';
 import { authorizeManagedTool, type ManagedToolContext } from '../agents/agents.tool-policy.js';
 import type { CatalogSearchItemResult, CatalogSearchResult } from '../search/search.service.js';
 import type { ArtifactStorage } from './artifact-storage.js';
+import { jobCancelled } from './datahub.cancel.js';
 import { createHttpZipConnector, estimateHttpZipHoldCredits } from './connectors/http-zip.connector.js';
 import { createWfsConnector, validateBbox, type Bbox } from './connectors/wfs.connector.js';
 import type { DataHubRepository } from './datahub.repository.js';
@@ -233,7 +234,7 @@ export function createDataHubService(deps: {
           const sha = createHash('sha256').update(content).digest('hex');
           storagePath = `datahub/${job.userId}/${job.id}/v1-${sha.slice(0, 12)}.zip`;
           await storage.put(storagePath, content, contentType);
-          await repo.completeJob({
+          const artifact = await repo.completeJob({
             jobId: job.id,
             userId: job.userId,
             storagePath,
@@ -242,6 +243,7 @@ export function createDataHubService(deps: {
             expiresAt: new Date(Date.now() + deps.artifactTtlSeconds * 1000),
             format,
           });
+          if (!artifact) throw jobCancelled();
         } else {
           const bbox = validateBbox(job.bbox as number[]);
           const geojson = await createWfsConnector(job.dataSourceEndpoint.url).extract({ typeName: task.typeName, bbox });
@@ -252,7 +254,7 @@ export function createDataHubService(deps: {
           const sha256 = createHash('sha256').update(content).digest('hex');
           storagePath = `datahub/${job.userId}/${job.id}/v1-${sha256.slice(0, 12)}.geojson`;
           await storage.put(storagePath, content, contentType);
-          await repo.completeJob({
+          const artifact = await repo.completeJob({
             jobId: job.id,
             userId: job.userId,
             storagePath,
@@ -261,6 +263,7 @@ export function createDataHubService(deps: {
             expiresAt: new Date(Date.now() + deps.artifactTtlSeconds * 1000),
             format,
           });
+          if (!artifact) throw jobCancelled();
         }
         const creditsPerMib = await toolCredits('datahub_extract', DEFAULT_EXTRACT_CREDITS_PER_MIB);
         if (job.creditHoldId) await creditsService.settle(job.creditHoldId, creditsForArtifact(content.byteLength, creditsPerMib));

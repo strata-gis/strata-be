@@ -161,7 +161,18 @@ export function createDataHubRepository(prisma: Database) {
       quality?: Prisma.InputJsonValue;
     }) {
       return prisma.$transaction(async (tx) => {
-        const artifact = await tx.downloadArtifact.create({
+        // A job cancelled meanwhile stays cancelled and gets no artifact: null.
+        const finished = await tx.dataJob.updateMany({
+          where: { id: input.jobId, status: 'RUNNING' },
+          data: {
+            status: 'SUCCEEDED',
+            finishedAt: new Date(),
+            error: null,
+            ...(input.quality !== undefined ? { quality: input.quality } : {}),
+          },
+        });
+        if (finished.count === 0) return null;
+        return tx.downloadArtifact.create({
           data: {
             userId: input.userId,
             dataJobId: input.jobId,
@@ -172,24 +183,25 @@ export function createDataHubRepository(prisma: Database) {
             format: input.format,
           },
         });
-        await tx.dataJob.update({
-          where: { id: input.jobId },
-          data: {
-            status: 'SUCCEEDED',
-            finishedAt: new Date(),
-            error: null,
-            ...(input.quality !== undefined ? { quality: input.quality } : {}),
-          },
-        });
-        return artifact;
       });
     },
 
     failJob(id: string, error: string) {
-      return prisma.dataJob.update({
-        where: { id },
+      return prisma.dataJob.updateMany({
+        where: { id, status: { in: ['QUEUED', 'RUNNING'] } },
         data: { status: 'FAILED', error, finishedAt: new Date() },
       });
+    },
+
+    cancelJob(id: string, userId: string) {
+      return prisma.dataJob.updateMany({
+        where: { id, userId, status: { in: ['QUEUED', 'RUNNING'] } },
+        data: { status: 'CANCELLED', error: 'Cancelled by the user', finishedAt: new Date() },
+      });
+    },
+
+    findJobStatus(id: string) {
+      return prisma.dataJob.findUnique({ where: { id }, select: { status: true } });
     },
 
     listArtifacts(userId: string, limit: number) {

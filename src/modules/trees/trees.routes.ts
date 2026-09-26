@@ -1,10 +1,12 @@
 import type { FastifyPluginAsync } from 'fastify';
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
 import { errorResponses } from '../../core/schemas.js';
+import type { DataJobCancellation } from '../datahub/datahub.cancel.js';
+import { DataJobCancelResponse } from '../datahub/datahub.schema.js';
 import type { TreesService } from './trees.service.js';
 import { TreesDetectBody, TreesDetectResponse, TreesIdParams, TreesJobResponse } from './trees.schema.js';
 
-export function createTreesRoutes(deps: { treesService: TreesService }): FastifyPluginAsync {
+export function createTreesRoutes(deps: { treesService: TreesService; jobCancellation: DataJobCancellation }): FastifyPluginAsync {
   return async (fastify) => {
     const app = fastify.withTypeProvider<TypeBoxTypeProvider>();
 
@@ -29,5 +31,16 @@ export function createTreesRoutes(deps: { treesService: TreesService }): Fastify
         response: { 200: TreesJobResponse, ...errorResponses },
       },
     }, (request) => deps.treesService.getJob(request.user, request.params.id));
+
+    app.post('/jobs/:id/cancel', {
+      preHandler: app.authenticate,
+      schema: {
+        tags: ['trees'],
+        summary: 'Cancel an owned public-tree detection job still queued or running, releasing its credit hold',
+        security: [{ bearerAuth: [] }],
+        params: TreesIdParams,
+        response: { 200: DataJobCancelResponse, ...errorResponses },
+      },
+    }, (request) => deps.jobCancellation.cancel(request.user, request.params.id, 'trees'));
   };
 }

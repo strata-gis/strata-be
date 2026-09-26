@@ -10,6 +10,7 @@ import type { EventsService } from '../events/events.service.js';
 import type { PricingRepository } from '../pricing/pricing.repository.js';
 import { builtinExecutor } from './mcp.builtins.js';
 import { createHttpMcpExecutor } from './mcp.http.js';
+import { createMcpIdempotency } from './mcp.idempotency.js';
 import { namespacedMcpTool, parseMcpToolName } from './mcp.namespace.js';
 import type { McpRepository } from './mcp.repository.js';
 import { scanMcpDescription } from './mcp.scan.js';
@@ -55,6 +56,7 @@ export function createMcpService(deps: {
 }) {
   const clock = deps.now ?? (() => Date.now());
   const cache = new Map<string, { expiresAt: number; tools: McpToolDefinition[] }>();
+  const idempotency = createMcpIdempotency({ repo: deps.repo, now: clock });
 
   function executorFor(server: { slug: string; url: string; transport: 'builtin' | 'http' }): McpExecutor {
     const override = deps.executors?.[server.slug];
@@ -154,7 +156,10 @@ export function createMcpService(deps: {
 
     listToolsForUser: toolsForUser,
 
-    async call(user: UserContext, input: { name: string; arguments?: Record<string, unknown> } & ManagedToolContext) {
+    async call(
+      user: UserContext,
+      input: { name: string; arguments?: Record<string, unknown>; idempotencyKey?: string } & ManagedToolContext,
+    ) {
       const parsed = parseMcpToolName(input.name);
       if (!parsed) throw unprocessable('MCP tool name must be mcp__<server>__<tool>', 'mcp_tool_name_invalid');
       const server = await deps.repo.findBySlug(parsed.server);
@@ -176,18 +181,20 @@ export function createMcpService(deps: {
         throw forbidden(scan.reason ?? 'MCP tool description blocked', 'mcp_description_blocked');
       }
 
-      const credits = (await deps.pricingRepo.findToolPrice('mcp_call'))?.credits ?? DEFAULT_MCP_CREDITS;
-      const accountId = await deps.creditsService.resolveAccountId(user.id);
-      const holdId = await deps.creditsService.hold(accountId, credits, { refType: 'tool_request', refId: randomUUID() });
-      try {
-        const output = await executorFor(server).callTool(parsed.tool, input.arguments ?? {});
-        await deps.creditsService.settle(holdId, credits);
-        await deps.eventsService.ingest(user, [{ type: 'tool_request', toolName: namespaced, metadata: { creditsCharged: credits } }]);
-        return { tool: namespaced, output: wrapUntrusted(`mcp:${namespaced}`, output), creditsCharged: credits };
-      } catch (error) {
-        await deps.creditsService.release(holdId);
-        throw error;
-      }
+      return idempotency.run(user.id, input.idempotencyKey, namespaced, async () => {
+        const credits = (await deps.pricingRepo.findToolPrice('mcp_call'))?.credits ?? DEFAULT_MCP_CREDITS;
+        const accountId = await deps.creditsService.resolveAccountId(user.id);
+        const holdId = await deps.creditsService.hold(accountId, credits, { refType: 'tool_request', refId: randomUUID() });
+        try {
+          const output = await executorFor(server).callTool(parsed.tool, input.arguments ?? {});
+          await deps.creditsService.settle(holdId, credits);
+          await deps.eventsService.ingest(user, [{ type: 'tool_request', toolName: namespaced, metadata: { creditsCharged: credits } }]);
+          return { tool: namespaced, output: wrapUntrusted(`mcp:${namespaced}`, output), creditsCharged: credits };
+        } catch (error) {
+          await deps.creditsService.release(holdId);
+          throw error;
+        }
+      });
     },
   };
 }

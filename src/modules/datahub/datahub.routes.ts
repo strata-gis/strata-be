@@ -1,6 +1,7 @@
 import type { FastifyPluginAsync } from 'fastify';
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
 import { errorResponses } from '../../core/schemas.js';
+import type { DataJobCancellation } from './datahub.cancel.js';
 import type { DataHubService } from './datahub.service.js';
 import {
   DataHubArtifactsQuery,
@@ -13,9 +14,10 @@ import {
   DataHubSearchBody,
   DataHubSearchResponse,
   DataHubSourcesResponse,
+  DataJobCancelResponse,
 } from './datahub.schema.js';
 
-export function createDataHubRoutes(deps: { dataHubService: DataHubService }): FastifyPluginAsync {
+export function createDataHubRoutes(deps: { dataHubService: DataHubService; jobCancellation: DataJobCancellation }): FastifyPluginAsync {
   return async (fastify) => {
     const app = fastify.withTypeProvider<TypeBoxTypeProvider>();
 
@@ -61,6 +63,17 @@ export function createDataHubRoutes(deps: { dataHubService: DataHubService }): F
         response: { 200: DataHubJobResponse, ...errorResponses },
       },
     }, (request) => deps.dataHubService.getJob(request.user, request.params.id));
+
+    app.post('/jobs/:id/cancel', {
+      preHandler: app.authenticate,
+      schema: {
+        tags: ['datahub'],
+        summary: 'Cancel an owned Data Hub job still queued or running, releasing its credit hold',
+        security: [{ bearerAuth: [] }],
+        params: DataHubIdParams,
+        response: { 200: DataJobCancelResponse, ...errorResponses },
+      },
+    }, (request) => deps.jobCancellation.cancel(request.user, request.params.id, 'datahub'));
 
     app.get('/artifacts', {
       preHandler: app.authenticate,

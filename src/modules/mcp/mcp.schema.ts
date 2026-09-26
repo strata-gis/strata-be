@@ -19,6 +19,11 @@ export const McpCallBody = Type.Intersect([
   Type.Object({
     name: Type.String({ minLength: 1, maxLength: 200 }),
     arguments: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
+    idempotencyKey: Type.Optional(Type.String({
+      minLength: 8,
+      maxLength: 256,
+      description: 'Runs the call once per key: a repeated key replays the first outcome (also accepted as the Idempotency-Key header).',
+    })),
   }),
   ManagedToolContext,
 ]);
@@ -27,4 +32,5 @@ export const McpCallResponse = Type.Object({
   tool: Type.String(),
   output: Type.String(),
   creditsCharged: Type.Integer(),
+  replayed: Type.Optional(Type.Boolean({ description: 'True when an earlier call with the same idempotency key is replayed.' })),
 });
