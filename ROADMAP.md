@@ -784,3 +784,10 @@ Validi per **tutte** le fasi; non sono una fase a sé.
 - **BYOK resta sempre gratis**: nessun gate sul core GIS, nessun account obbligatorio per usare Strata
 
 > *"Strata non è ChatGPT sulla mappa — è un assistente GIS che ti porta dal dato grezzo al layer pronto."* Il backend monetizza i **servizi** attorno a questo, non il software.
+
+### B2 — Strata 1.6.1 compatibility patch
+
+- [x] Validate provider media at content boundaries, preserving web tool history URLs.
+- [x] Cover three streaming/non-streaming web rounds and rejection accounting in isolated integration tests.
+- [x] Record early gateway error codes and retain application codes in SSE.
+- [ ] Candidate Cloud Run smoke and production promotion evidence: `docs/releases/1.6.1-gateway.md`.

@@ -10,6 +10,15 @@ import { isAppError } from '../errors.js';
 export function registerErrorHandler(app: FastifyInstance): void {
   app.setErrorHandler((error, request, reply) => {
     if (isAppError(error)) {
+      if (request.routeOptions.url === '/ai/messages') {
+        request.log.warn({
+          requestId: request.id,
+          code: error.code,
+          statusCode: error.statusCode,
+          phase: 'gateway_request_rejected',
+          revision: process.env.K_REVISION ?? 'local',
+        }, 'Managed chat request rejected');
+      }
       return reply.code(error.statusCode).send({
         error: error.code,
         message: error.message,

@@ -10,13 +10,14 @@ function sseData(value: unknown): string {
 }
 
 function sseErrorPayload(error: unknown): { error: Record<string, unknown> } {
-  const err = error as { message?: string; status?: number; statusCode?: number; retryAfter?: number };
+  const err = error as { message?: string; code?: string; status?: number; statusCode?: number; retryAfter?: number };
   const status = typeof err.status === 'number' ? err.status : typeof err.statusCode === 'number' ? err.statusCode : undefined;
   const message =
     typeof err.message === 'string' && err.message.trim().length > 0
       ? err.message
       : 'The managed model provider closed the stream without a completion.';
   const payload: Record<string, unknown> = { type: 'api_error', message };
+  if (typeof err.code === 'string') payload.error_code = err.code;
   if (status !== undefined) payload.code = status;
   if (typeof err.retryAfter === 'number' && Number.isFinite(err.retryAfter) && err.retryAfter >= 0) {
     payload.retry_after = err.retryAfter;
