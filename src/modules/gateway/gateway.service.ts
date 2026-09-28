@@ -65,15 +65,6 @@ function requestedTools(tools: unknown[] | undefined): string[] {
   return [...new Set((tools ?? []).map(toolName).filter((name): name is string => Boolean(name)))];
 }
 
-function hasRemoteUrl(value: unknown, key = ''): boolean {
-  if (typeof value === 'string') {
-    return /(^|_)(url|image_url)$/i.test(key) && /^https?:\/\//i.test(value);
-  }
-  if (Array.isArray(value)) return value.some((item) => hasRemoteUrl(item));
-  if (!value || typeof value !== 'object') return false;
-  return Object.entries(value as Record<string, unknown>).some(([childKey, child]) => hasRemoteUrl(child, childKey));
-}
-
 export function estimateGatewayInputTokens(input: Pick<GatewayInput, 'system' | 'messages' | 'tools'>): number {
   const bytes = Buffer.byteLength(JSON.stringify({ system: input.system, messages: input.messages, tools: input.tools }), 'utf8');
   return Math.max(1, Math.ceil(bytes / 4) + 512);
@@ -121,9 +112,6 @@ export function createGatewayService(deps: {
     const route = resolveManagedModelRoute(user.tier, requestedModel);
     if (!route.candidateModels.every((candidate) => features.allowedModels.includes(candidate))) {
       throw forbidden('Managed model route exceeds account entitlement', 'model_not_allowed');
-    }
-    if (hasRemoteUrl(input.messages) || hasRemoteUrl(input.tools) || hasRemoteUrl(input.system)) {
-      throw badRequest('Managed requests cannot contain remote URLs', 'remote_content_not_allowed');
     }
     // Namespaced MCP tools are entitled through the MCP catalog, not Plan.allowedTools.
     const deniedTools = tools.filter((tool) => !parseMcpToolName(tool) && !features.allowedTools.includes(tool));

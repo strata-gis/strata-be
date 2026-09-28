@@ -1,4 +1,4 @@
-import { payloadTooLarge, unprocessable } from '../../core/errors.js';
+import { badRequest, payloadTooLarge, unprocessable } from '../../core/errors.js';
 
 const ALLOWED_MIME = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const MAX_IMAGES = 4;
@@ -30,15 +30,24 @@ function encodedImage(block: Record<string, unknown>): EncodedImage | null {
   return null;
 }
 
-function imageBlocks(value: unknown, output: Record<string, unknown>[] = []): Record<string, unknown>[] {
-  if (Array.isArray(value)) {
-    for (const item of value) imageBlocks(item, output);
-  } else if (value && typeof value === 'object') {
-    const record = value as Record<string, unknown>;
-    if (record.type === 'image' || record.type === 'image_url') output.push(record);
-    else for (const child of Object.values(record)) imageBlocks(child, output);
+function imageBlocks(content: unknown): Record<string, unknown>[] {
+  if (!Array.isArray(content)) return [];
+  return content.flatMap((block): Record<string, unknown>[] => {
+    if (!block || typeof block !== 'object') return [];
+    const value = block as Record<string, unknown>;
+    if (value.type === 'image' || value.type === 'image_url') return [value];
+    // Tool arguments and JSON results are data, never provider content blocks.
+    return value.type === 'tool_result' ? imageBlocks(value.content) : [];
+  });
+}
+
+function rejectRemoteImage(block: Record<string, unknown>): void {
+  const source = block.source as Record<string, unknown> | undefined;
+  const imageUrl = block.image_url as Record<string, unknown> | undefined;
+  const url = block.type === 'image' ? source?.url : imageUrl?.url;
+  if (source?.type === 'url' || (typeof url === 'string' && !url.startsWith('data:'))) {
+    throw badRequest('Remote image references are not allowed; send normalized base64 images', 'remote_content_not_allowed');
   }
-  return output;
 }
 
 function decodedLength(data: string): number {
@@ -55,12 +64,15 @@ function decodedLength(data: string): number {
 }
 
 export function validateGatewayImages(messages: unknown): void {
-  const blocks = imageBlocks(messages);
+  const blocks = Array.isArray(messages)
+    ? messages.flatMap((message) => imageBlocks(message?.content))
+    : [];
   if (blocks.length > MAX_IMAGES) {
     throw payloadTooLarge(`A request can contain at most ${MAX_IMAGES} images`, 'too_many_images');
   }
   let totalBytes = 0;
   for (const block of blocks) {
+    rejectRemoteImage(block);
     const image = encodedImage(block);
     if (!image || !ALLOWED_MIME.has(image.mimeType)) {
       throw unprocessable('Images must be normalized JPEG, PNG, or WebP base64', 'image_mime_invalid');
