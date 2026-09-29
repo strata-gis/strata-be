@@ -19,6 +19,7 @@ function makeGatewayService(provider: GatewayProviderAdapter, allowedTools: stri
     provider,
     creditsService: {
       resolveAccountId: vi.fn(async () => 'account_1'),
+      affordableOutputTokens: vi.fn(async (_account: string, _model: string, _input: number, requested: number) => requested),
       quoteCredits,
       hold: vi.fn(async () => 'hold_1'),
       release,

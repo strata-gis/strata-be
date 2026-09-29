@@ -51,11 +51,13 @@ export const paymentRequired = (
   details?: unknown,
 ): AppError => createAppError({ code, statusCode: 402, message, details });
 
-export const insufficientCredits = (purchaseUrl: string): AppError =>
+export const insufficientCredits = (purchaseUrl: string, budget?: { availableCredits: number; requiredCredits: number }): AppError =>
   paymentRequired(
-    `Your credits are exhausted. Sign in at ${purchaseUrl} to purchase more credits.`,
+    budget
+      ? `Insufficient credits for this request: ${budget.availableCredits} available, ${budget.requiredCredits} required for the reservation. Reduce the response limit or add credits at ${purchaseUrl}.`
+      : `Insufficient credits for this request. Add credits at ${purchaseUrl}.`,
     'insufficient_credits',
-    { purchaseUrl },
+    { purchaseUrl, ...budget },
   );
 
 export const notFound = (message = 'Not found', code = 'not_found'): AppError =>

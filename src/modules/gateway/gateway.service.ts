@@ -135,17 +135,21 @@ export function createGatewayService(deps: {
 
     const accountId = await creditsService.resolveAccountId(user.id);
     const inputTokens = Math.min(INPUT_TOKEN_HOLD_CAP, estimateGatewayInputTokens(input));
-    const outputTokens = Math.min(input.max_tokens ?? 1024, route.maxOutputTokens);
+    const outputTokens = await creditsService.affordableOutputTokens(
+      accountId, route.primaryModel, inputTokens, Math.min(input.max_tokens ?? 1024, route.maxOutputTokens),
+    );
     const quotes = await Promise.all(
       route.candidateModels.map((candidate) => creditsService.quoteCredits(candidate, inputTokens, outputTokens)),
     );
-    const estimatedCredits = Math.max(...quotes);
+    const estimatedCredits = quotes[route.candidateModels.indexOf(route.primaryModel)]!;
+    // An expensive fallback must never inflate the selected model's reservation.
+    route.candidateModels = route.candidateModels.filter((_, index) => quotes[index]! <= estimatedCredits);
     const requestId = randomUUID();
     const holdId = await creditsService.hold(accountId, Math.max(1, estimatedCredits), {
       refType: 'chat_request',
       refId: requestId,
     });
-    return { route, requestId, holdId, startedAt: Date.now() };
+    return { route, requestId, holdId, outputTokens, startedAt: Date.now() };
   }
 
   async function settleCompletion(
@@ -207,7 +211,7 @@ export function createGatewayService(deps: {
           messages: normalizedInput.messages,
           system: normalizedInput.system,
           tools: normalizedInput.tools,
-          maxTokens: normalizedInput.max_tokens,
+          maxTokens: started.outputTokens,
           sessionId: normalizedInput.session_id,
         });
         return {
@@ -229,9 +233,9 @@ export function createGatewayService(deps: {
       const started = await startRequest(user, normalizedInput);
       try {
         const stream = provider.stream
-          ? provider.stream({ model: started.route.primaryModel, fallbackModels: started.route.candidateModels, messages: normalizedInput.messages, system: normalizedInput.system, tools: normalizedInput.tools, maxTokens: normalizedInput.max_tokens, sessionId: normalizedInput.session_id })
+          ? provider.stream({ model: started.route.primaryModel, fallbackModels: started.route.candidateModels, messages: normalizedInput.messages, system: normalizedInput.system, tools: normalizedInput.tools, maxTokens: started.outputTokens, sessionId: normalizedInput.session_id })
           : (async function* fallback() {
-              const completion = await provider.complete({ model: started.route.primaryModel, fallbackModels: started.route.candidateModels, messages: normalizedInput.messages, system: normalizedInput.system, tools: normalizedInput.tools, maxTokens: normalizedInput.max_tokens, sessionId: normalizedInput.session_id });
+              const completion = await provider.complete({ model: started.route.primaryModel, fallbackModels: started.route.candidateModels, messages: normalizedInput.messages, system: normalizedInput.system, tools: normalizedInput.tools, maxTokens: started.outputTokens, sessionId: normalizedInput.session_id });
               yield { text: completion.text, provider: completion.provider, model: completion.model };
               yield { provider: completion.provider, model: completion.model, usage: completion.usage };
             })();

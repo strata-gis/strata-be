@@ -791,3 +791,9 @@ Validi per **tutte** le fasi; non sono una fase a sé.
 - [x] Cover three streaming/non-streaming web rounds and rejection accounting in isolated integration tests.
 - [x] Record early gateway error codes and retain application codes in SSE.
 - [ ] Candidate Cloud Run smoke and production promotion evidence: `docs/releases/1.6.1-gateway.md`.
+
+### B2 — Credit reservation recovery
+
+- [x] Budget the response on the selected model and spendable balance; exclude costlier fallback routes.
+- [x] Report available and required reservation credits without claiming every insufficient balance is empty.
+- [ ] Local regression suite, candidate validation and production promotion recorded in `docs/releases/credit-reservation.md`.

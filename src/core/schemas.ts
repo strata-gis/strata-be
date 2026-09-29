@@ -12,6 +12,8 @@ export const ErrorResponse = Type.Object(
     details: Type.Optional(
       Type.Object({
         purchaseUrl: Type.Optional(Type.String({ format: 'uri' })),
+        availableCredits: Type.Optional(Type.Integer({ minimum: 0 })),
+        requiredCredits: Type.Optional(Type.Integer({ minimum: 0 })),
       }),
     ),
   },
