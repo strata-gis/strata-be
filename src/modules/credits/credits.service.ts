@@ -132,7 +132,8 @@ export function createCreditsService(deps: CreditsServiceDeps) {
       return prisma.$transaction(async (tx) => {
         const reserved = await repo.reserveAvailable(accountId, amount, tx);
         if (reserved.count === 0) {
-          throw insufficientCredits(purchaseUrl);
+          const balance = await repo.findBalance(accountId, tx);
+          throw insufficientCredits(purchaseUrl, { availableCredits: balance?.available ?? 0, requiredCredits: amount });
         }
         const hold = await repo.createHold({ accountId, amount, refType: ref.refType, refId: ref.refId }, tx);
         await repo.createLedgerEntry(
@@ -228,6 +229,16 @@ export function createCreditsService(deps: CreditsServiceDeps) {
       }
     },
 
+    /** Fit the response ceiling to spendable credits, keeping a useful minimum response. */
+    async affordableOutputTokens(accountId: string, modelId: string, inputTokens: number, requested: number): Promise<number> {
+      const [price, balance] = await Promise.all([repo.findModelPrice(modelId), repo.findBalance(accountId)]);
+      if (!price) throw badRequest(`Unknown model ${modelId}`, 'unknown_model');
+      const remaining = (balance?.available ?? 0) * 1000 - inputTokens * price.creditsPerInput;
+      const affordable = price.creditsPerOutput > 0 ? Math.floor(remaining / price.creditsPerOutput) : requested;
+      // The atomic hold remains authoritative, including concurrent requests and insufficient input budget.
+      return Math.min(requested, Math.max(Math.min(requested, 1024), affordable));
+    },
+
     /** Token→credit conversion via the seeded ModelPrice catalog (credits per 1000 tokens, ceil). */
     async quoteCredits(modelId: string, inputTokens: number, outputTokens: number): Promise<number> {
       const price = await repo.findModelPrice(modelId);
@@ -235,7 +246,7 @@ export function createCreditsService(deps: CreditsServiceDeps) {
         throw badRequest(`Unknown model ${modelId}`, 'unknown_model');
       }
       const credits =
-        (inputTokens / 1000) * price.creditsPerInput + (outputTokens / 1000) * price.creditsPerOutput;
+        (inputTokens * price.creditsPerInput + outputTokens * price.creditsPerOutput) / 1000;
       return Math.ceil(credits);
     },
   };

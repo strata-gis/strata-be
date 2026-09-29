@@ -19,6 +19,7 @@ function fixture() {
       async *stream() { state.providers++; yield { type: 'text', text: 'ok' } as never; },
     },
     creditsService: {
+      affordableOutputTokens: async () => 1024,
       resolveAccountId: async () => 'synthetic', quoteCredits: async () => 1,
       hold: async () => { state.holds++; return 'hold'; },
     } as never,

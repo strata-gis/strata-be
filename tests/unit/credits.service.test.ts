@@ -147,3 +147,27 @@ describe('credits.service', () => {
     expect(await service.quoteCredits('managed-plan', 1500, 500)).toBe(12);
   });
 });
+
+describe('credit response budget', () => {
+  it('fits a large requested response to spendable balance without counting held credits', async () => {
+    const { service } = makeHarness({ available: 100, held: 500 });
+    const tokens = await service.affordableOutputTokens('acc1', 'managed-plan', 1500, 32768);
+    expect(tokens).toBe(6366);
+    expect(await service.quoteCredits('managed-plan', 1500, tokens)).toBe(100);
+  });
+  it('preserves a smaller requested limit and a fully affordable response', async () => {
+    const { service } = makeHarness({ available: 1000, held: 0 });
+    expect(await service.affordableOutputTokens('acc1', 'managed-plan', 1000, 100)).toBe(100);
+    expect(await service.affordableOutputTokens('acc1', 'managed-plan', 1000, 32768)).toBe(32768);
+  });
+  it('rejects insufficient minimum budget with accurate amounts and no accounting changes', async () => {
+    const { service, balance, ledger } = makeHarness({ available: 10, held: 0 });
+    const tokens = await service.affordableOutputTokens('acc1', 'managed-plan', 1000, 32768);
+    expect(tokens).toBe(1024);
+    const quote = await service.quoteCredits('managed-plan', 1000, tokens);
+    await expect(service.hold('acc1', quote)).rejects.toMatchObject({ statusCode: 402,
+      details: { availableCredits: 10, requiredCredits: 19, purchaseUrl: TEST_PURCHASE_URL } });
+    expect(balance).toEqual({ available: 10, held: 0 });
+    expect(ledger).toHaveLength(0);
+  });
+});
