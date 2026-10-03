@@ -25,7 +25,7 @@ export const MessageSource = Type.Union([
 export const ToolCallItem = Type.Object({
   name: Type.String({ maxLength: 200 }),
   toolUseId: Type.Optional(Type.String({ maxLength: 200 })),
-  outcome: Type.Optional(Type.Union([Type.Literal('ok'), Type.Literal('error'), Type.Literal('denied')])),
+  outcome: Type.Optional(Type.Union([Type.Literal('requested'), Type.Literal('ok'), Type.Literal('error'), Type.Literal('denied')])),
   isMutating: Type.Boolean(),
 }, { additionalProperties: false });
 

@@ -277,9 +277,11 @@ describe('managed gateway provider adapter', () => {
     const adapter = createManagedProviderAdapter({ ...baseConfig, OPENROUTER_API_KEY: 'sk-or-test' });
 
     await expect(collect(adapter.stream!(input('google/gemini-3.5-flash')))).rejects.toMatchObject({
-      status: 402,
+      status: 503,
+      upstreamStatus: 402,
+      recoverable: true,
+      code: 'managed_provider_busy',
       retryAfter: 120,
-      message: 'Provider returned error (in_flight_budget_exhausted)',
     });
   });
 });

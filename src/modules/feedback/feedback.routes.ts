@@ -22,7 +22,6 @@ export function createFeedbackRoutes(deps: { feedbackService: FeedbackService })
           response: {
             200: FeedbackResponse,
             204: Type.Null(),
-            502: ErrorResponse,
             ...errorResponses,
           },
         },

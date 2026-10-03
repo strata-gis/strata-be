@@ -61,7 +61,7 @@ export function toMessageResponse(row: {
     toolCalls: Array.isArray(row.toolCalls) ? (row.toolCalls as Array<{
       name: string;
       toolUseId?: string;
-      outcome?: 'ok' | 'error' | 'denied';
+      outcome?: 'requested' | 'ok' | 'error' | 'denied';
       isMutating: boolean;
     }>) : undefined,
     content: row.content ?? undefined,
@@ -80,7 +80,7 @@ export function extractToolCallsFromRaw(raw: unknown): Array<{ name: string; too
       const item = block as Record<string, unknown>;
       const name = typeof item.name === 'string' ? item.name : 'unknown';
       const toolUseId = typeof item.id === 'string' ? item.id : undefined;
-      return { name, toolUseId, outcome: 'ok' as const, isMutating: isMutatingTool(name) };
+      return { name, toolUseId, outcome: 'requested' as const, isMutating: isMutatingTool(name) };
     });
 }
 

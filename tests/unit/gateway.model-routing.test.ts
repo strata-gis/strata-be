@@ -10,7 +10,7 @@ describe('managed model routing', () => {
     });
     expect(resolveManagedModelRoute('PRO', 'managed-plan')).toMatchObject({
       primaryModel: 'anthropic/claude-sonnet-4.6',
-      candidateModels: ['google/gemini-3.5-flash', 'anthropic/claude-sonnet-4.6', 'anthropic/claude-opus-4.7'],
+      candidateModels: ['anthropic/claude-sonnet-4.6'],
     });
     expect(resolveManagedModelRoute('ULTRA', 'managed-plan')).toMatchObject({
       primaryModel: 'anthropic/claude-opus-4.7',

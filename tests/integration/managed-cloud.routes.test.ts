@@ -307,7 +307,7 @@ describe('B3/B4 workspaces and cloud index', () => {
     expect(assistant?.role).toBe('assistant');
     expect(assistant?.stopReason).toBe('tool_use');
     expect(assistant?.toolCalls).toEqual([
-      { name: 'web_search', toolUseId: 'toolu_1', outcome: 'ok', isMutating: false },
+      { name: 'web_search', toolUseId: 'toolu_1', outcome: 'requested', isMutating: false },
     ]);
     // The tool input JSON streamed to the client must not be persisted.
     expect(JSON.stringify(assistant?.toolCalls)).not.toContain('parks');

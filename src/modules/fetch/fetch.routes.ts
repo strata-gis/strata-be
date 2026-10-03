@@ -14,7 +14,7 @@ export function createFetchRoutes(deps: { fetchService: FetchService }): Fastify
         summary: 'Fetch a web page as markdown for the managed agent (credits metered)',
         security: [{ bearerAuth: [] }],
         body: WebFetchBody,
-        response: { 200: WebFetchResponse, 502: ErrorResponse, ...errorResponses },
+        response: { 200: WebFetchResponse, ...errorResponses },
       },
     }, async (request) => deps.fetchService.webFetch(request.user, request.body));
   };

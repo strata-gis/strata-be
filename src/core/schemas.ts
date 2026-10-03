@@ -9,6 +9,13 @@ export const ErrorResponse = Type.Object(
     error: Type.String({ description: 'Stable machine-readable error code' }),
     message: Type.String(),
     statusCode: Type.Integer(),
+    request_id: Type.Optional(Type.String()),
+    recoverable: Type.Optional(Type.Boolean()),
+    retry_after: Type.Optional(Type.Integer({ minimum: 0 })),
+    limit_source: Type.Optional(Type.String()),
+    reason: Type.Optional(Type.String()),
+    upstream_status: Type.Optional(Type.Integer()),
+    partial_output: Type.Optional(Type.Boolean()),
     details: Type.Optional(
       Type.Object({
         purchaseUrl: Type.Optional(Type.String({ format: 'uri' })),
@@ -45,5 +52,6 @@ export const errorResponses = {
   422: ErrorResponse,
   429: ErrorResponse,
   500: ErrorResponse,
+  502: ErrorResponse,
   503: ErrorResponse,
 } as const;

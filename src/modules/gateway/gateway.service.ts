@@ -1,3 +1,4 @@
+import type { ProviderCooldownService } from './gateway.cooldown.service.js';
 import { randomUUID } from 'node:crypto';
 import { badRequest, forbidden, isAppError, tooManyRequests } from '../../core/errors.js';
 import type { RateLimitRepository } from '../../core/rate-limit.repository.js';
@@ -43,6 +44,7 @@ export interface GatewayResult {
 }
 
 export interface GatewayStreamResult {
+  fail: (error: unknown, partial?: ProviderCompletion) => Promise<void>;
   requestId: string;
   stream: AsyncIterable<ProviderStreamEvent>;
   settle: (completion: ProviderCompletion) => Promise<void>;
@@ -78,6 +80,7 @@ function applyManagedLimits(input: GatewayInput, route: ManagedModelRoute): Gate
 }
 
 export function createGatewayService(deps: {
+  cooldown?: ProviderCooldownService;
   creditsService: CreditsService;
   featureFlagsService: FeatureFlagsService;
   rateLimitRepository: RateLimitRepository;
@@ -119,6 +122,7 @@ export function createGatewayService(deps: {
       await auditDenied(user, { model: requestedModel, tier: user.tier, deniedTools }, deniedTools[0]);
       throw forbidden(`Tool ${deniedTools[0]} is not available for tier ${user.tier}`, 'tool_not_allowed');
     }
+    await deps.cooldown?.check();
     await auditService?.authorizeGatewayRequest(user, {
       mode: input.agent_mode ?? input.agentMode,
       runId: input.agentRunId,
@@ -145,6 +149,7 @@ export function createGatewayService(deps: {
     // An expensive fallback must never inflate the selected model's reservation.
     route.candidateModels = route.candidateModels.filter((_, index) => quotes[index]! <= estimatedCredits);
     const requestId = randomUUID();
+    await deps.cooldown?.check();
     const holdId = await creditsService.hold(accountId, Math.max(1, estimatedCredits), {
       refType: 'chat_request',
       refId: requestId,
@@ -195,6 +200,7 @@ export function createGatewayService(deps: {
     };
     await telemetry.emit(user, input, route, requestId, emptyCompletion, startedAt, 'error', errorCode);
     await telemetry.persistError(user, input, requestId, errorCode);
+    await deps.cooldown?.record(error);
     throw error;
   }
 
@@ -205,6 +211,7 @@ export function createGatewayService(deps: {
       const started = await startRequest(user, normalizedInput);
 
       try {
+        await deps.cooldown?.check();
         const completion = await provider.complete({
           model: started.route.primaryModel,
           fallbackModels: started.route.candidateModels,
@@ -232,6 +239,7 @@ export function createGatewayService(deps: {
       const normalizedInput = applyManagedLimits({ ...input, messages: normalizeGatewayMessages(input.messages) }, route);
       const started = await startRequest(user, normalizedInput);
       try {
+        await deps.cooldown?.check();
         const stream = provider.stream
           ? provider.stream({ model: started.route.primaryModel, fallbackModels: started.route.candidateModels, messages: normalizedInput.messages, system: normalizedInput.system, tools: normalizedInput.tools, maxTokens: started.outputTokens, sessionId: normalizedInput.session_id })
           : (async function* fallback() {
@@ -239,10 +247,29 @@ export function createGatewayService(deps: {
               yield { text: completion.text, provider: completion.provider, model: completion.model };
               yield { provider: completion.provider, model: completion.model, usage: completion.usage };
             })();
+        let finalized = false;
         return {
           requestId: started.requestId,
           stream,
-          settle: (completion) => settleCompletion(started.holdId, user, started.requestId, normalizedInput, started.route, completion, started.startedAt),
+          fail: async (error, partial) => {
+            if (finalized) return;
+            finalized = true;
+            if (partial) {
+              const actual = await creditsService.quoteCredits(partial.model, partial.usage.input_tokens, partial.usage.output_tokens);
+              await creditsService.settle(started.holdId, Math.max(1, actual));
+            } else await creditsService.release(started.holdId);
+            const code = isAppError(error) ? error.code : 'upstream_stream_error';
+            await telemetry.emit(user, normalizedInput, started.route, started.requestId,
+              partial ?? { text: '', model: started.route.primaryModel, provider: 'openrouter', usage: { input_tokens: 0, output_tokens: 0 } },
+              started.startedAt, 'error', code);
+            await telemetry.persistError(user, normalizedInput, started.requestId, code);
+            await deps.cooldown?.record(error);
+          },
+          settle: async (completion) => {
+            if (finalized) return;
+            finalized = true;
+            await settleCompletion(started.holdId, user, started.requestId, normalizedInput, started.route, completion, started.startedAt);
+          },
           release: () => creditsService.release(started.holdId),
         };
       } catch (error) {

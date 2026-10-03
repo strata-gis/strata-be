@@ -1,6 +1,5 @@
 import type { Tier } from '../../generated/prisma/index.js';
 import {
-  curatedChatModelsForTier,
   managedPlanModelForTier,
   maxOutputTokensForModel,
 } from '../pricing/curated-models.js';
@@ -19,8 +18,8 @@ export interface ManagedModelRoute {
 export function resolveManagedModelRoute(tier: Tier, requestedModel?: string): ManagedModelRoute {
   const requested = requestedModel || 'managed-plan';
   const primaryModel = requested === 'managed-plan' ? managedPlanModelForTier(tier) : requested;
-  const tierCandidates = curatedChatModelsForTier(tier);
-  const candidateModels = tierCandidates.includes(primaryModel) ? tierCandidates : [primaryModel];
+  // A selected model is a contract: provider recovery must never switch models.
+  const candidateModels = [primaryModel];
   const maxOutputTokens = maxOutputTokensForModel(primaryModel) ?? 16_384;
   return { requestedModel: requested, primaryModel, candidateModels, maxOutputTokens };
 }

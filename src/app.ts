@@ -1,3 +1,6 @@
+import { createProviderHealthCheck } from './modules/gateway/gateway.provider-health.js';
+import { createProviderCooldownRepository } from './modules/gateway/gateway.cooldown.repository.js';
+import { createProviderCooldownService } from './modules/gateway/gateway.cooldown.service.js';
 import Fastify, { type FastifyInstance } from 'fastify';
 import jwt from '@fastify/jwt';
 import formbody from '@fastify/formbody';
@@ -249,6 +252,8 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
     upsertInbox: (input) => workspacesRepository.upsertWorkspace(input),
   });
   const gatewayService = createGatewayService({
+    cooldown: createProviderCooldownService({ repository: createProviderCooldownRepository(prisma),
+      apiKey: config.OPENROUTER_API_KEY ?? '', alert: (fields, message) => app.log.error(fields, message) }),
     creditsService,
     featureFlagsService,
     rateLimitRepository,
@@ -407,6 +412,8 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
       processIndexPurge: indexService.processPurgeTask,
       processGisRun: publicApiService.processGisRun,
       runPricingSync: pricingSyncService.run,
+      runProviderHealth: createProviderHealthCheck({ apiKey: config.OPENROUTER_API_KEY ?? '',
+        log: (fields, message) => app.log.info(fields, message), warn: (fields, message) => app.log.error(fields, message) }),
       processDataHubExtract: dataHubService.processExtract,
       processDataHubHarvest: harvestService.processHarvest,
       processDiscoveryPack: discoveryService.processPack,
