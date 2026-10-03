@@ -12,12 +12,17 @@ const TEST_PURCHASE_URL = 'https://app.getstrata.org/account/crediti';
 let app: FastifyInstance;
 let prisma: Database;
 let token = '';
+let secondApp: FastifyInstance;
+let calls = 0;
+let recovered = false;
 
 const throwingProvider: GatewayProviderAdapter = {
   async complete() {
     throw new Error('complete should not run');
   },
-  async *stream() {
+  async *stream(input) {
+    calls++;
+    if (recovered) { yield { text: 'Recovered', provider: 'test', model: input.model, usage: { input_tokens: 1, output_tokens: 1 } }; return; }
     throw openRouterUpstreamError(
       402,
       JSON.stringify({ error: { message: 'Provider returned error', metadata: { raw: 'in_flight_budget_exhausted' } } }),
@@ -39,10 +44,12 @@ function readSseEvents(body: string): Array<Record<string, unknown>> {
 }
 
 beforeAll(async () => {
-  const config = createConfig();
+  const config = { ...createConfig(), OPENROUTER_API_KEY: 'synthetic-shared-cooldown-test' };
   if (!config.isTest) throw new Error(`Refusing integration with NODE_ENV=${config.NODE_ENV}`);
   prisma = createPrisma(config.DATABASE_URL);
+  await prisma.managedProviderCooldown.deleteMany();
   app = await createApp({ config, prisma, gatewayProviderAdapter: throwingProvider });
+  secondApp = await createApp({ config, prisma, gatewayProviderAdapter: throwingProvider });
   await prisma.$executeRawUnsafe('TRUNCATE TABLE users, events, audit_events, rate_limit_buckets CASCADE');
 
   const res = await app.inject({
@@ -64,6 +71,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await app?.close();
+  await secondApp?.close();
   await prisma?.$disconnect();
 });
 
@@ -83,10 +91,35 @@ describe('gateway SSE upstream failures', () => {
     expect(events[0]).toMatchObject({
       error: {
         type: 'api_error',
-        code: 402,
+        code: 503,
+        error_code: 'managed_provider_busy',
+        recoverable: true,
         retry_after: 120,
-        message: 'Provider returned error (in_flight_budget_exhausted)',
       },
     });
   });
+  it('refuses requests on another instance without another hold or upstream call, then resumes once expired', async () => {
+    const before = await prisma.creditHold.count();
+    const response = await secondApp.inject({ method: 'POST', url: '/ai/messages',
+      headers: { authorization: `Bearer ${token}` },
+      payload: { model: 'managed-plan', stream: true, messages: [{ role: 'user', content: 'hello' }] } });
+    expect(response.statusCode).toBe(503);
+    expect(response.json()).toMatchObject({ error: 'managed_provider_busy', recoverable: true });
+    expect(Number(response.headers['retry-after'])).toBeGreaterThan(115);
+    expect(calls).toBe(1);
+    expect(await prisma.creditHold.count()).toBe(before);
+    // Advance the shared deadline without sleeping: the DB clock is authoritative.
+    await prisma.managedProviderCooldown.updateMany({ data: { until: new Date(0) } });
+    recovered = true;
+    const success = await secondApp.inject({ method: 'POST', url: '/ai/messages',
+      headers: { authorization: `Bearer ${token}` },
+      payload: { model: 'managed-plan', stream: true, messages: [{ role: 'user', content: 'hello' }] } });
+    expect(success.statusCode).toBe(200);
+    expect(success.body).toContain('Recovered');
+    expect(calls).toBe(2);
+    const holds = await prisma.creditHold.findMany();
+    expect(holds.filter((h) => h.status === 'SETTLED')).toHaveLength(1);
+    expect(holds.filter((h) => h.status === 'RELEASED')).toHaveLength(1);
+  });
+
 });

@@ -1432,3 +1432,15 @@ model ProjectVersion {
   @@index([deletionRequestedAt])
   @@map("project_versions")
 }
+
+// Shared across instances; the key is a digest of the managed provider configuration.
+model ManagedProviderCooldown {
+  createdAt   DateTime @default(now())
+  key         String   @id
+  until       DateTime
+  limitSource String?
+  reason      String?
+  updatedAt   DateTime @updatedAt
+
+  @@map("managed_provider_cooldowns")
+}

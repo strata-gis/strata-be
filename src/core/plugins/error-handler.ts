@@ -1,3 +1,4 @@
+import { providerErrorFields } from '../../modules/gateway/gateway.provider-errors.js';
 import type { FastifyError, FastifyInstance } from 'fastify';
 import Stripe from 'stripe';
 import { isAppError } from '../errors.js';
@@ -19,7 +20,9 @@ export function registerErrorHandler(app: FastifyInstance): void {
           revision: process.env.K_REVISION ?? 'local',
         }, 'Managed chat request rejected');
       }
+      if (error.retryAfter !== undefined) reply.header('Retry-After', error.retryAfter);
       return reply.code(error.statusCode).send({
+        ...providerErrorFields(error, request.id),
         error: error.code,
         message: error.message,
         statusCode: error.statusCode,

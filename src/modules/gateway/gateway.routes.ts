@@ -1,3 +1,4 @@
+import { providerErrorFields } from './gateway.provider-errors.js';
 import type { FastifyPluginAsync } from 'fastify';
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
 import { errorResponses } from '../../core/schemas.js';
@@ -9,14 +10,15 @@ function sseData(value: unknown): string {
   return `data: ${JSON.stringify(value)}\n\n`;
 }
 
-function sseErrorPayload(error: unknown): { error: Record<string, unknown> } {
+function sseErrorPayload(error: unknown, requestId: string, partial: boolean): { error: Record<string, unknown> } {
   const err = error as { message?: string; code?: string; status?: number; statusCode?: number; retryAfter?: number };
   const status = typeof err.status === 'number' ? err.status : typeof err.statusCode === 'number' ? err.statusCode : undefined;
   const message =
     typeof err.message === 'string' && err.message.trim().length > 0
       ? err.message
       : 'The managed model provider closed the stream without a completion.';
-  const payload: Record<string, unknown> = { type: 'api_error', message };
+  const payload: Record<string, unknown> = { type: 'api_error', message, ...providerErrorFields(error, requestId),
+    ...(partial ? { recoverable: false, partial_output: true } : {}) };
   if (typeof err.code === 'string') payload.error_code = err.code;
   if (status !== undefined) payload.code = status;
   if (typeof err.retryAfter === 'number' && Number.isFinite(err.retryAfter) && err.retryAfter >= 0) {
@@ -124,6 +126,7 @@ export function createGatewayRoutes(deps: { gatewayService: GatewayService }): F
             }
             if (event.usage) {
               usage = {
+                ...usage, ...event.usage,
                 input_tokens: event.usage.input_tokens || usage?.input_tokens || 0,
                 output_tokens: event.usage.output_tokens || usage?.output_tokens || 0,
               };
@@ -145,13 +148,10 @@ export function createGatewayRoutes(deps: { gatewayService: GatewayService }): F
           // us for those tokens); release only when nothing came back. Never re-throw at the socket.
           // Headers are already 200 (SSE), so the desktop only sees the failure if we write an
           // error event before ending — otherwise it treats the empty stream as success.
-          if (usage || text || toolUseBlocks.length > 0) {
-            await prepared.settle({ text, provider, model: upstreamModel, usage: finalUsage() });
-          } else {
-            await prepared.release();
-          }
+          const partial = Boolean(usage || text || toolUseBlocks.length > 0);
+          await prepared.fail(error, partial ? { text, provider, model: upstreamModel, usage: finalUsage() } : undefined);
           request.log.warn({ err: error }, 'gateway stream ended early');
-          write(sseErrorPayload(error));
+          write(sseErrorPayload(error, prepared.requestId, partial));
         } finally {
           if (!reply.raw.writableEnded) reply.raw.end();
         }

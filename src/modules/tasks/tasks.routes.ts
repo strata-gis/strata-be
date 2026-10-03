@@ -61,6 +61,7 @@ export function createTaskRoutes(deps: {
   processIndexPurge: (task: IndexPurgeTask) => Promise<void>;
   processGisRun: (task: GisRunTask) => Promise<void>;
   runPricingSync: PricingSyncService['run'];
+  runProviderHealth: () => Promise<void>;
   processDataHubExtract: (task: DataHubExtractTask) => Promise<void>;
   processDataHubHarvest: (task: DataHubHarvestTask) => Promise<unknown>;
   runDiscoveryReconcile: () => Promise<void>;
@@ -199,6 +200,11 @@ export function createTaskRoutes(deps: {
         return { ok: true };
       },
     );
+
+    app.post('/provider-health', { preHandler: taskAuth, config: { rateLimit: false },
+      schema: { tags: ['internal'], summary: 'Check managed provider balances without purchasing credits',
+        body: EmptyTaskBody, response: { 200: TaskOkResponse } } },
+    async () => { await deps.runProviderHealth(); return { ok: true }; });
 
     app.post('/discovery-reconcile', { preHandler: taskAuth, config: { rateLimit: false },
       schema: { tags: ['internal'], summary: 'Reconcile discovery leases, outbox and retention',

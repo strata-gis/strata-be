@@ -1,11 +1,10 @@
+import { openRouterUpstreamError } from './gateway.provider-errors.js';
 import type { AppConfig } from '../../core/config.js';
 import { createAppError } from '../../core/errors.js';
 import { contentText, toOpenAiMessages, toOpenAiTools, toolCallsToRawMessage, toolCallsToSseEvents } from './gateway.openai-format.js';
 import type { ProviderContentBlock, ProviderMessage } from './gateway.openai-format.js';
 import { readSseData } from './gateway.sse.js';
-
 export type { ProviderContentBlock, ProviderMessage } from './gateway.openai-format.js';
-
 export interface ProviderCompletionInput {
   model: string;
   /** Exact OpenRouter models permitted if the primary needs a managed fallback. */
@@ -16,7 +15,6 @@ export interface ProviderCompletionInput {
   maxTokens?: number;
   sessionId?: string;
 }
-
 export interface ProviderUsage {
   input_tokens: number;
   output_tokens: number;
@@ -52,32 +50,8 @@ type ProviderConfig = Pick<AppConfig, 'OPENROUTER_API_KEY' | 'isProduction'>;
 const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
 const AUTO_ROUTER_MODEL = 'openrouter/auto';
 
-export type UpstreamStreamFailure = Error & {
-  status?: number;
-  retryAfter?: number;
-};
-
-function parseOpenRouterErrorMessage(body: string): string | undefined {
-  try {
-    const parsed = JSON.parse(body) as { error?: { message?: string; metadata?: { raw?: string } } };
-    const message = parsed.error?.message?.trim();
-    const raw = parsed.error?.metadata?.raw?.trim();
-    if (message && raw && !message.includes(raw)) return `${message} (${raw})`;
-    if (message) return message;
-  } catch {
-    /* ignore malformed JSON */
-  }
-  return undefined;
-}
-
-export function openRouterUpstreamError(status: number, body: string, retryAfterHeader: string | null): UpstreamStreamFailure {
-  const parsed = parseOpenRouterErrorMessage(body);
-  const error = new Error(parsed ?? `openrouter upstream failed with ${status}`) as UpstreamStreamFailure;
-  error.status = status;
-  const retryAfter = Number.parseInt(retryAfterHeader ?? '', 10);
-  if (Number.isFinite(retryAfter) && retryAfter >= 0) error.retryAfter = retryAfter;
-  return error;
-}
+export { openRouterUpstreamError } from './gateway.provider-errors.js';
+export type { ManagedProviderError as UpstreamStreamFailure } from './gateway.provider-errors.js';
 
 function estimateTokens(text: string): number {
   return Math.max(1, Math.ceil(text.length / 4));
@@ -124,10 +98,10 @@ function localCompletion(input: ProviderCompletionInput): ProviderCompletion {
   };
 }
 
-async function parseJsonResponse<T>(response: Response, provider: string): Promise<T> {
+async function parseJsonResponse<T>(response: Response): Promise<T> {
   if (!response.ok) {
     const body = await response.text().catch(() => '');
-    throw new Error(`${provider} upstream failed with ${response.status}: ${body.slice(0, 500)}`);
+    throw openRouterUpstreamError(response.status, body, response.headers.get('retry-after'));
   }
   return (await response.json()) as T;
 }
@@ -143,6 +117,7 @@ interface OpenRouterUsage {
 }
 
 interface OpenRouterCompletionResponse {
+  error?: { code?: number };
   model?: string;
   choices?: Array<{
     message?: { content?: string | null; tool_calls?: Array<{ id?: string; function?: { name?: string; arguments?: string } }> };
@@ -195,7 +170,8 @@ async function openRouterCompletion(config: ProviderConfig, input: ProviderCompl
       ...(cacheControl ? { cache_control: cacheControl } : {}),
     }),
   });
-  const data = await parseJsonResponse<OpenRouterCompletionResponse>(response, 'openrouter');
+  const data = await parseJsonResponse<OpenRouterCompletionResponse>(response);
+  if (data.error) throw openRouterUpstreamError(data.error.code ?? 502, JSON.stringify(data), response.headers.get('retry-after'));
   const message = data.choices?.[0]?.message;
   const usage = usageFromOpenRouter(data.usage, input, message?.content ?? '');
   const servedModel = data.model || model;
@@ -231,20 +207,31 @@ async function* openRouterStream(config: ProviderConfig, input: ProviderCompleti
   // OpenAI-style streaming sends tool_calls incrementally (by index); accumulate until usage arrives.
   const toolCallsByIndex = new Map<number, { id?: string; function?: { name?: string; arguments?: string } }>();
   let sawToolCalls = false;
+  let sawContent = false;
   let servedModel = model;
 
+  try {
   for await (const data of readSseData(response.body)) {
     if (data === '[DONE]') break;
     const event = JSON.parse(data) as {
+      error?: { code?: number };
       model?: string;
       choices?: Array<{
         delta?: { content?: string; tool_calls?: Array<{ index?: number; id?: string; function?: { name?: string; arguments?: string } }> };
       }>;
       usage?: OpenRouterUsage;
     };
+    if (event.error) {
+      const error = openRouterUpstreamError(event.error.code ?? 502, data, response.headers.get('retry-after'));
+      error.partialOutput = sawContent || sawToolCalls;
+      throw error;
+    }
     if (event.model) servedModel = event.model;
     const delta = event.choices?.[0]?.delta;
-    if (delta?.content) yield { text: delta.content, provider: 'openrouter', model: servedModel };
+    if (delta?.content) {
+      sawContent = true;
+      yield { text: delta.content, provider: 'openrouter', model: servedModel };
+    }
     for (const callDelta of delta?.tool_calls ?? []) {
       sawToolCalls = true;
       const index = callDelta.index ?? 0;
@@ -266,6 +253,11 @@ async function* openRouterStream(config: ProviderConfig, input: ProviderCompleti
         yield { provider: 'openrouter', model: servedModel, usage };
       }
     }
+  }
+  } catch (failure) {
+    const error = failure instanceof Error ? failure : new Error('Upstream stream failed');
+    if (sawContent || sawToolCalls) Object.assign(error, { partialOutput: true });
+    throw error;
   }
 }
 

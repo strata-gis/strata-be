@@ -28,10 +28,15 @@ export async function* readSseData(body: ReadableStream<Uint8Array>): AsyncItera
     }
   }
 
+  try {
   while (true) {
     const { value, done } = await reader.read();
     if (done) break;
     yield* flushEvents(decoder.decode(value, { stream: true }));
   }
   yield* flushEvents(decoder.decode(), true);
+  } finally {
+    await reader.cancel().catch(() => undefined);
+    reader.releaseLock();
+  }
 }

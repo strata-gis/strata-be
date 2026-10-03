@@ -8,6 +8,8 @@ export interface AppError extends Error {
   readonly code: string;
   readonly statusCode: number;
   readonly details?: unknown;
+  readonly recoverable?: boolean;
+  readonly retryAfter?: number;
 }
 
 export interface AppErrorArgs {

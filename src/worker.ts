@@ -26,6 +26,8 @@ async function main(): Promise<void> {
     payload: {},
     taskId: 'chat-retention-bootstrap',
   });
+  await taskQueue.enqueue({ kind: 'provider-health', payload: {},
+    taskId: `provider-health-${Math.floor(Date.now() / 300_000)}` });
   await taskQueue.enqueue({ kind: 'discovery-reconcile', payload: {},
     taskId: `discovery-reconcile-${Math.floor(Date.now() / 60_000)}` });
   await taskQueue.enqueue({ kind: 'projects-reconcile', payload: {},

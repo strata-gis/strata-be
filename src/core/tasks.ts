@@ -59,6 +59,7 @@ export type TaskKind =
   | 'index-embedding'
   | 'index-purge'
   | 'gis-run'
+  | 'provider-health'
   | 'pricing-sync'
   | 'datahub-extract'
   | 'datahub-harvest'
@@ -75,6 +76,7 @@ export type TaskPayloadByKind = {
   'index-embedding': IndexEmbeddingTask;
   'index-purge': IndexPurgeTask;
   'gis-run': GisRunTask;
+  'provider-health': Record<string, never>;
   'pricing-sync': PricingSyncTask;
   'datahub-extract': DataHubExtractTask;
   'datahub-harvest': DataHubHarvestTask;
@@ -108,6 +110,7 @@ const TASK_PATHS: Record<TaskKind, string> = {
   'index-embedding': '/internal/tasks/index-embedding',
   'index-purge': '/internal/tasks/index-purge',
   'gis-run': '/internal/tasks/gis-run',
+  'provider-health': '/internal/tasks/provider-health',
   'pricing-sync': '/internal/tasks/pricing-sync',
   'datahub-extract': '/internal/tasks/datahub-extract',
   'datahub-harvest': '/internal/tasks/datahub-harvest',
