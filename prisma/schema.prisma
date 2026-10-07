@@ -123,6 +123,7 @@ model User {
   projects        Project[]
   mcpServers      UserMcpServer[]
   mcpCallReceipts McpCallReceipt[]
+  drawingConversions DrawingConversion[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -410,6 +411,7 @@ model CreditHold {
   settledTokens Int?
   dataJobs      DataJob[]
   discoveryRuns DiscoveryRun[]
+  drawingConversions DrawingConversion[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -685,6 +687,7 @@ model Workspace {
   indexedFiles IndexedFile[]
   indexJobs    IndexJob[]
   projects      Project[]
+  drawings     DrawingConversion[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -692,6 +695,56 @@ model Workspace {
   @@unique([ownerId, fingerprint])
   @@index([ownerId])
   @@map("workspaces")
+}
+
+enum DrawingStatus {
+  PENDING_UPLOAD
+  QUEUED
+  RUNNING
+  DONE
+  FAILED
+}
+
+enum DrawingKind {
+  UNKNOWN
+  VECTOR
+  RASTER
+}
+
+/// One uploaded sheet inside a workspace folder. The bytes live in the same
+/// object store as cloud projects. The download is DXF unless a licensed
+/// DWG converter is configured on the API.
+model DrawingConversion {
+  id                String        @id @default(cuid())
+  workspaceId       String
+  workspace         Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  userId            String
+  user              User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  filename          String
+  status            DrawingStatus @default(PENDING_UPLOAD)
+  kind              DrawingKind   @default(UNKNOWN)
+  pageCount         Int           @default(0)
+  error             String?
+  inputKey          String        @unique
+  inputBytes        Int
+  inputSha256       String
+  outputKey         String?
+  pagePreviewKey    String?
+  drawingPreviewKey String?
+  downloadFormat    String        @default("dxf")
+  entityCount       Int           @default(0)
+  creditHoldId      String?       @unique
+  creditHold        CreditHold?   @relation(fields: [creditHoldId], references: [id], onDelete: SetNull)
+  expiresAt         DateTime?
+  startedAt         DateTime?
+  finishedAt        DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([workspaceId, createdAt])
+  @@index([userId, status])
+  @@map("drawing_conversions")
 }
 
 model WorkspaceMember {

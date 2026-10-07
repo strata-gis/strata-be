@@ -1,0 +1,12 @@
+pyproject.toml
+drawings/__init__.py
+drawings/__main__.py
+drawings/convert.py
+drawings/server.py
+drawings/trace.py
+strata_drawings.egg-info/PKG-INFO
+strata_drawings.egg-info/SOURCES.txt
+strata_drawings.egg-info/dependency_links.txt
+strata_drawings.egg-info/requires.txt
+strata_drawings.egg-info/top_level.txt
+tests/test_convert.py

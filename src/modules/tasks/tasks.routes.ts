@@ -4,7 +4,7 @@ import { Type } from 'typebox';
 import { unauthorized } from '../../core/errors.js';
 import type { AppConfig } from '../../core/config.js';
 import type { BillingEventProcessor } from '../billing/billing.webhook.js';
-import type { BillingWebhookTask, DataHubExtractTask, DataHubHarvestTask, DiscoveryPackTask, GisRunTask, IndexEmbeddingTask, IndexPurgeTask, TreesDetectTask } from '../../core/tasks.js';
+import type { BillingWebhookTask, DataHubExtractTask, DataHubHarvestTask, DiscoveryPackTask, DrawingConvertTask, GisRunTask, IndexEmbeddingTask, IndexPurgeTask, TreesDetectTask } from '../../core/tasks.js';
 import type { ChatRetentionRunner } from '../chat/chat-retention.js';
 import type { CreditsGrantRunner } from '../credits/credits-grant.js';
 import type { PricingSyncService } from '../pricing/pricing-sync.service.js';
@@ -69,6 +69,7 @@ export function createTaskRoutes(deps: {
   processDiscoveryStep: (task: { stepId: string }) => Promise<void>;
   processDiscoveryPack: (task: DiscoveryPackTask) => Promise<void>;
   processTreesDetect: (task: TreesDetectTask) => Promise<void>;
+  processDrawingConvert: (task: DrawingConvertTask) => Promise<void>;
   runChatRetention: ChatRetentionRunner;
 }): FastifyPluginAsync {
   return async (fastify) => {
@@ -253,6 +254,24 @@ export function createTaskRoutes(deps: {
       },
       async (request) => {
         await deps.processTreesDetect(request.body);
+        return { ok: true };
+      },
+    );
+
+    app.post(
+      '/drawing-convert',
+      {
+        preHandler: taskAuth,
+        config: { rateLimit: false },
+        schema: {
+          tags: ['internal'],
+          summary: 'Convert an uploaded PDF sheet to DXF',
+          body: Type.Object({ drawingId: Type.String({ minLength: 1 }) }),
+          response: { 200: TaskOkResponse },
+        },
+      },
+      async (request) => {
+        await deps.processDrawingConvert(request.body);
         return { ok: true };
       },
     );

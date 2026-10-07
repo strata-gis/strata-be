@@ -108,6 +108,15 @@ import { createProjectsReconciler } from './modules/projects/projects.reconciler
 import { createProjectsRoutes } from './modules/projects/projects.routes.js';
 import { createProjectsService } from './modules/projects/projects.service.js';
 import { createProjectObjectStore, type ProjectObjectStore } from './modules/projects/projects.storage.js';
+import { createDrawingsRepository } from './modules/drawings/drawings.repository.js';
+import { createDrawingsRoutes } from './modules/drawings/drawings.routes.js';
+import { createDrawingsService } from './modules/drawings/drawings.service.js';
+import {
+  createHttpDrawingConverter,
+  createPythonDrawingConverter,
+  type DrawingConverter,
+} from './modules/drawings/drawings.pipeline.js';
+import { createDrawingObjectStore, type DrawingObjectStore } from './modules/drawings/drawings.storage.js';
 import { createFeedbackFactory } from './modules/feedback/feedback.factory.js';
 import { createFeedbackRoutes } from './modules/feedback/feedback.routes.js';
 import type { FeedbackService } from './modules/feedback/feedback.service.js';
@@ -133,6 +142,10 @@ export interface AppDeps {
   treesPipelineRunner?: TreesPipelineRunner;
   /** Test seam for cloud project object storage (defaults to DATAHUB_STORAGE_DRIVER). */
   projectObjectStore?: ProjectObjectStore;
+  /** Test seam for PDF to DXF conversion. */
+  drawingConverter?: DrawingConverter;
+  /** Test seam for drawing object storage (defaults to DATAHUB_STORAGE_DRIVER). */
+  drawingObjectStore?: DrawingObjectStore;
   /** Test seam for landing feedback publishers (GitHub + Frasma). */
   feedbackService?: FeedbackService;
   /** Test seam: override fetch used by builtin MCP servers (Nominatim/STAC). */
@@ -356,6 +369,27 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
     repo: projectsRepository,
     storage: projectObjectStore,
   });
+  const drawingObjectStore = deps.drawingObjectStore ?? createDrawingObjectStore(config);
+  const drawingConverter = deps.drawingConverter
+    ?? (config.DRAWING_WORKER_URL
+      ? createHttpDrawingConverter(config.DRAWING_WORKER_URL, config.TASK_HANDLER_SECRET)
+      : createPythonDrawingConverter());
+  const drawingsService = createDrawingsService({
+    repo: createDrawingsRepository(prisma),
+    storage: drawingObjectStore,
+    taskQueue,
+    creditsService,
+    authorizeWorkspace,
+    converter: drawingConverter,
+    limits: {
+      maxBytes: config.DRAWING_MAX_BYTES,
+      maxPages: config.DRAWING_MAX_PAGES,
+      retentionSeconds: config.DRAWING_RETENTION_SECONDS,
+      vectorCreditsPerPage: config.DRAWING_VECTOR_CREDITS_PER_PAGE,
+      rasterCreditsPerPage: config.DRAWING_RASTER_CREDITS_PER_PAGE,
+      dwgConverter: config.DRAWING_DWG_CONVERTER,
+    },
+  });
 
   const stripe =
     deps.stripe !== undefined ? deps.stripe : config.STRIPE_SECRET_KEY ? new Stripe(config.STRIPE_SECRET_KEY) : null;
@@ -402,6 +436,7 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(createDiscoveryRoutes({ discoveryService }), { prefix: '/v1' });
   await app.register(createTreesRoutes({ treesService, jobCancellation }), { prefix: '/v1/trees' });
   await app.register(createProjectsRoutes({ projectsService }), { prefix: '/v1' });
+  await app.register(createDrawingsRoutes({ drawingsService }), { prefix: '/v1' });
   await app.register(createFeedbackRoutes({ feedbackService }), { prefix: '/v1' });
   await app.register(
     createTaskRoutes({
@@ -421,6 +456,7 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
       runDiscoveryReconcile: discoveryService.reconcile,
       runProjectsReconcile,
       processTreesDetect: treesService.processDetect,
+      processDrawingConvert: drawingsService.processConvert,
       runChatRetention: createChatRetentionRunner({
         chatService,
         retentionDays: config.CHAT_RETENTION_DAYS,
