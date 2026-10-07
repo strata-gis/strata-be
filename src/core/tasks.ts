@@ -53,6 +53,10 @@ export interface TreesDetectTask {
 
 export type ChatRetentionTask = Record<string, never>;
 
+export interface DrawingConvertTask {
+  drawingId: string;
+}
+
 export type TaskKind =
   | 'billing-webhook'
   | 'credits-grant'
@@ -68,7 +72,8 @@ export type TaskKind =
   | 'discovery-reconcile'
   | 'projects-reconcile'
   | 'trees-detect'
-  | 'chat-retention';
+  | 'chat-retention'
+  | 'drawing-convert';
 
 export type TaskPayloadByKind = {
   'billing-webhook': BillingWebhookTask;
@@ -86,6 +91,7 @@ export type TaskPayloadByKind = {
   'projects-reconcile': Record<string, never>;
   'trees-detect': TreesDetectTask;
   'chat-retention': ChatRetentionTask;
+  'drawing-convert': DrawingConvertTask;
 };
 
 export interface EnqueueTaskInput<K extends TaskKind = TaskKind> {
@@ -120,6 +126,7 @@ const TASK_PATHS: Record<TaskKind, string> = {
   'projects-reconcile': '/internal/tasks/projects-reconcile',
   'trees-detect': '/internal/tasks/trees-detect',
   'chat-retention': '/internal/tasks/chat-retention',
+  'drawing-convert': '/internal/tasks/drawing-convert',
 };
 
 function taskPath(kind: TaskKind): string {
@@ -151,6 +158,7 @@ export function createCloudTaskQueue(config: AppConfig): TaskQueue {
           task: {
             name: taskName,
             ...(input.kind === 'discovery-step' ? { dispatchDeadline: { seconds: 1800 } } : {}),
+            ...(input.kind === 'drawing-convert' ? { dispatchDeadline: { seconds: 600 } } : {}),
             scheduleTime: input.scheduleAt
               ? {
                   seconds: Math.floor(input.scheduleAt.getTime() / 1000),

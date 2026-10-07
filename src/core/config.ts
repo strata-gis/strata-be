@@ -42,6 +42,16 @@ const EnvSchema = Type.Object({
   PROJECT_DOWNLOAD_URL_TTL: Type.Integer({ default: 3600, minimum: 60 }),
   PROJECT_MAX_LIGHT_BYTES: Type.Integer({ default: 268435456, minimum: 1 }),
 
+  // PDF to DXF sheets. DRAWING_DWG_CONVERTER is a licensed binary (ODA Drawings SDK
+  // or Aspose.CAD) invoked as `converter input.dxf output.dwg`. Empty means DXF only.
+  DRAWING_MAX_BYTES: Type.Integer({ default: 52_428_800, minimum: 1 }),
+  DRAWING_MAX_PAGES: Type.Integer({ default: 20, minimum: 1 }),
+  DRAWING_RETENTION_SECONDS: Type.Integer({ default: 604_800, minimum: 60 }),
+  DRAWING_VECTOR_CREDITS_PER_PAGE: Type.Integer({ default: 1, minimum: 1 }),
+  DRAWING_RASTER_CREDITS_PER_PAGE: Type.Integer({ default: 3, minimum: 1 }),
+  DRAWING_WORKER_URL: Type.Optional(Type.String()),
+  DRAWING_DWG_CONVERTER: Type.Optional(Type.String()),
+
   // OAuth social login (B0.2). All optional so the app boots without OAuth configured; the
   // OAuth service raises `provider_not_configured` at request time for an unconfigured provider.
   OAUTH_BASE_URL: Type.String({ default: 'http://localhost:3001' }),
@@ -129,6 +139,13 @@ export function createConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     PROJECT_UPLOAD_URL_TTL: env.PROJECT_UPLOAD_URL_TTL,
     PROJECT_DOWNLOAD_URL_TTL: env.PROJECT_DOWNLOAD_URL_TTL,
     PROJECT_MAX_LIGHT_BYTES: env.PROJECT_MAX_LIGHT_BYTES,
+    DRAWING_MAX_BYTES: env.DRAWING_MAX_BYTES,
+    DRAWING_MAX_PAGES: env.DRAWING_MAX_PAGES,
+    DRAWING_RETENTION_SECONDS: env.DRAWING_RETENTION_SECONDS,
+    DRAWING_VECTOR_CREDITS_PER_PAGE: env.DRAWING_VECTOR_CREDITS_PER_PAGE,
+    DRAWING_RASTER_CREDITS_PER_PAGE: env.DRAWING_RASTER_CREDITS_PER_PAGE,
+    DRAWING_WORKER_URL: env.DRAWING_WORKER_URL,
+    DRAWING_DWG_CONVERTER: env.DRAWING_DWG_CONVERTER,
     OAUTH_BASE_URL: env.OAUTH_BASE_URL,
     GOOGLE_CLIENT_ID: env.GOOGLE_CLIENT_ID,
     GOOGLE_CLIENT_SECRET: env.GOOGLE_CLIENT_SECRET,
