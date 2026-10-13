@@ -1,0 +1,605 @@
+[
+  {
+    "themeId": "pgra_flood_hazard",
+    "title": "PGRA - Aree allagabili (scenari H/M/L), mappe vigenti",
+    "source": {
+      "slug": "adbpo-webgis",
+      "protocol": "WFS",
+      "endpoint": "https://webgis.adbpo.it/geoserver/ows",
+      "typeName": [
+        "geonode:itn008_p3_rp_vigente",
+        "geonode:itn008_p2_rp_vigente",
+        "geonode:itn008_p1_rp_vigente",
+        "geonode:itn008_p3_rscm_vigente",
+        "geonode:itn008_p2_rscm_vigente",
+        "geonode:itn008_p1_rscm_vigente",
+        "geonode:itn008_p3_rsp_vigente",
+        "geonode:itn008_p2_rsp_vigente",
+        "geonode:itn008_p1_rsp_vigente",
+        "geonode:itn008_p3_acl_vigente",
+        "geonode:itn008_p2_acl_vigente",
+        "geonode:itn008_p1_acl_vigente"
+      ],
+      "crs": "EPSG:32632",
+      "request": {
+        "version": "2.0.0",
+        "outputFormat": "application/json",
+        "sortBy": "ogc_fid",
+        "exactFilter": "CQL_FILTER=INTERSECTS(geometry,SRID=32632;POLYGON((...)))",
+        "presenceProperties": "scen,p,ambito,nomeelidr,tr"
+      }
+    },
+    "classField": "scen",
+    "classMap": {
+      "H": {
+        "code": "P3",
+        "label": "Alluvioni frequenti (pericolosità elevata, Tr 20-50 anni)",
+        "severity": "blocking"
+      },
+      "M": {
+        "code": "P2",
+        "label": "Alluvioni poco frequenti (pericolosità media, Tr 100-200 anni)",
+        "severity": "attention"
+      },
+      "L": {
+        "code": "P1",
+        "label": "Alluvioni rare (pericolosità bassa, fino a Tr 500 anni)",
+        "severity": "info"
+      }
+    },
+    "severityNote": "proposta, da validare con Massimo",
+    "searchRadiusM": 100,
+    "limitations": [
+      "Una richiesta per layer: più typeNames in WFS 2.0 diventano un join (400).",
+      "BBOX lasco (per envelope): usare il filtro CQL INTERSECTS o l'intersezione lato client.",
+      "Geometrie di intere aste fluviali (1-1,6 MB per layer): prima la presenza senza geometria, poi il clip.",
+      "La paginazione con startIndex richiede sortBy=ogc_fid (altrimenti 400).",
+      "L'alias _vigente cambia: salvare il nome dello snapshot datato e last_updated GeoNode.",
+      "Le mappe Revisione 2025 sono adottate ma non vigenti: segnalarle a parte se servono.",
+      "Mantova: verificare anche la UoM ITI01319 (Fissero-Tartaro-Canalbianco)."
+    ],
+    "legalBasis": "Dir. 2007/60/CE; D.Lgs 49/2010; PGRA distretto Po (DPCM 01/12/2022); DGR Lombardia X/6738/2017 sull'attuazione del PGRA nel settore urbanistico (da verificare)",
+    "licence": "CC-BY-4.0 (Autorità di bacino distrettuale del fiume Po)"
+  },
+  {
+    "themeId": "pai_fasce_fluviali",
+    "title": "PAI - Fasce fluviali A/B/C vigenti",
+    "source": {
+      "slug": "adbpo-webgis",
+      "protocol": "WFS",
+      "endpoint": "https://webgis.adbpo.it/geoserver/ows",
+      "typeName": [
+        "geonode:paipo_fasciaa_dis_fiume_vigente",
+        "geonode:paipo_fasciab_dis_fiume_vigente",
+        "geonode:paipo_fasciac_dis_fiume_vigente",
+        "geonode:paipo_areeinondabili_vigente"
+      ],
+      "crs": "EPSG:32632",
+      "request": {
+        "version": "2.0.0",
+        "outputFormat": "application/json",
+        "srsName": "EPSG:32632",
+        "bbox": "xmin,ymin,xmax,ymax,urn:ogc:def:crs:EPSG::32632",
+        "exactFilter": "client-side (filtro server-side guasto: mixed SRID)"
+      }
+    },
+    "classField": "fascia",
+    "classMap": {
+      "A": {
+        "code": "FASCIA_A",
+        "label": "Fascia di deflusso della piena",
+        "severity": "blocking"
+      },
+      "B": {
+        "code": "FASCIA_B",
+        "label": "Fascia di esondazione",
+        "severity": "blocking"
+      },
+      "C": {
+        "code": "FASCIA_C",
+        "label": "Area di inondazione per piena catastrofica",
+        "severity": "attention"
+      },
+      "AREE_INONDABILI_TERGO_BP": {
+        "code": "TERGO_BP",
+        "label": "Aree inondabili a tergo del limite B di progetto",
+        "severity": "attention"
+      }
+    },
+    "severityNote": "proposta, da validare con Massimo",
+    "searchRadiusM": 100,
+    "limitations": [
+      "Il filtro esatto server-side fallisce sui layer PostGIS (ST_Distance mixed SRID 3035/0): BBOX più intersezione GEOS lato client.",
+      "BBOX lasco: falsi positivi (es. Lambro a 7,6 km dal bbox di test).",
+      "Licenza non dichiarata nei metadati GeoNode: da confermare con AdBPo.",
+      "Il servizio regionale pai_vigente ha le fasce solo come limiti lineari, inutili per il test punto-in-poligono.",
+      "La fascia B di progetto è una linea (paipo_limitefasciabp_vigente): la distanza dalla linea va valutata a parte."
+    ],
+    "legalBasis": "PAI bacino del Po (DPCM 24/05/2001), Norme di attuazione artt. 29-32 (fasce A, B, C) e varianti successive",
+    "licence": "non dichiarata (verificare con AdBPo)"
+  },
+  {
+    "themeId": "pai_dissesti",
+    "title": "PAI - Quadro del dissesto (frane, esondazioni, conoidi, valanghe) e aree RME",
+    "source": {
+      "slug": "regione-lombardia",
+      "protocol": "ARCGIS_REST",
+      "endpoint": "https://www.cartografia.servizirl.it/arcgis1/rest/services/territorio/pai_vigente/MapServer",
+      "typeName": [
+        "3",
+        "2",
+        "1",
+        "4"
+      ],
+      "crs": "EPSG:32632",
+      "fallback": {
+        "protocol": "WFS",
+        "endpoint": "https://www.cartografia.servizirl.it/arcgis1/services/territorio/Dissesti_poligonali_Art9_TitoloIV_PAI/MapServer/WFSServer",
+        "typeName": "territorio_Dissesti_poligonali_Art9_TitoloIV_PAI:Dissesti_poligonali",
+        "bboxCrs": "urn:ogc:def:crs:EPSG::4326 (lat,lon)",
+        "outputFormat": "GEOJSON"
+      }
+    },
+    "classField": "LEGENDA_PAI",
+    "classMap": {
+      "111": {
+        "code": "Fa",
+        "label": "Frana attiva",
+        "severity": "blocking"
+      },
+      "112": {
+        "code": "Fq",
+        "label": "Frana quiescente",
+        "severity": "attention"
+      },
+      "113": {
+        "code": "Fs",
+        "label": "Frana stabilizzata",
+        "severity": "info"
+      },
+      "211": {
+        "code": "Ee",
+        "label": "Esondazione, pericolosità molto elevata",
+        "severity": "blocking"
+      },
+      "212": {
+        "code": "Eb",
+        "label": "Esondazione, pericolosità elevata",
+        "severity": "attention"
+      },
+      "213": {
+        "code": "Em",
+        "label": "Esondazione, pericolosità media o moderata",
+        "severity": "info"
+      },
+      "311": {
+        "code": "Ca",
+        "label": "Conoide attivo non protetto",
+        "severity": "blocking"
+      },
+      "312": {
+        "code": "Cp",
+        "label": "Conoide attivo parzialmente protetto",
+        "severity": "attention"
+      },
+      "313": {
+        "code": "Cn",
+        "label": "Conoide non recentemente attivato o completamente protetto",
+        "severity": "info"
+      },
+      "411": {
+        "code": "Va",
+        "label": "Valanga, pericolosità molto elevata o elevata",
+        "severity": "blocking"
+      },
+      "412": {
+        "code": "Vm",
+        "label": "Valanga, pericolosità media o modesta",
+        "severity": "attention"
+      },
+      "RME:121|221|321|421": {
+        "code": "RME_Z1",
+        "label": "Area a rischio molto elevato, zona 1",
+        "severity": "blocking"
+      },
+      "RME:122|222|322|422": {
+        "code": "RME_Z2",
+        "label": "Area a rischio molto elevato, zona 2",
+        "severity": "attention"
+      },
+      "RME:223|224": {
+        "code": "RME_EI_BPR",
+        "label": "RME esondazioni, zona I o B-Pr",
+        "severity": "attention"
+      }
+    },
+    "severityNote": "proposta, da validare con Massimo",
+    "searchRadiusM": 200,
+    "limitations": [
+      "maxRecordCount 1000: paginare con resultOffset/resultRecordCount.",
+      "I dissesti lineari (layer 2, codici 214-216, 413-414) e puntuali (layer 1, frane non perimetrate) vanno valutati per distanza, non per intersezione.",
+      "Nel layer RME il campo è LEGENDAPAI (senza underscore).",
+      "Data di aggiornamento non esposta dal servizio: leggere i metadati RNDT.",
+      "WFS di fallback: un bbox in 32632 restituisce 0 feature senza errore; usare solo lat,lon urn 4326; LEGENDA_PAI arriva come float."
+    ],
+    "legalBasis": "PAI bacino del Po, Norme di attuazione art. 9 (limitazioni nelle aree in dissesto) e Titolo IV (aree a rischio idrogeologico molto elevato); LR 12/2005 art. 57",
+    "licence": "CC-BY-4.0 oppure CC-BY-NC-ND-4.0 secondo la scheda prodotto del Geoportale (verificare)"
+  },
+  {
+    "themeId": "natura2000_aree_protette",
+    "title": "Rete Natura 2000 (ZSC/SIC, ZPS) e aree protette regionali (parchi, riserve, PLIS)",
+    "source": {
+      "slug": "regione-lombardia",
+      "protocol": "ARCGIS_REST",
+      "endpoint": "https://www.cartografia.servizirl.it/arcgis2/rest/services/ambiente/Rete_Natura_2000/MapServer",
+      "typeName": [
+        "0",
+        "1"
+      ],
+      "crs": "EPSG:32632",
+      "related": [
+        {
+          "endpoint": "https://www.cartografia.servizirl.it/arcgis2/rest/services/ambiente/AreeProtette_WFS/MapServer",
+          "typeName": [
+            "4",
+            "5",
+            "8",
+            "9",
+            "10",
+            "11",
+            "2",
+            "6"
+          ]
+        },
+        {
+          "slug": "eea-natura2000",
+          "endpoint": "https://bio.discomap.eea.europa.eu/arcgis/rest/services/ProtectedSites/Natura2000Sites/MapServer",
+          "typeName": [
+            "2"
+          ],
+          "classField": "SITETYPE"
+        }
+      ]
+    },
+    "classField": "_layerId",
+    "classMap": {
+      "N2000:0": {
+        "code": "ZSC_SIC",
+        "label": "Zona speciale di conservazione / Sito di importanza comunitaria",
+        "severity": "attention"
+      },
+      "N2000:1": {
+        "code": "ZPS",
+        "label": "Zona di protezione speciale",
+        "severity": "attention"
+      },
+      "AP:4": {
+        "code": "RISERVA_REG",
+        "label": "Riserva naturale regionale",
+        "severity": "blocking"
+      },
+      "AP:5": {
+        "code": "RISERVA_NAZ",
+        "label": "Riserva naturale nazionale",
+        "severity": "blocking"
+      },
+      "AP:8": {
+        "code": "PARCO_NATURALE",
+        "label": "Parco naturale",
+        "severity": "attention"
+      },
+      "AP:9": {
+        "code": "PARCO_REG",
+        "label": "Parco regionale",
+        "severity": "attention"
+      },
+      "AP:10": {
+        "code": "PARCO_NAZ",
+        "label": "Parco nazionale",
+        "severity": "attention"
+      },
+      "AP:11": {
+        "code": "PLIS",
+        "label": "Parco locale di interesse sovracomunale",
+        "severity": "info"
+      },
+      "AP:2": {
+        "code": "MONUMENTO_NAT",
+        "label": "Monumento naturale",
+        "severity": "blocking"
+      },
+      "AP:6": {
+        "code": "RAMSAR",
+        "label": "Zona umida Ramsar",
+        "severity": "attention"
+      },
+      "NEAR:N2000": {
+        "code": "N2000_PROSSIMO",
+        "label": "Sito Natura 2000 entro il raggio: possibile screening di incidenza",
+        "severity": "info"
+      }
+    },
+    "severityNote": "proposta, da validare con Massimo",
+    "searchRadiusM": 1000,
+    "limitations": [
+      "La categoria dipende dal layer, non da un campo: il connettore deve annotare il layerId.",
+      "Dentro i parchi regionali la disciplina dipende dalla zonizzazione del PTC del parco, che non è nel servizio.",
+      "AreeProtette_WFS non ha estensione WFS nonostante il nome; il layer parchi regionali ha risposto in 4-5 s.",
+      "Il raggio di 1 km per lo screening di incidenza è convenzionale, non normativo.",
+      "Il WFS PCN (fallback) è fermo al 2006-2012 e restituisce assi lat,lon in GML."
+    ],
+    "legalBasis": "Dir. 92/43/CEE e 2009/147/CE; DPR 357/1997 art. 5 (valutazione di incidenza); L. 394/1991; LR Lombardia 86/1983; D.Lgs 42/2004 art. 142 c.1 lett. f",
+    "licence": "Regione Lombardia: CC-BY-4.0 o CC-BY-NC-ND-4.0 per prodotto (verificare); EEA: verificare"
+  },
+  {
+    "themeId": "vincoli_paesaggistici_siba",
+    "title": "Vincoli paesaggistici D.Lgs 42/2004 (SIBA Lombardia, art. 136 e 142)",
+    "source": {
+      "slug": "regione-lombardia",
+      "protocol": "ARCGIS_REST",
+      "endpoint": "https://www.cartografia.servizirl.it/arcgis2/rest/services/sistemiverdi/vincoli_paesaggistici/MapServer",
+      "typeName": [
+        "14",
+        "0",
+        "3",
+        "13",
+        "6",
+        "2",
+        "5",
+        "4",
+        "7",
+        "8",
+        "9",
+        "10",
+        "11",
+        "12",
+        "1"
+      ],
+      "crs": "EPSG:32632",
+      "request": {
+        "presence": "returnGeometry=false",
+        "geometry": "maxAllowableOffset=5&geometryPrecision=1"
+      }
+    },
+    "classField": "_layerId",
+    "classMap": {
+      "14": {
+        "code": "ART136",
+        "label": "Area di notevole interesse pubblico (art. 136; sottoclasse ART136_C1_LETT)",
+        "severity": "attention"
+      },
+      "0": {
+        "code": "ART136_BENE",
+        "label": "Bene o immobile di notevole interesse pubblico",
+        "severity": "attention"
+      },
+      "3": {
+        "code": "ART136_PERIM",
+        "label": "Perimetro area di notevole interesse pubblico",
+        "severity": "attention"
+      },
+      "13": {
+        "code": "ART136_LINEA",
+        "label": "Area di interesse pubblico di difficile cartografazione (linea)",
+        "severity": "info"
+      },
+      "6": {
+        "code": "ART142_C",
+        "label": "Fascia di 150 m da fiumi, torrenti e corsi d'acqua pubblici",
+        "severity": "attention"
+      },
+      "2": {
+        "code": "ART142_C_LINEA",
+        "label": "Corso d'acqua tutelato (asse)",
+        "severity": "info"
+      },
+      "5": {
+        "code": "ART142_ALVEO",
+        "label": "Alveo fluviale tutelato",
+        "severity": "blocking"
+      },
+      "4": {
+        "code": "ART142_ARGINI_PO",
+        "label": "Area tra gli argini maestri del Po",
+        "severity": "attention"
+      },
+      "7": {
+        "code": "ART142_B",
+        "label": "Territori contermini ai laghi (300 m)",
+        "severity": "attention"
+      },
+      "8": {
+        "code": "ART142_F_PARCHI",
+        "label": "Parchi nazionali e regionali",
+        "severity": "attention"
+      },
+      "9": {
+        "code": "ART142_F_RISERVE",
+        "label": "Riserve nazionali e regionali",
+        "severity": "attention"
+      },
+      "10": {
+        "code": "ART142_D",
+        "label": "Montagne oltre 1600 m (Alpi)",
+        "severity": "attention"
+      },
+      "11": {
+        "code": "ART142_E",
+        "label": "Ghiacciai e circhi glaciali",
+        "severity": "blocking"
+      },
+      "12": {
+        "code": "ART142_G",
+        "label": "Territori coperti da foreste e boschi",
+        "severity": "attention"
+      },
+      "1": {
+        "code": "ART142_I",
+        "label": "Zone umide",
+        "severity": "attention"
+      }
+    },
+    "severityNote": "proposta, da validare con Massimo",
+    "searchRadiusM": 50,
+    "limitations": [
+      "Solo ArcGIS REST: nessun WFS su questo servizio.",
+      "La categoria dipende dal layer (lettera dell'art. 142 o art. 136).",
+      "Le esclusioni dell'art. 142 c.2 (zone A e B al 6/9/1985) non sono rappresentate: il vincolo può non applicarsi in ambito urbano.",
+      "Usi civici (lett. h) e zone di interesse archeologico (lett. m) non sono tra i layer.",
+      "I boschi (lett. g) sono un'approssimazione: il bosco ha una definizione giuridica dinamica (LR 31/2008).",
+      "Geometrie pesanti (lago di Como 2 MB): presenza senza geometria e semplificazione.",
+      "COD_SITAP collega al SITAP MiC per la verifica dei decreti; l'endpoint MiC non è stato verificato."
+    ],
+    "legalBasis": "D.Lgs 42/2004 artt. 136, 142 e 146 (autorizzazione paesaggistica); PPR Lombardia",
+    "licence": "CC-BY-4.0 oppure CC-BY-NC-ND-4.0 secondo la scheda prodotto (verificare)"
+  },
+  {
+    "themeId": "boschi_dusaf",
+    "title": "Boschi e formazioni forestali (DUSAF 2024 v8.0, classi 31x)",
+    "source": {
+      "slug": "regione-lombardia",
+      "protocol": "ARCGIS_REST",
+      "endpoint": "https://www.cartografia.servizirl.it/arcgis1/rest/services/territorio/dusaf8/MapServer",
+      "typeName": "1",
+      "crs": "EPSG:32632",
+      "request": {
+        "where": "COD_TOT LIKE '31%' OR COD_TOT LIKE '324%'",
+        "outFields": "DESCRIZIONE"
+      }
+    },
+    "classField": "DESCRIZIONE (codice = regex ^(\\d+))",
+    "classMap": {
+      "311*": {
+        "code": "BOSCO_LATIFOGLIE",
+        "label": "Boschi di latifoglie",
+        "severity": "attention"
+      },
+      "312*": {
+        "code": "BOSCO_CONIFERE",
+        "label": "Boschi di conifere",
+        "severity": "attention"
+      },
+      "313*": {
+        "code": "BOSCO_MISTO",
+        "label": "Boschi misti di conifere e latifoglie",
+        "severity": "attention"
+      },
+      "314*": {
+        "code": "RIMBOSCHIMENTO",
+        "label": "Rimboschimenti recenti",
+        "severity": "attention"
+      },
+      "3241": {
+        "code": "CESPUGLIETO_ARBOREO",
+        "label": "Cespuglieti con specie arbustive alte e arboree",
+        "severity": "info"
+      },
+      "3242": {
+        "code": "CESPUGLIETO_AGRICOLO",
+        "label": "Cespuglieti in aree agricole abbandonate",
+        "severity": "info"
+      }
+    },
+    "severityNote": "proposta, da validare con Massimo",
+    "searchRadiusM": 20,
+    "limitations": [
+      "COD_TOT si può filtrare ma non viene restituito: il codice si ricava da DESCRIZIONE.",
+      "1 geometria su 17 non valida nel test: make_valid obbligatorio.",
+      "DUSAF è copertura del suolo (fotointerpretazione), non il perimetro giuridico del bosco: fa fede il PIF o l'accertamento forestale (LR 31/2008 artt. 42-43).",
+      "maxRecordCount 2000.",
+      "Le soglie e la classificazione di 3241/3242 come bosco sono da validare."
+    ],
+    "legalBasis": "LR Lombardia 31/2008 artt. 42-43 (definizione e trasformazione del bosco); D.Lgs 34/2018; D.Lgs 42/2004 art. 142 c.1 lett. g",
+    "licence": "CC-BY-4.0 oppure CC-BY-NC-ND-4.0 secondo la scheda prodotto (verificare)"
+  },
+  {
+    "themeId": "fattibilita_geologica_pgt",
+    "title": "Fattibilità geologica PGT (mosaico regionale)",
+    "source": {
+      "slug": "regione-lombardia",
+      "protocol": "ARCGIS_REST",
+      "endpoint": "https://www.cartografia.servizirl.it/arcgis1/rest/services/territorio/fattibilita_geologica/MapServer",
+      "typeName": "88",
+      "crs": "EPSG:32632"
+    },
+    "classField": "CLASSE_FATTIBILITA",
+    "classMap": {
+      "CLASSE 1": {
+        "code": "F1",
+        "label": "Fattibilità senza particolari limitazioni",
+        "severity": "info"
+      },
+      "CLASSE 2": {
+        "code": "F2",
+        "label": "Fattibilità con modeste limitazioni",
+        "severity": "info"
+      },
+      "CLASSE 3": {
+        "code": "F3",
+        "label": "Fattibilità con consistenti limitazioni",
+        "severity": "attention"
+      },
+      "CLASSE 4": {
+        "code": "F4",
+        "label": "Fattibilità con gravi limitazioni",
+        "severity": "blocking"
+      },
+      "AMBITI SOGGETTI A VINCOLO": {
+        "code": "VINCOLO",
+        "label": "Ambiti soggetti a vincolo",
+        "severity": "attention"
+      },
+      "NON DEFINITA": {
+        "code": "ND",
+        "label": "Classe non definita nel mosaico",
+        "severity": "info"
+      }
+    },
+    "severityNote": "proposta, da validare con Massimo",
+    "searchRadiusM": 0,
+    "limitations": [
+      "Il mosaico può essere più vecchio dello studio geologico comunale vigente: fa fede il PGT del comune.",
+      "Il servizio dedicato Mosaico_della_fattibilita è guasto (timeout e 400): usare fattibilita_geologica/88.",
+      "Sottoclassi e prescrizioni in INFO_CLASSE_FATTIB e PRESCR_SERVIZIO (testo libero)."
+    ],
+    "legalBasis": "LR 12/2005 art. 57; criteri regionali per la componente geologica, idrogeologica e sismica del PGT (DGR IX/2616/2011 e s.m.i., da verificare)",
+    "licence": "CC-BY-4.0 oppure CC-BY-NC-ND-4.0 secondo la scheda prodotto (verificare)"
+  },
+  {
+    "themeId": "classificazione_sismica",
+    "title": "Classificazione sismica comunale",
+    "source": {
+      "slug": "regione-lombardia",
+      "protocol": "ARCGIS_REST",
+      "endpoint": "https://www.cartografia.servizirl.it/arcgis1/rest/services/protciv/classificazione_sismica/MapServer",
+      "typeName": "0",
+      "crs": "EPSG:32632"
+    },
+    "classField": "ZONA",
+    "classMap": {
+      "2": {
+        "code": "Z2",
+        "label": "Zona 2, media sismicità",
+        "severity": "attention"
+      },
+      "3": {
+        "code": "Z3",
+        "label": "Zona 3, bassa sismicità",
+        "severity": "info"
+      },
+      "4": {
+        "code": "Z4",
+        "label": "Zona 4, bassissima sismicità",
+        "severity": "info"
+      }
+    },
+    "severityNote": "proposta, da validare con Massimo",
+    "searchRadiusM": 0,
+    "limitations": [
+      "Dato per comune: meglio una tabella in cache per COD_ISTATN che interrogazioni per bbox.",
+      "Non sostituisce la pericolosità sismica locale (PSL) dello studio comunale."
+    ],
+    "legalBasis": "OPCM 3274/2003; DGR Lombardia X/2129/2014 (riclassificazione, da verificare); NTC 2018",
+    "licence": "CC-BY-4.0 oppure CC-BY-NC-ND-4.0 secondo la scheda prodotto (verificare)"
+  }
+]
