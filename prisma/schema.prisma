@@ -712,8 +712,8 @@ enum DrawingKind {
 }
 
 /// One uploaded sheet inside a workspace folder. The bytes live in the same
-/// object store as cloud projects. The download is DXF unless a licensed
-/// DWG converter is configured on the API.
+/// object store as cloud projects. New conversions download as DWF. Rows
+/// finished earlier may still say dxf or dwg.
 model DrawingConversion {
   id                String        @id @default(cuid())
   workspaceId       String

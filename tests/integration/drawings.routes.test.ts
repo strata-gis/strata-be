@@ -18,6 +18,7 @@ const converter: DrawingConverter = {
       pages: 1,
       entityCount: 4,
       dxf: Buffer.from('0\nSECTION\n2\nENTITIES\n0\nEOF\n'),
+      dwf: Buffer.from('(DWF V06.00)'),
       pagePreview: Buffer.from('page-png'),
       drawingPreview: Buffer.from('drawing-png'),
     };
@@ -107,9 +108,16 @@ describe('workspace drawing folders', () => {
       filename: 'piano-terra.pdf',
       status: 'done',
       kind: 'vector',
-      downloadFormat: 'dxf',
+      downloadFormat: 'dwf',
     });
-    expect(item.downloadUrl).toContain('drawing.dxf');
+    expect(item.downloadUrl).toContain('drawing.dwf');
+    const one = await app.inject({
+      method: 'GET',
+      url: `/v1/workspaces/${workspaceId}/drawings/${item.id}`,
+      headers: auth(token),
+    });
+    expect(one.statusCode).toBe(200);
+    expect(one.json().downloadFormat).toBe('dwf');
     expect(item.pagePreviewUrl).toContain('page.png');
     expect(item.drawingPreviewUrl).toContain('drawing.png');
   });
