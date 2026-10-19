@@ -1,10 +1,10 @@
 import type { Database } from '../../core/prisma.js';
 import { toJsonValue } from '../../core/json.js';
 import { conflict } from '../../core/errors.js';
-import { discoveryWallet } from './discovery.wallet.repository.js';
+import { createCreditsWallet } from '../credits/credits.wallet.js';
 
 export function createDiscoveryRunsRepository(prisma: Database) {
-  const wallet = discoveryWallet(prisma);
+  const wallet = createCreditsWallet(prisma);
   return {
     updateRunProgress(id: string, token: string, metadata: unknown) {
       return prisma.discoveryRun.updateMany({ where: { id, leaseToken: token, status: 'RUNNING' }, data: { metadata: toJsonValue(metadata) } });

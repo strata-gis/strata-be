@@ -1,7 +1,8 @@
 import { object } from '../datahub/connectors/catalog.types.js';
 import type { DiscoveryDeps } from './discovery.dependencies.js';
 import type { UserContext } from '../auth/auth.types.js';
-import { existingRequest, requestIdentity } from './discovery.idempotency.js';
+import { requestIdentity } from '../../core/idempotency.js';
+import { existingRequest } from './discovery.idempotency.js';
 import { notFound } from '../../core/errors.js';
 import type { ReviewInput } from './discovery.reviews.repository.js';
 export function createDiscoveryReviewService(deps: DiscoveryDeps) {

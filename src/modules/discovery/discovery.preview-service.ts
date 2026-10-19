@@ -6,7 +6,8 @@ import { authorizeManagedTool, type ManagedToolContext } from '../agents/agents.
 import type { DiscoveryDeps } from './discovery.dependencies.js';
 import { assertCompleteBrief, extractDeterministicBrief, type DiscoveryBrief } from './discovery.intent.js';
 import { profileFor } from './discovery.profiles.js';
-import { existingRequest, requestIdentity } from './discovery.idempotency.js';
+import { requestIdentity } from '../../core/idempotency.js';
+import { existingRequest } from './discovery.idempotency.js';
 import { coverageFor, compareCandidates, type DiscoveryCandidate } from './discovery.candidates.js';
 import type { DiscoveryPriceSnapshot, SelectionItem } from './discovery.requests.repository.js';
 import { object } from '../datahub/connectors/catalog.types.js';

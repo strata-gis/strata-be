@@ -57,6 +57,10 @@ export interface DrawingConvertTask {
   drawingId: string;
 }
 
+export interface AgentJobRunTask {
+  jobId: string;
+}
+
 export type TaskKind =
   | 'billing-webhook'
   | 'credits-grant'
@@ -73,7 +77,9 @@ export type TaskKind =
   | 'projects-reconcile'
   | 'trees-detect'
   | 'chat-retention'
-  | 'drawing-convert';
+  | 'drawing-convert'
+  | 'agent-job-run'
+  | 'agent-jobs-reconcile';
 
 export type TaskPayloadByKind = {
   'billing-webhook': BillingWebhookTask;
@@ -92,6 +98,8 @@ export type TaskPayloadByKind = {
   'trees-detect': TreesDetectTask;
   'chat-retention': ChatRetentionTask;
   'drawing-convert': DrawingConvertTask;
+  'agent-job-run': AgentJobRunTask;
+  'agent-jobs-reconcile': Record<string, never>;
 };
 
 export interface EnqueueTaskInput<K extends TaskKind = TaskKind> {
@@ -127,6 +135,8 @@ const TASK_PATHS: Record<TaskKind, string> = {
   'trees-detect': '/internal/tasks/trees-detect',
   'chat-retention': '/internal/tasks/chat-retention',
   'drawing-convert': '/internal/tasks/drawing-convert',
+  'agent-job-run': '/internal/tasks/agent-job-run',
+  'agent-jobs-reconcile': '/internal/tasks/agent-jobs-reconcile',
 };
 
 function taskPath(kind: TaskKind): string {
@@ -144,13 +154,16 @@ function isAlreadyExistsError(error: unknown): boolean {
 
 export function createCloudTaskQueue(config: AppConfig): TaskQueue {
   const client = new CloudTasksClient();
-  const parent = client.queuePath(config.GCP_PROJECT_ID, config.CLOUD_TASKS_LOCATION, config.CLOUD_TASKS_QUEUE_NAME);
+  // Agent jobs may use a low-concurrency queue of their own (protects geoportals and memory).
+  const queueName = (kind: TaskKind) => (kind === 'agent-job-run' && config.CLOUD_TASKS_AGENT_QUEUE_NAME) || config.CLOUD_TASKS_QUEUE_NAME;
 
   return {
     async enqueue(input) {
       const body = Buffer.from(JSON.stringify(input.payload)).toString('base64');
+      const queue = queueName(input.kind);
+      const parent = client.queuePath(config.GCP_PROJECT_ID, config.CLOUD_TASKS_LOCATION, queue);
       const taskName = input.taskId
-        ? client.taskPath(config.GCP_PROJECT_ID, config.CLOUD_TASKS_LOCATION, config.CLOUD_TASKS_QUEUE_NAME, input.taskId)
+        ? client.taskPath(config.GCP_PROJECT_ID, config.CLOUD_TASKS_LOCATION, queue, input.taskId)
         : undefined;
       try {
         await client.createTask({
@@ -159,6 +172,7 @@ export function createCloudTaskQueue(config: AppConfig): TaskQueue {
             name: taskName,
             ...(input.kind === 'discovery-step' ? { dispatchDeadline: { seconds: 1800 } } : {}),
             ...(input.kind === 'drawing-convert' ? { dispatchDeadline: { seconds: 600 } } : {}),
+            ...(input.kind === 'agent-job-run' ? { dispatchDeadline: { seconds: 1800 } } : {}),
             scheduleTime: input.scheduleAt
               ? {
                   seconds: Math.floor(input.scheduleAt.getTime() / 1000),

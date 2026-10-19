@@ -6,6 +6,8 @@ export const ManagedToolContext = Type.Object({
   agentRunId: Type.Optional(Type.String()),
   agentClientSessionId: Type.Optional(Type.String({ minLength: 1, maxLength: 128, pattern: '^[A-Za-z0-9._:-]+$' })),
   workspaceId: Type.Optional(Type.String()),
+  /** Desktop conversation id (sent by newer desktops); links server-side agent jobs to a chat. */
+  chatSessionId: Type.Optional(Type.String({ minLength: 1, maxLength: 200 })),
 });
 
 export const WebSearchBody = Type.Intersect([

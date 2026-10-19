@@ -1,6 +1,6 @@
 import type { ProviderCooldownService } from './gateway.cooldown.service.js';
 import { randomUUID } from 'node:crypto';
-import { badRequest, forbidden, isAppError, tooManyRequests } from '../../core/errors.js';
+import { badRequest, forbidden, isAppError, paymentRequired, tooManyRequests } from '../../core/errors.js';
 import type { RateLimitRepository } from '../../core/rate-limit.repository.js';
 import type { AgentsService } from '../agents/agents.service.js';
 import type { ChatService } from '../chat/chat.service.js';
@@ -16,6 +16,8 @@ import { validateGatewayImages } from './gateway.images.js';
 import type { WorkspaceAuthorizer } from '../workspaces/workspaces.authorizer.js';
 import { isMutatingTool } from '../../core/tools.js';
 import { parseMcpToolName } from '../mcp/mcp.namespace.js';
+import { MIN_JOB_OUTPUT_TOKENS, type GatewayCallOptions } from './gateway.options.js';
+import { applyManagedLimits, estimateGatewayInputTokens, INPUT_TOKEN_HOLD_CAP, requestedTools } from './gateway.request.js';
 
 export interface GatewayInput {
   model: string;
@@ -37,9 +39,12 @@ export interface GatewayInput {
 export interface GatewayResult {
   requestId: string;
   text: string;
+  /** Model actually served upstream (may be a managed fallback). */
+  model: string;
   usage: { input_tokens: number; output_tokens: number };
   raw?: unknown;
-  settle: () => Promise<void>;
+  /** Settles the call and resolves to the credits it cost. */
+  settle: () => Promise<number>;
   release: () => Promise<void>;
 }
 
@@ -51,33 +56,7 @@ export interface GatewayStreamResult {
   release: () => Promise<void>;
 }
 
-function toolName(tool: unknown): string | null {
-  if (!tool || typeof tool !== 'object') return null;
-  const record = tool as Record<string, unknown>;
-  if (typeof record.name === 'string') return record.name;
-  if (typeof record.toolName === 'string') return record.toolName;
-  if (record.function && typeof record.function === 'object') {
-    const fn = record.function as Record<string, unknown>;
-    if (typeof fn.name === 'string') return fn.name;
-  }
-  return null;
-}
-
-function requestedTools(tools: unknown[] | undefined): string[] {
-  return [...new Set((tools ?? []).map(toolName).filter((name): name is string => Boolean(name)))];
-}
-
-export function estimateGatewayInputTokens(input: Pick<GatewayInput, 'system' | 'messages' | 'tools'>): number {
-  const bytes = Buffer.byteLength(JSON.stringify({ system: input.system, messages: input.messages, tools: input.tools }), 'utf8');
-  return Math.max(1, Math.ceil(bytes / 4) + 512);
-}
-
-const INPUT_TOKEN_HOLD_CAP = 128_000;
-
-function applyManagedLimits(input: GatewayInput, route: ManagedModelRoute): GatewayInput {
-  const requested = input.max_tokens ?? 1024;
-  return { ...input, max_tokens: Math.min(requested, route.maxOutputTokens) };
-}
+export { estimateGatewayInputTokens } from './gateway.request.js';
 
 export function createGatewayService(deps: {
   cooldown?: ProviderCooldownService;
@@ -99,7 +78,7 @@ export function createGatewayService(deps: {
       .catch(() => undefined);
   }
 
-  async function startRequest(user: UserContext, input: GatewayInput) {
+  async function startRequest(user: UserContext, input: GatewayInput, options: GatewayCallOptions = {}) {
     const tools = requestedTools(input.tools);
     if (input.workspaceId) {
       const persistsSession = Boolean(input.sessionId && input.persist !== false);
@@ -139,9 +118,13 @@ export function createGatewayService(deps: {
 
     const accountId = await creditsService.resolveAccountId(user.id);
     const inputTokens = Math.min(INPUT_TOKEN_HOLD_CAP, estimateGatewayInputTokens(input));
-    const outputTokens = await creditsService.affordableOutputTokens(
-      accountId, route.primaryModel, inputTokens, Math.min(input.max_tokens ?? 1024, route.maxOutputTokens),
-    );
+    const requestedOutput = Math.min(input.max_tokens ?? 1024, route.maxOutputTokens);
+    const outputTokens = options.billing
+      ? await creditsService.outputTokensWithinBudget(route.primaryModel, inputTokens, requestedOutput, options.billing.maxCredits)
+      : await creditsService.affordableOutputTokens(accountId, route.primaryModel, inputTokens, requestedOutput);
+    if (options.billing && outputTokens < MIN_JOB_OUTPUT_TOKENS) {
+      throw paymentRequired('Agent job budget too low for this model call', 'agent_job_budget_exhausted');
+    }
     const quotes = await Promise.all(
       route.candidateModels.map((candidate) => creditsService.quoteCredits(candidate, inputTokens, outputTokens)),
     );
@@ -150,7 +133,8 @@ export function createGatewayService(deps: {
     route.candidateModels = route.candidateModels.filter((_, index) => quotes[index]! <= estimatedCredits);
     const requestId = randomUUID();
     await deps.cooldown?.check();
-    const holdId = await creditsService.hold(accountId, Math.max(1, estimatedCredits), {
+    // Job calls draw on the job's own hold; only interactive requests reserve per request.
+    const holdId = options.billing ? null : await creditsService.hold(accountId, Math.max(1, estimatedCredits), {
       refType: 'chat_request',
       refId: requestId,
     });
@@ -158,16 +142,17 @@ export function createGatewayService(deps: {
   }
 
   async function settleCompletion(
-    holdId: string,
+    holdId: string | null,
     user: UserContext,
     requestId: string,
     input: GatewayInput,
     route: ManagedModelRoute,
     completion: ProviderCompletion,
     startedAt: number,
-  ) {
+    maxCredits?: number,
+  ): Promise<number> {
     if (!route.candidateModels.includes(completion.model)) {
-      await creditsService.settle(holdId, Number.MAX_SAFE_INTEGER);
+      if (holdId) await creditsService.settle(holdId, Number.MAX_SAFE_INTEGER);
       await telemetry.emit(user, input, route, requestId, completion, startedAt, 'error', 'upstream_model_not_allowed');
       throw badRequest('Upstream selected a model outside the managed route', 'upstream_model_not_allowed');
     }
@@ -176,13 +161,15 @@ export function createGatewayService(deps: {
       completion.usage.input_tokens,
       completion.usage.output_tokens,
     );
-    await creditsService.settle(holdId, Math.max(1, actualCredits));
+    const charged = Math.min(Math.max(1, actualCredits), maxCredits ?? Number.MAX_SAFE_INTEGER);
+    if (holdId) await creditsService.settle(holdId, charged);
     await telemetry.emit(user, input, route, requestId, completion, startedAt, 'ok');
     await telemetry.persist(user, input, requestId, startedAt, completion);
+    return charged;
   }
 
   async function releaseWithError(
-    holdId: string,
+    holdId: string | null,
     user: UserContext,
     requestId: string,
     input: GatewayInput,
@@ -190,7 +177,7 @@ export function createGatewayService(deps: {
     startedAt: number,
     error: unknown,
   ): Promise<never> {
-    await creditsService.release(holdId);
+    if (holdId) await creditsService.release(holdId);
     const errorCode = isAppError(error) ? error.code : 'internal_error';
     const emptyCompletion: ProviderCompletion = {
       text: '',
@@ -205,10 +192,10 @@ export function createGatewayService(deps: {
   }
 
   return {
-    async prepare(user: UserContext, input: GatewayInput): Promise<GatewayResult> {
+    async prepare(user: UserContext, input: GatewayInput, options: GatewayCallOptions = {}): Promise<GatewayResult> {
       const route = resolveManagedModelRoute(user.tier, input.model || 'managed-plan');
       const normalizedInput = applyManagedLimits({ ...input, messages: normalizeGatewayMessages(input.messages) }, route);
-      const started = await startRequest(user, normalizedInput);
+      const started = await startRequest(user, normalizedInput, options);
 
       try {
         await deps.cooldown?.check();
@@ -220,14 +207,17 @@ export function createGatewayService(deps: {
           tools: normalizedInput.tools,
           maxTokens: started.outputTokens,
           sessionId: normalizedInput.session_id,
+          ...(options.signal ? { signal: options.signal } : {}),
         });
         return {
           requestId: started.requestId,
           text: completion.text,
+          model: completion.model,
           usage: completion.usage,
           raw: completion.raw,
-          settle: () => settleCompletion(started.holdId, user, started.requestId, normalizedInput, started.route, completion, started.startedAt),
-          release: () => creditsService.release(started.holdId),
+          settle: () => settleCompletion(started.holdId, user, started.requestId, normalizedInput, started.route, completion,
+            started.startedAt, options.billing?.maxCredits),
+          release: async () => { if (started.holdId) await creditsService.release(started.holdId); },
         };
       } catch (error) {
         return releaseWithError(started.holdId, user, started.requestId, normalizedInput, started.route, started.startedAt, error);
@@ -238,6 +228,8 @@ export function createGatewayService(deps: {
       const route = resolveManagedModelRoute(user.tier, input.model || 'managed-plan');
       const normalizedInput = applyManagedLimits({ ...input, messages: normalizeGatewayMessages(input.messages) }, route);
       const started = await startRequest(user, normalizedInput);
+      // Streaming is interactive only: it always reserves a per-request hold.
+      const holdId = started.holdId as string;
       try {
         await deps.cooldown?.check();
         const stream = provider.stream
@@ -256,8 +248,8 @@ export function createGatewayService(deps: {
             finalized = true;
             if (partial) {
               const actual = await creditsService.quoteCredits(partial.model, partial.usage.input_tokens, partial.usage.output_tokens);
-              await creditsService.settle(started.holdId, Math.max(1, actual));
-            } else await creditsService.release(started.holdId);
+              await creditsService.settle(holdId, Math.max(1, actual));
+            } else await creditsService.release(holdId);
             const code = isAppError(error) ? error.code : 'upstream_stream_error';
             await telemetry.emit(user, normalizedInput, started.route, started.requestId,
               partial ?? { text: '', model: started.route.primaryModel, provider: 'openrouter', usage: { input_tokens: 0, output_tokens: 0 } },
@@ -268,9 +260,9 @@ export function createGatewayService(deps: {
           settle: async (completion) => {
             if (finalized) return;
             finalized = true;
-            await settleCompletion(started.holdId, user, started.requestId, normalizedInput, started.route, completion, started.startedAt);
+            await settleCompletion(holdId, user, started.requestId, normalizedInput, started.route, completion, started.startedAt);
           },
-          release: () => creditsService.release(started.holdId),
+          release: () => creditsService.release(holdId),
         };
       } catch (error) {
         return releaseWithError(started.holdId, user, started.requestId, normalizedInput, started.route, started.startedAt, error);

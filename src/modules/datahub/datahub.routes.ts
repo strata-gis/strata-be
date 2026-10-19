@@ -99,6 +99,12 @@ export function createDataHubRoutes(deps: { dataHubService: DataHubService; jobC
         request.query.expires,
         request.query.token,
       );
+      // Served from the API origin: never let a browser sniff or run it as a page.
+      reply.header('x-content-type-options', 'nosniff');
+      reply.header('content-security-policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox");
+      if (artifact.fileName) {
+        reply.header('content-disposition', `attachment; filename="${artifact.fileName.replace(/[^\w.-]/gu, '_')}"`);
+      }
       return reply.type(artifact.contentType).send(artifact.content);
     });
   };

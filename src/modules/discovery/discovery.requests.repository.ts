@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Database } from '../../core/prisma.js';
 import { toJsonValue } from '../../core/json.js';
 import { conflict, notFound } from '../../core/errors.js';
-import { discoveryWallet } from './discovery.wallet.repository.js';
+import { createCreditsWallet } from '../credits/credits.wallet.js';
 import type { DiscoveryBrief } from './discovery.intent.js';
 import type { DiscoveryProfile } from './discovery.profiles.js';
 import { VERIFICATION_POLICY } from './discovery.assessment.js';
@@ -11,7 +11,7 @@ export interface DiscoveryPriceSnapshot { catalog_search: number; web_search: nu
 export interface RequestIdentity { userId: string; key: string; payloadHash: string; kind: string }
 export interface SelectionItem { candidateId: string; mode: 'file' | 'service'; maxBytes: number; maxCredits: number; allowUnverifiedContent?: boolean }
 export function createDiscoveryRequestsRepository(prisma: Database) {
-  const wallet = discoveryWallet(prisma);
+  const wallet = createCreditsWallet(prisma);
   return {
     findRequest(userId: string, key: string) { return prisma.discoveryRequest.findUnique({ where: { userId_key: { userId, key } } }); },
     async createPlan(identity: RequestIdentity, input: { accountId: string; workspaceId?: string; brief: DiscoveryBrief;

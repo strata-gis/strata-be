@@ -124,6 +124,7 @@ model User {
   mcpServers      UserMcpServer[]
   mcpCallReceipts McpCallReceipt[]
   drawingConversions DrawingConversion[]
+  agentJobs       AgentJob[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -412,6 +413,7 @@ model CreditHold {
   dataJobs      DataJob[]
   discoveryRuns DiscoveryRun[]
   drawingConversions DrawingConversion[]
+  agentJob      AgentJob?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1496,4 +1498,139 @@ model ManagedProviderCooldown {
   updatedAt   DateTime @updatedAt
 
   @@map("managed_provider_cooldowns")
+}
+
+// ── Agent jobs — durable server-side agent runs (docs/adr/2026-10-13-agent-boundaries.md) ─────────
+
+enum AgentJobStatus {
+  QUEUED
+  RUNNING
+  AWAITING_APPROVAL
+  SUCCEEDED
+  PARTIAL
+  FAILED
+  CANCELLED
+  EXPIRED
+}
+
+/// One run of a versioned agent definition. Inputs and results hold metadata only: geometry
+/// supplied by the user and model text live in artifacts, never in these columns.
+model AgentJob {
+  id                String              @id @default(cuid())
+  userId            String
+  user              User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  agentId           String
+  agentVersion      Int
+  origin            String
+  status            AgentJobStatus      @default(QUEUED)
+  phase             String              @default("queued")
+  progressDone      Int                 @default(0)
+  progressTotal     Int                 @default(0)
+  input             Json
+  inputHash         String
+  idempotencyKey    String
+  payloadHash       String
+  prices            Json
+  budgetCredits     Int
+  spentCredits      Int                 @default(0)
+  creditHoldId      String?             @unique
+  creditHold        CreditHold?         @relation(fields: [creditHoldId], references: [id], onDelete: SetNull)
+  pendingGate       String?
+  approvedGates     String[]            @default([])
+  approvals         Json                @default("[]")
+  approvalExpiresAt DateTime?
+  cancelRequested   Boolean             @default(false)
+  result            Json?
+  errorCode         String?
+  error             String?
+  leaseToken        String?
+  leaseUntil        DateTime?
+  attempts          Int                 @default(0)
+  generation        Int                 @default(0)
+  dispatchedAt      DateTime?
+  nextDispatchAt    DateTime            @default(now())
+  dispatchAttempts  Int                 @default(0)
+  dispatchError     String?
+  eventSeq          Int                 @default(0)
+  deadline          DateTime
+  expiresAt         DateTime
+  clientSessionId   String?
+  agentRunId        String?
+  /// Desktop conversation id; no foreign key so chat retention never deletes jobs.
+  chatSessionId     String?
+  workspaceId       String?
+  agentMode         String?
+  operations        AgentJobOperation[]
+  events            AgentJobEvent[]
+  artifacts         AgentJobArtifact[]
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+  startedAt         DateTime?
+  finishedAt        DateTime?
+
+  @@unique([userId, idempotencyKey])
+  @@index([userId, status, createdAt])
+  @@index([userId, chatSessionId, createdAt])
+  @@index([status, leaseUntil])
+  @@index([status, dispatchedAt, nextDispatchAt])
+  @@index([expiresAt])
+  @@map("agent_jobs")
+}
+
+/// Memoized side effect of a job node. Only the input hash is kept; large, model-written or
+/// GIS-bearing outputs are spilled to artifacts and referenced by path and sha256.
+model AgentJobOperation {
+  id          String    @id @default(cuid())
+  jobId       String
+  job         AgentJob  @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  key         String
+  kind        String
+  status      String
+  inputHash   String
+  output      Json?
+  errorCode   String?
+  costCredits Int       @default(0)
+  attempts    Int       @default(0)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  finishedAt  DateTime?
+
+  @@unique([jobId, key])
+  @@map("agent_job_operations")
+}
+
+/// Append-only, per-job sequenced progress log read by the chat tools and the desktop card.
+model AgentJobEvent {
+  id        String   @id @default(cuid())
+  jobId     String
+  job       AgentJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  seq       Int
+  type      String
+  data      Json     @default("{}")
+  createdAt DateTime @default(now())
+
+  @@unique([jobId, seq])
+  @@map("agent_job_events")
+}
+
+model AgentJobArtifact {
+  id           String    @id @default(cuid())
+  jobId        String
+  job          AgentJob  @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  name         String
+  role         String
+  storagePath  String    @unique
+  contentType  String
+  format       String
+  sizeBytes    BigInt
+  sha256       String
+  downloadable Boolean   @default(false)
+  expiresAt    DateTime
+  deletedAt    DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@unique([jobId, name])
+  @@index([expiresAt, deletedAt])
+  @@map("agent_job_artifacts")
 }

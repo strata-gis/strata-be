@@ -1,7 +1,7 @@
-import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
+import type { FastifyPluginAsync } from 'fastify';
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
 import { Type } from 'typebox';
-import { unauthorized } from '../../core/errors.js';
+import { requireTaskAuth } from '../../core/task-auth.js';
 import type { AppConfig } from '../../core/config.js';
 import type { BillingEventProcessor } from '../billing/billing.webhook.js';
 import type { BillingWebhookTask, DataHubExtractTask, DataHubHarvestTask, DiscoveryPackTask, DrawingConvertTask, GisRunTask, IndexEmbeddingTask, IndexPurgeTask, TreesDetectTask } from '../../core/tasks.js';
@@ -43,15 +43,6 @@ const TreesDetectTaskBody = Type.Object({
   regionInferred: Type.Optional(Type.Boolean()),
   requestedRegion: Type.Optional(Type.Union([Type.String(), Type.Null()])),
 });
-
-function requireTaskAuth(config: AppConfig) {
-  return async (request: FastifyRequest): Promise<void> => {
-    const secret = request.headers['x-strata-task-secret'];
-    if (secret !== config.TASK_HANDLER_SECRET) {
-      throw unauthorized('Invalid task authentication', 'invalid_task_auth');
-    }
-  };
-}
 
 export function createTaskRoutes(deps: {
   config: AppConfig;

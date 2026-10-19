@@ -239,6 +239,15 @@ export function createCreditsService(deps: CreditsServiceDeps) {
       return Math.min(requested, Math.max(Math.min(requested, 1024), affordable));
     },
 
+    /** Largest response ceiling whose worst-case cost fits a fixed credit budget (agent jobs). */
+    async outputTokensWithinBudget(modelId: string, inputTokens: number, requested: number, budgetCredits: number): Promise<number> {
+      const price = await repo.findModelPrice(modelId);
+      if (!price) throw badRequest(`Unknown model ${modelId}`, 'unknown_model');
+      const remaining = budgetCredits * 1000 - inputTokens * price.creditsPerInput;
+      if (price.creditsPerOutput <= 0) return remaining >= 0 ? requested : 0;
+      return Math.max(0, Math.min(requested, Math.floor(remaining / price.creditsPerOutput)));
+    },
+
     /** Token→credit conversion via the seeded ModelPrice catalog (credits per 1000 tokens, ceil). */
     async quoteCredits(modelId: string, inputTokens: number, outputTokens: number): Promise<number> {
       const price = await repo.findModelPrice(modelId);

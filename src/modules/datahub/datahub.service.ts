@@ -17,6 +17,7 @@ import { createWfsConnector, validateBbox, type Bbox } from './connectors/wfs.co
 import type { DataHubRepository } from './datahub.repository.js';
 import { formatSourceResults, type RankedCatalogItem } from './datahub.results.js';
 import type { HarvestService } from './harvest.service.js';
+import { formatContentType, resolveArtifact, type ArtifactResolver } from './artifact-resolvers.js';
 
 const MAX_ARTIFACT_BYTES = 2 * 1024 * 1024 * 1024;
 const DEFAULT_CATALOG_SEARCH_CREDITS = 1;
@@ -44,7 +45,8 @@ export function createDataHubService(deps: {
   auditService?: Pick<AgentsService, 'authorizeGatewayRequest'>;
   harvestService?: Pick<HarvestService, 'enqueueMissing'>;
   onExtractSettled?: (job: { id: string; discoveryRunId: string | null; status: 'SUCCEEDED' | 'FAILED' }) => Promise<void>;
-  findDiscoveryArtifact?: (path: string) => Promise<{ storagePath: string; expiresAt: Date; format: 'ZIP' | 'GEOJSON' } | null>;
+  /** Other owners of artifacts served through the local signed-URL route (discovery, agent jobs). */
+  artifactResolvers?: readonly ArtifactResolver[];
 }) {
   const { repo, storage, taskQueue, creditsService, featureFlagsService, pricingRepo, eventsService, fallbackSearch } = deps;
 
@@ -279,13 +281,17 @@ export function createDataHubService(deps: {
       if (!storage.verifyLocalToken?.(path, expires, token)) {
         throw forbidden('Invalid or expired artifact URL', 'invalid_artifact_url');
       }
-      const artifact = await repo.findArtifactByPath(path) ?? await deps.findDiscoveryArtifact?.(path);
+      const own = await repo.findArtifactByPath(path);
+      const artifact = own
+        ? { expiresAt: own.expiresAt, contentType: formatContentType(own.format) }
+        : await resolveArtifact(deps.artifactResolvers ?? [], path);
       if (!artifact || artifact.expiresAt.getTime() <= Date.now()) {
         throw notFound('Artifact not found or expired', 'artifact_not_found');
       }
       return {
         content: storage.readStream ? storage.readStream(path) : await storage.read(path),
-        contentType: artifact.format === 'ZIP' ? 'application/zip' : 'application/geo+json',
+        contentType: artifact.contentType,
+        fileName: artifact.fileName,
       };
     },
   };
