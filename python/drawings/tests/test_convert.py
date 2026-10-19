@@ -13,6 +13,7 @@ import numpy as np
 import pytest
 
 from drawings.convert import convert_file, convert_pdf
+from drawings.dwf import read_polylines, write_dwf
 
 PNG = b"\x89PNG\r\n\x1a\n"
 
@@ -75,6 +76,8 @@ def test_vector_pdf_becomes_dxf_with_previews() -> None:
     _assert_dxf(result.dxf, "VECTOR")
     _assert_png(result.page_png)
     _assert_png(result.drawing_png)
+    assert result.dwf.startswith(b"(DWF V06.00)")
+    assert read_polylines(result.dwf)
 
 
 def test_scanned_sheet_is_traced() -> None:
@@ -92,12 +95,36 @@ def test_cli_writes_the_spike_artifacts(tmp_path: Path) -> None:
     source.write_bytes(_vector_pdf())
     output = tmp_path / "out"
     summary = convert_file(str(source), str(output))
-    assert summary["downloadFormat"] == "dxf"
+    assert summary["downloadFormat"] == "dwf"
     written = json.loads((output / "result.json").read_text(encoding="utf-8"))
     assert written["kind"] == "vector"
     assert (output / "drawing.dxf").stat().st_size > 200
+    assert (output / "drawing.dwf").read_bytes().startswith(b"(DWF V06.00)")
     assert (output / "page.png").read_bytes().startswith(PNG)
     assert (output / "drawing.png").read_bytes().startswith(PNG)
+
+
+def test_dwf_round_trips_points_including_a_split_polyline() -> None:
+    square = [[(0.0, 0.0), (100.0, 0.0), (100.0, 40.0), (0.0, 40.0), (0.0, 0.0)]]
+    long = [[(float(index), 0.0) for index in range(300)]]
+    payload = write_dwf([square, long], [(120.0, 80.0), (300.0, 10.0)], layer="VECTOR", source_name="sheet.pdf", page_gap=40)
+    polylines = read_polylines(payload)
+    assert polylines[0] == [(0, 0), (100, 0), (100, 40), (0, 40), (0, 0)]
+    flat = [point for line in polylines[1:] for point in line]
+    unique = [flat[0]]
+    for point in flat[1:]:
+        if point != unique[-1]:
+            unique.append(point)
+    assert unique[0] == (0, 120)
+    assert unique[-1] == (299, 120)
+    assert len(unique) == 300
+
+
+def test_dataset_sheet_becomes_a_dwf() -> None:
+    sample = Path(__file__).resolve().parents[4] / "strata-fe" / "dataset" / "schede" / "scheda 704.pdf"
+    result = convert_pdf(sample.read_bytes())
+    assert result.dwf.startswith(b"(DWF V06.00)")
+    assert any(len(line) >= 2 for line in read_polylines(result.dwf))
 
 
 def test_too_many_pages_is_rejected() -> None:

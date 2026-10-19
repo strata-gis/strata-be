@@ -1,8 +1,8 @@
 """HTTP entry for the separate conversion container.
 
 POST /convert with the raw PDF body and header x-strata-task-secret.
-The response is one JSON header line followed by the DXF bytes, the page PNG
-and the drawing PNG, in that order. Lengths are in the header.
+The response is one JSON header line followed by the DXF bytes, the page PNG,
+the drawing PNG, and the DWF bytes, in that order. Lengths are in the header.
 """
 
 from __future__ import annotations
@@ -18,12 +18,12 @@ MAX_BYTES = 50 * 1024 * 1024
 
 def encode_bundle(pdf: bytes) -> bytes:
     result = convert_pdf(pdf)
-    parts = [result.dxf, result.page_png, result.drawing_png]
+    parts = [result.dxf, result.page_png, result.drawing_png, result.dwf]
     header = {
         "kind": result.kind,
         "pages": result.pages,
         "entityCount": result.entity_count,
-        "downloadFormat": "dxf",
+        "downloadFormat": "dwf",
         "lengths": [len(part) for part in parts],
     }
     return json.dumps(header).encode("utf-8") + b"\n" + b"".join(parts)

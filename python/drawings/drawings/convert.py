@@ -1,8 +1,8 @@
-"""Convert a PDF sheet into DXF linework plus two PNG previews.
+"""Convert a PDF sheet into DXF linework, a DWF 6 sheet, and two PNG previews.
 
 Vector pages keep their paths. Scanned or hand-drawn pages are deskewed and
-traced as polylines. Text stays as strokes. The downloadable file is DXF R2018,
-which AutoCAD opens; a DWG binary is a separate licensed step outside this package.
+traced as polylines. Text stays as strokes. The downloadable file is DWF,
+written from the same polylines as the DXF.
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ import ezdxf
 import fitz
 import numpy as np
 
+from drawings.dwf import write_dwf
 from drawings.trace import prepare_ink, render_trace, trace_lines
 
 MAX_PAGES = 20
@@ -42,6 +43,7 @@ class Conversion:
     pages: int
     entity_count: int
     dxf: bytes
+    dwf: bytes
     page_png: bytes
     drawing_png: bytes
 
@@ -91,6 +93,8 @@ def convert_pdf(pdf: bytes, *, max_pages: int = MAX_PAGES) -> Conversion:
     document.close()
     kind = "raster" if page_kinds.count("raster") >= page_kinds.count("vector") else "vector"
     dxf, entity_count = _write_dxf(page_polylines, page_sizes, kind)
+    layer = "VECTOR" if kind == "vector" else "TRACE"
+    dwf = write_dwf(page_polylines, page_sizes, layer=layer, source_name="sheet.pdf", page_gap=PAGE_GAP)
     if first_page_png is None or first_drawing_png is None:
         raise ConversionError("preview_failed", "Preview could not be rendered")
     return Conversion(
@@ -98,6 +102,7 @@ def convert_pdf(pdf: bytes, *, max_pages: int = MAX_PAGES) -> Conversion:
         pages=len(page_kinds),
         entity_count=entity_count,
         dxf=dxf,
+        dwf=dwf,
         page_png=first_page_png,
         drawing_png=first_drawing_png,
     )
@@ -109,6 +114,7 @@ def convert_file(input_path: str, output_dir: str) -> dict[str, object]:
     destination = Path(output_dir)
     destination.mkdir(parents=True, exist_ok=True)
     (destination / "drawing.dxf").write_bytes(result.dxf)
+    (destination / "drawing.dwf").write_bytes(result.dwf)
     (destination / "page.png").write_bytes(result.page_png)
     (destination / "drawing.png").write_bytes(result.drawing_png)
     summary = {
@@ -116,9 +122,10 @@ def convert_file(input_path: str, output_dir: str) -> dict[str, object]:
         "pages": result.pages,
         "entityCount": result.entity_count,
         "dxf": "drawing.dxf",
+        "dwf": "drawing.dwf",
         "pagePreview": "page.png",
         "drawingPreview": "drawing.png",
-        "downloadFormat": "dxf",
+        "downloadFormat": "dwf",
     }
     (destination / "result.json").write_text(json.dumps(summary), encoding="utf-8")
     return summary

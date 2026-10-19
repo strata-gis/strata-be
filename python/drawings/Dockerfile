@@ -1,6 +1,6 @@
 # Separate conversion image. strata-be calls POST /convert with the PDF body
-# and header x-strata-task-secret. The process never writes DWG: DXF is the
-# licensed-safe output until DRAWING_DWG_CONVERTER is configured on the API.
+# and header x-strata-task-secret. The downloadable sheet is DWF, written in
+# process from the traced polylines. DXF stays in the bundle as linework.
 FROM python:3.12-slim
 
 WORKDIR /opt/drawings

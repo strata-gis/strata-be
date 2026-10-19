@@ -10,6 +10,7 @@ export interface DrawingConvertResult {
   pages: number;
   entityCount: number;
   dxf: Buffer;
+  dwf: Buffer;
   pagePreview: Buffer;
   drawingPreview: Buffer;
 }
@@ -34,7 +35,7 @@ export function decodeDrawingBundle(payload: Buffer): DrawingConvertResult {
   const newline = payload.indexOf(0x0a);
   if (newline < 0) throw badGateway('Drawing worker returned an empty bundle', 'drawing_worker_failed');
   const header = JSON.parse(payload.subarray(0, newline).toString('utf8')) as BundleHeader;
-  if (!header.lengths || header.lengths.length !== 3) {
+  if (!header.lengths || header.lengths.length !== 4) {
     throw badGateway(header.message ?? 'Drawing worker bundle is incomplete', header.error ?? 'drawing_worker_failed');
   }
   let offset = newline + 1;
@@ -53,6 +54,7 @@ export function decodeDrawingBundle(payload: Buffer): DrawingConvertResult {
     dxf: parts[0]!,
     pagePreview: parts[1]!,
     drawingPreview: parts[2]!,
+    dwf: parts[3]!,
   };
 }
 
@@ -74,6 +76,7 @@ export function createPythonDrawingConverter(): DrawingConverter {
           pages: summary.pages,
           entityCount: summary.entityCount,
           dxf: await readFile(join(dir, 'drawing.dxf')),
+          dwf: await readFile(join(dir, 'drawing.dwf')),
           pagePreview: await readFile(join(dir, 'page.png')),
           drawingPreview: await readFile(join(dir, 'drawing.png')),
         };

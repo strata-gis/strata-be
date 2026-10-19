@@ -7,6 +7,7 @@ import {
   DrawingCreateResponse,
   DrawingIdParams,
   DrawingListResponse,
+  DrawingRow,
   DrawingParams,
   drawingErrorResponses,
 } from './drawings.schema.js';
@@ -28,6 +29,17 @@ export function createDrawingsRoutes(deps: { drawingsService: DrawingsService })
     }, async (request, reply) => reply.code(201).send(
       await deps.drawingsService.create(request.user, request.params.id, request.body),
     ));
+
+    app.get('/workspaces/:id/drawings/:drawingId', {
+      preHandler: app.authenticate,
+      schema: {
+        tags: ['drawings'],
+        summary: 'Read one converted sheet',
+        security: [{ bearerAuth: [] }],
+        params: DrawingIdParams,
+        response: { 200: DrawingRow, ...drawingErrorResponses },
+      },
+    }, (request) => deps.drawingsService.get(request.user, request.params.id, request.params.drawingId));
 
     app.get('/workspaces/:id/drawings', {
       preHandler: app.authenticate,

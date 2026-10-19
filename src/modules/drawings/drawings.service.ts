@@ -1,22 +1,16 @@
-import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { promisify } from 'node:util';
 import { badRequest, conflict, isAppError, notFound } from '../../core/errors.js';
 import type { TaskQueue } from '../../core/tasks.js';
 import type { UserContext } from '../auth/auth.types.js';
 import type { CreditsService } from '../credits/credits.service.js';
 import type { WorkspaceAuthorizer } from '../workspaces/workspaces.authorizer.js';
-import { drawingDownloadFormat } from './drawings.license.js';
 import { countPdfPages } from './drawings.pages.js';
 import type { DrawingConverter } from './drawings.pipeline.js';
 import type { DrawingRecord, DrawingsRepository } from './drawings.repository.js';
 import type { DrawingObjectStore } from './drawings.storage.js';
 
-const execFileAsync = promisify(execFile);
 const PDF_CONTENT_TYPE = 'application/pdf';
+const DWF_CONTENT_TYPE = 'model/vnd.dwf';
 
 export interface DrawingLimits {
   maxBytes: number;
@@ -53,17 +47,9 @@ function siblingKey(inputKey: string, name: string): string {
   return inputKey.replace(/source\.pdf$/, name);
 }
 
-async function convertDxfToDwg(dxf: Buffer, command: string): Promise<Buffer> {
-  const dir = await mkdtemp(join(tmpdir(), 'strata-dwg-'));
-  try {
-    const input = join(dir, 'drawing.dxf');
-    const output = join(dir, 'drawing.dwg');
-    await writeFile(input, dxf);
-    await execFileAsync(command, [input, output], { timeout: 120_000 });
-    return await readFile(output);
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
+function downloadFormatOf(value: string): 'dxf' | 'dwg' | 'dwf' {
+  if (value === 'dwg' || value === 'dwf') return value;
+  return 'dxf';
 }
 
 export function createDrawingsService(deps: {
@@ -76,7 +62,6 @@ export function createDrawingsService(deps: {
   limits: DrawingLimits;
 }) {
   const { repo, storage, taskQueue, creditsService, authorizeWorkspace, converter, limits } = deps;
-  const downloadFormat = drawingDownloadFormat(limits.dwgConverter);
 
   async function view(row: DrawingRecord) {
     const ready = row.status === 'DONE' && row.expiresAt !== null && row.expiresAt.getTime() > Date.now();
@@ -89,7 +74,7 @@ export function createDrawingsService(deps: {
       pageCount: row.pageCount,
       entityCount: row.entityCount,
       error: row.error,
-      downloadFormat: (row.downloadFormat === 'dwg' ? 'dwg' : 'dxf') as 'dxf' | 'dwg',
+      downloadFormat: downloadFormatOf(row.downloadFormat),
       pagePreviewUrl: await sign(row.pagePreviewKey),
       drawingPreviewUrl: await sign(row.drawingPreviewKey),
       downloadUrl: await sign(row.outputKey),
@@ -120,6 +105,13 @@ export function createDrawingsService(deps: {
         maxBytes: input.sizeBytes,
       });
       return { id: row.id, filename: row.filename, status: publicStatus(row.status), upload };
+    },
+
+    async get(user: UserContext, workspaceId: string, drawingId: string) {
+      await authorizeWorkspace(user, workspaceId, 'read');
+      const row = await repo.findInWorkspace(workspaceId, drawingId);
+      if (!row) throw notFound('Drawing not found', 'drawing_not_found');
+      return view(row);
     },
 
     async list(user: UserContext, workspaceId: string) {
@@ -201,14 +193,10 @@ export function createDrawingsService(deps: {
         const pdf = await storage.readObject(current.inputKey);
         if (!pdf) throw badRequest('Uploaded PDF disappeared', 'upload_not_found');
         const converted = await converter.convert(pdf);
-        const format = downloadFormat;
-        const output = format === 'dwg' && limits.dwgConverter
-          ? await convertDxfToDwg(converted.dxf, limits.dwgConverter)
-          : converted.dxf;
-        const outputKey = siblingKey(current.inputKey, format === 'dwg' ? 'drawing.dwg' : 'drawing.dxf');
+        const outputKey = siblingKey(current.inputKey, 'drawing.dwf');
         const pagePreviewKey = siblingKey(current.inputKey, 'page.png');
         const drawingPreviewKey = siblingKey(current.inputKey, 'drawing.png');
-        await storage.writeObject(outputKey, output, format === 'dwg' ? 'application/acad' : 'application/dxf');
+        await storage.writeObject(outputKey, converted.dwf, DWF_CONTENT_TYPE);
         await storage.writeObject(pagePreviewKey, converted.pagePreview, 'image/png');
         await storage.writeObject(drawingPreviewKey, converted.drawingPreview, 'image/png');
         const pages = Math.max(1, converted.pages);
@@ -221,7 +209,7 @@ export function createDrawingsService(deps: {
           outputKey,
           pagePreviewKey,
           drawingPreviewKey,
-          downloadFormat: format,
+          downloadFormat: 'dwf',
           expiresAt: new Date(Date.now() + limits.retentionSeconds * 1000),
         });
       } catch (error) {

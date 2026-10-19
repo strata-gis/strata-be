@@ -198,15 +198,17 @@ describe('drawing worker bundle', () => {
     const dxf = Buffer.from('DXF');
     const page = Buffer.from('PAGE');
     const drawing = Buffer.from('DRAW');
+    const dwf = Buffer.from('DWF');
     const header = Buffer.from(`${JSON.stringify({
       kind: 'raster',
       pages: 2,
       entityCount: 4,
-      lengths: [dxf.length, page.length, drawing.length],
+      lengths: [dxf.length, page.length, drawing.length, dwf.length],
     })}\n`);
-    const decoded = decodeDrawingBundle(Buffer.concat([header, dxf, page, drawing]));
+    const decoded = decodeDrawingBundle(Buffer.concat([header, dxf, page, drawing, dwf]));
     expect(decoded).toMatchObject({ kind: 'raster', pages: 2, entityCount: 4 });
     expect(decoded.dxf).toEqual(dxf);
+    expect(decoded.dwf).toEqual(dwf);
     expect(decoded.pagePreview).toEqual(page);
     expect(decoded.drawingPreview).toEqual(drawing);
   });
@@ -221,6 +223,7 @@ describe('drawings service', () => {
           pages: 1,
           entityCount: 6,
           dxf: Buffer.from('0\nSECTION\n'),
+          dwf: Buffer.from('(DWF V06.00)sheet'),
           pagePreview: Buffer.from('page'),
           drawingPreview: Buffer.from('drawing'),
         };
@@ -244,9 +247,9 @@ describe('drawings service', () => {
     expect(holds[0]).toMatchObject({ status: 'SETTLED', settled: 1 });
     const done = rows.get(created.id)!;
     expect(done.status).toBe('DONE');
-    expect(done.downloadFormat).toBe('dxf');
+    expect(done.downloadFormat).toBe('dwf');
     expect(done.kind).toBe('VECTOR');
-    expect(storage.objects.get(done.outputKey!)?.toString()).toContain('SECTION');
+    expect(storage.objects.get(done.outputKey!)?.toString()).toContain('(DWF V06.00)');
     expect(storage.objects.get(done.pagePreviewKey!)).toEqual(Buffer.from('page'));
     expect(storage.objects.get(done.drawingPreviewKey!)).toEqual(Buffer.from('drawing'));
 
@@ -254,17 +257,17 @@ describe('drawings service', () => {
     expect(listed.items[0]).toMatchObject({
       filename: 'piano terra.pdf',
       status: 'done',
-      downloadFormat: 'dxf',
+      downloadFormat: 'dwf',
     });
-    expect(listed.items[0]?.downloadUrl).toContain('drawing.dxf');
+    expect(listed.items[0]?.downloadUrl).toContain('drawing.dwf');
     expect(listed.items[0]?.pagePreviewUrl).toContain('page.png');
     expect(listed.items[0]?.drawingPreviewUrl).toContain('drawing.png');
   });
 
-  it('charges the raster rate and does not publish DWG when the converter writes nothing', async () => {
+  it('charges the raster rate and publishes DWF without a licensed DWG converter', async () => {
     const converter: DrawingConverter = {
       async convert() {
-        return { kind: 'raster', pages: 1, entityCount: 12, dxf: Buffer.from('dxf'), pagePreview: Buffer.from('p'), drawingPreview: Buffer.from('d') };
+        return { kind: 'raster', pages: 1, entityCount: 12, dxf: Buffer.from('dxf'), dwf: Buffer.from('dwf'), pagePreview: Buffer.from('p'), drawingPreview: Buffer.from('d') };
       },
     };
     const { service, storage, rows, holds } = harness(converter, '/usr/bin/true');
@@ -276,8 +279,10 @@ describe('drawings service', () => {
     storage.objects.set(rows.get(created.id)!.inputKey, PDF);
     await service.complete(USER, 'ws_1', created.id);
     await service.processConvert({ drawingId: created.id });
-    expect(rows.get(created.id)?.status).toBe('FAILED');
-    expect(rows.get(created.id)?.downloadFormat).toBe('dxf');
-    expect(holds[0]?.status).toBe('RELEASED');
+    expect(rows.get(created.id)?.status).toBe('DONE');
+    expect(rows.get(created.id)?.downloadFormat).toBe('dwf');
+    expect(holds[0]?.status).toBe('SETTLED');
+    const sheet = await service.get(USER, 'ws_1', created.id);
+    expect(sheet.downloadUrl).toContain('drawing.dwf');
   });
 });

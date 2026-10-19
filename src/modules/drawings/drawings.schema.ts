@@ -15,7 +15,7 @@ const DrawingKind = Type.Union([
   Type.Literal('raster'),
 ]);
 
-const DownloadFormat = Type.Union([Type.Literal('dxf'), Type.Literal('dwg')]);
+const DownloadFormat = Type.Union([Type.Literal('dxf'), Type.Literal('dwg'), Type.Literal('dwf')]);
 
 export const DrawingParams = Type.Object({
   id: Type.String({ minLength: 1 }),
