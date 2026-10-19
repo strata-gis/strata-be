@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { notFound } from '../../src/core/errors.js';
 import type { UserContext } from '../../src/modules/auth/auth.types.js';
@@ -190,6 +191,11 @@ describe('pdf page count', () => {
   it('counts page objects and rejects non-pdf bytes', () => {
     expect(countPdfPages(PDF)).toBe(1);
     expect(countPdfPages(Buffer.from('not a pdf'))).toBe(0);
+  });
+
+  it('counts a page stored in a compressed PDF 1.7 stream', () => {
+    const compressed = readFileSync(new URL('../../../strata-fe/dataset/schede/scheda 704.pdf', import.meta.url));
+    expect(countPdfPages(compressed)).toBe(1);
   });
 });
 
