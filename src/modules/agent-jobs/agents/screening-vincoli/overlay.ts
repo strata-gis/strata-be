@@ -64,16 +64,17 @@ export async function runOverlay(input: {
     areaM2 = Number(parseCsv(areaCsv.stdout)[0]?.m2 ?? 0);
     if (input.features.length) {
       await gdal('ogr2ogr', ['-f', 'GPKG', '-update', 'work.gpkg', 'features.geojson', '-nln', 'features', ...common], dir, input.signal);
+      // Area of the union of the clipped features: overlapping features of one class count once.
       const sql = 'SELECT f.theme AS theme, f.class_key AS class_key, '
         + 'SUM(CASE WHEN ST_Intersects(a.geom, f.geom) THEN 1 ELSE 0 END) AS intersecting, '
-        + 'COALESCE(SUM(ST_Area(ST_Intersection(a.geom, f.geom))), 0) AS area_m2, '
+        + 'COALESCE(ST_Area(ST_Union(CASE WHEN ST_Intersects(a.geom, f.geom) THEN ST_Intersection(a.geom, f.geom) END)), 0) AS area_m2, '
         + 'MIN(ST_Distance(a.geom, f.geom)) AS min_distance_m '
         + 'FROM area a, features f GROUP BY f.theme, f.class_key ORDER BY f.theme, f.class_key';
       const result = await gdal('ogr2ogr', ['-f', 'CSV', '/vsistdout/', 'work.gpkg', '-dialect', 'SQLite', '-sql', sql], dir, input.signal);
       classes = parseCsv(result.stdout).map((row) => {
         const area = Number(row.area_m2) || 0;
         return { theme: row.theme!, classKey: row.class_key!, intersecting: Number(row.intersecting) || 0, areaM2: Math.round(area * 10) / 10,
-          pctOfArea: areaM2 > 0 ? Math.round((area / areaM2) * 1000) / 10 : 0, minDistanceM: Math.round((Number(row.min_distance_m) || 0) * 10) / 10 };
+          pctOfArea: areaM2 > 0 ? Math.min(100, Math.round((area / areaM2) * 1000) / 10) : 0, minDistanceM: Math.round((Number(row.min_distance_m) || 0) * 10) / 10 };
       });
     }
     // Downloadable layers: the area plus clipped features whose licence allows redistribution.

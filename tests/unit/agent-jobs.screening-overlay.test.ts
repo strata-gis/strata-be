@@ -29,6 +29,21 @@ describe.skipIf(!hasGdal)('screening overlay (GDAL + SpatiaLite)', () => {
     expect(result.layersGpkg.subarray(0, 15).toString()).toBe('SQLite format 3');
   });
 
+  it('counts overlapping features of one class once', async () => {
+    const workDir = join(await mkdtemp(join(tmpdir(), 'overlay-')), 'job');
+    const result = await runOverlay({ workDir, area: { type: 'Feature', geometry: square(1000, 1000, 100) }, features: [
+      // Two 60 m squares overlapping by 20 × 20 m: union 3600 + 3600 − 400 = 6800 m².
+      feature(square(1000, 1000, 60), 'vincoli_paesaggistici', '14'),
+      feature(square(1040, 1040, 60), 'vincoli_paesaggistici', '14'),
+      // Two features covering the whole area: 100%, not 200%.
+      feature(square(990, 990, 120), 'vincoli_paesaggistici', '3'),
+      feature(square(980, 980, 140), 'vincoli_paesaggistici', '3'),
+    ] });
+    const byKey = Object.fromEntries(result.classes.map((item) => [`${item.theme}/${item.classKey}`, item]));
+    expect(byKey['vincoli_paesaggistici/14']).toMatchObject({ intersecting: 2, areaM2: 6800, pctOfArea: 68 });
+    expect(byKey['vincoli_paesaggistici/3']).toMatchObject({ intersecting: 2, areaM2: 10_000, pctOfArea: 100 });
+  });
+
   it('handles an area with no features', async () => {
     const workDir = join(await mkdtemp(join(tmpdir(), 'overlay-')), 'job');
     const result = await runOverlay({ workDir, area: { type: 'Feature', geometry: square(0, 0, 10) }, features: [] });
