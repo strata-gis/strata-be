@@ -45,7 +45,7 @@ describe.skipIf(!hasGdal)('screening vincoli through the chat tools', () => {
       const wrapped = res.json().output as string;
       return JSON.parse(wrapped.slice(wrapped.indexOf('\n') + 1, wrapped.lastIndexOf('\n'))) as Record<string, unknown>;
     };
-    const started = await call('screening_vincoli_start', { bbox: [9.18, 45.46, 9.183, 45.462], title: 'Area di prova', max_credits: 16 }, `strata-call_s1-${'d'.repeat(24)}`);
+    const started = await call('screening_vincoli_start', { bbox: [9.18, 45.46, 9.183, 45.462], title: 'Area di prova', max_credits: 506 }, `strata-call_s1-${'d'.repeat(24)}`);
     expect(started).toMatchObject({ status: 'queued' });
     await h.taskQueue.drain(h.app);
     const status = await call('agent_job_status', { job_id: started.job_id, after_seq: 0, poll: 1, wait_seconds: 0 });
@@ -55,13 +55,13 @@ describe.skipIf(!hasGdal)('screening vincoli through the chat tools', () => {
     expect(result.summary).toContain('[S1]');
     expect(result.files.map((file) => file.name).sort()).toEqual(['area.geojson', 'decision-case.json', 'layers.gpkg', 'report.html', 'result.json']);
     const job = await h.prisma.agentJob.findUniqueOrThrow({ where: { id: String(started.job_id) } });
-    expect(job.spentCredits).toBeGreaterThanOrEqual(10);
-    expect(job.spentCredits).toBeLessThanOrEqual(16);
+    expect(job.spentCredits).toBeGreaterThanOrEqual(500);
+    expect(job.spentCredits).toBeLessThanOrEqual(506);
   });
 
   it('refuses areas outside Lombardia before reserving credits', async () => {
     const res = await h.app.inject({ method: 'POST', url: '/v1/agent-jobs', headers: { authorization: `Bearer ${h.token}`, 'idempotency-key': 'out-1' },
-      payload: { agentId: 'screening_vincoli', input: { bbox: [12.3, 41.89, 12.31, 41.9] }, maxCredits: 16 } });
+      payload: { agentId: 'screening_vincoli', input: { bbox: [12.3, 41.89, 12.31, 41.9] }, maxCredits: 506 } });
     expect(res.json()).toMatchObject({ error: 'agent_input_out_of_region' });
   });
 });

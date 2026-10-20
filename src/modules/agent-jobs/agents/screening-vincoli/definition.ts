@@ -41,7 +41,7 @@ export function createScreeningVincoliDefinition(deps: { pack?: ScreeningPack; c
     inputSchema: ScreeningInput,
     tiers: [],
     // Provisional prices: the commercial price comes from the price list (decided by the owner).
-    pricing: { flatToolPrice: 'agent_screening_vincoli', flatFallbackCredits: 10, llmMaxCredits: 6 },
+    pricing: { flatToolPrice: 'agent_screening_vincoli', flatFallbackCredits: 500, llmMaxCredits: 6 },
     gates: [{ id: LARGE_AREA_GATE, title: `Confirm areas above ${pack.limits.approvalAboveKm2} km²` }],
     phases: [{ id: 'resolve_input', label: 'Find the parcel or area' }, ...pack.themes.map((theme) => ({ id: `acquire:${theme.id}`, label: theme.title })),
       { id: 'overlay', label: 'Overlay' }, { id: 'summarize', label: 'Cited summary' }],
