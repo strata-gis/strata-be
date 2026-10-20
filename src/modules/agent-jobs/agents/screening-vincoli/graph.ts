@@ -63,7 +63,7 @@ export function createScreeningRunner(deps: { pack: ScreeningPack; cadastre: Ade
           const points = polygons.flat(2);
           const lons = points.map((p) => p[0]!);
           const lats = points.map((p) => p[1]!);
-          return { label, lonLatGeometry, utmRings: utm.coordinates.flat(1), areaM2: utm.coordinates.reduce((sum, rings) => sum + shoelace(rings), 0),
+          return { label, lonLatGeometry, utmPolygons: utm.coordinates, areaM2: utm.coordinates.reduce((sum, rings) => sum + shoelace(rings), 0),
             lonLatBbox: [Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)] };
         });
         const stored = await ctx.op('area_file', { kind: 'artifact', input: area.lonLatGeometry }, async () => ctx.files.put('area.geojson',

@@ -29,6 +29,18 @@ describe.skipIf(!hasGdal)('screening overlay (GDAL + SpatiaLite)', () => {
     expect(result.layersGpkg.subarray(0, 15).toString()).toBe('SQLite format 3');
   });
 
+  it('counts overlapping features of the same class as a union, not a sum', async () => {
+    const workDir = join(await mkdtemp(join(tmpdir(), 'overlay-overlap-')), 'job');
+    const result = await runOverlay({ workDir, area: { type: 'Feature', geometry: square(0, 0, 100) }, features: [
+      feature(square(0, 0, 100), 'vincoli_paesaggistici', 'ART136'),
+      feature(square(0, 0, 80), 'vincoli_paesaggistici', 'ART136'),
+    ] });
+    expect(result.areaM2).toBe(10_000);
+    expect(result.classes).toEqual([expect.objectContaining({
+      theme: 'vincoli_paesaggistici', classKey: 'ART136', intersecting: 2, areaM2: 10_000, pctOfArea: 100,
+    })]);
+  });
+
   it('handles an area with no features', async () => {
     const workDir = join(await mkdtemp(join(tmpdir(), 'overlay-')), 'job');
     const result = await runOverlay({ workDir, area: { type: 'Feature', geometry: square(0, 0, 10) }, features: [] });

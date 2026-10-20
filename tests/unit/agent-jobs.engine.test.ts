@@ -3,6 +3,9 @@ import { Type } from 'typebox';
 import { createAppError } from '../../src/core/errors.js';
 import { createConfig } from '../../src/core/config.js';
 import { invokeStructured, parseJsonObject } from '../../src/modules/agent-jobs/ai/structured-output.js';
+import { createThemeAcquirer } from '../../src/modules/agent-jobs/agents/screening-vincoli/acquire.js';
+import { createAgentJobsQueries } from '../../src/modules/agent-jobs/agent-jobs.queries.js';
+import { createAgentJobsRepository } from '../../src/modules/agent-jobs/agent-jobs.repository.js';
 import { createOperationJournal, isRetryableJobError } from '../../src/modules/agent-jobs/agent-jobs.operation.js';
 import { assertMetadataOnly, shouldSpill } from '../../src/modules/agent-jobs/agent-jobs.privacy.js';
 import { createAgentRegistry } from '../../src/modules/agent-jobs/agent-jobs.registry.js';
@@ -109,5 +112,73 @@ describe('structured model output', () => {
     const model = { invoke: vi.fn(async () => ({ text: 'nope', model: 'm', credits: 1, usage: { input_tokens: 1, output_tokens: 1 } })) };
     await expect(invokeStructured(model, schema, { ...call, charge: vi.fn() })).resolves.toBeNull();
     expect(model.invoke).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('agent job events poll', () => {
+  it('returns a terminal payload when the job disappears mid-wait', async () => {
+    const queries = createAgentJobsQueries({
+      repo: { findJob: vi.fn(async () => null), listEvents: vi.fn(async () => []) } as never,
+      service: { ownedJob: vi.fn(async () => ({ id: 'job_1' })), view: vi.fn() } as never,
+      registry: {} as never,
+      pricingRepo: {} as never,
+      storage: {} as never,
+    });
+    await expect(queries.events({ id: 'user' } as never, 'job_1', 0, 0, 20))
+      .resolves.toMatchObject({ jobId: 'job_1', status: 'cancelled', terminal: true, events: [] });
+  });
+});
+
+describe('agent jobs repository cap', () => {
+  it('refuses a new job at the cap before reserving credits', async () => {
+    const tx = {
+      $queryRaw: vi.fn(async () => [{ pg_advisory_xact_lock: '' }]),
+      agentJob: { count: vi.fn(async () => 2), create: vi.fn() },
+      agentJobEvent: { create: vi.fn() },
+    };
+    const prisma = { $transaction: vi.fn(async (work: (client: typeof tx) => Promise<unknown>) => work(tx)) };
+    const repo = createAgentJobsRepository(prisma as never);
+    await expect(repo.createJob({
+      userId: 'user_1', accountId: 'acc_1', agentId: 'echo', agentVersion: 1, origin: 'rest',
+      input: { word: 'x' }, inputHash: 'h', idempotencyKey: 'k', payloadHash: 'p',
+      prices: { flat: 1 }, budgetCredits: 5, progressTotal: 1, deadline: new Date(), expiresAt: new Date(),
+    }, 2)).rejects.toMatchObject({ code: 'too_many_active_jobs' });
+    expect(tx.agentJob.create).not.toHaveBeenCalled();
+    expect(tx.$queryRaw).toHaveBeenCalled();
+  });
+});
+
+describe('theme acquirer', () => {
+  it('queries each MultiPolygon part instead of sending later parts as holes', async () => {
+    const geometries: Array<{ kind: string; rings?: number[][][] }> = [];
+    const polygon = { type: 'Polygon', coordinates: [[[0, 0], [1, 0], [1, 1], [0, 0]]] };
+    const arcgis = {
+      presence: vi.fn(async (query: { geometry: { kind: string; rings?: number[][][] } }) => {
+        geometries.push(query.geometry);
+        return { count: 1, attributes: [{}], truncated: false };
+      }),
+      features: vi.fn(async () => ({ collection: { type: 'FeatureCollection', features: [
+        { type: 'Feature', properties: {}, geometry: polygon },
+      ] }, truncated: false })),
+    };
+    const area = {
+      lonLatBbox: [9, 45, 9.1, 45.1] as [number, number, number, number],
+      utmPolygons: [
+        [[[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]]],
+        [[[20, 0], [30, 0], [30, 10], [20, 10], [20, 0]]],
+      ],
+    };
+    const theme = {
+      id: 'fattibilita_geologica', searchRadiusM: 0,
+      source: { protocol: 'ARCGIS_REST', endpoint: 'https://arcgis.example.test/MapServer', layers: [{ id: '0', class: 'F3' }] },
+      classes: { F3: { code: 'F3', label: 'x', severity: 'alta' } },
+      licence: { redistributeGeometry: true },
+    };
+    const result = await createThemeAcquirer({ arcgis: arcgis as never }).acquire(theme as never, area, new AbortController().signal);
+    expect(geometries).toEqual([
+      { kind: 'polygon', rings: area.utmPolygons[0] },
+      { kind: 'polygon', rings: area.utmPolygons[1] },
+    ]);
+    expect(result.features).toHaveLength(1);
   });
 });

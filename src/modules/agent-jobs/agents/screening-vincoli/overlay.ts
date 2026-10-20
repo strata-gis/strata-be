@@ -64,9 +64,10 @@ export async function runOverlay(input: {
     areaM2 = Number(parseCsv(areaCsv.stdout)[0]?.m2 ?? 0);
     if (input.features.length) {
       await gdal('ogr2ogr', ['-f', 'GPKG', '-update', 'work.gpkg', 'features.geojson', '-nln', 'features', ...common], dir, input.signal);
+      // Union per class first: overlapping designations must not be counted twice.
       const sql = 'SELECT f.theme AS theme, f.class_key AS class_key, '
         + 'SUM(CASE WHEN ST_Intersects(a.geom, f.geom) THEN 1 ELSE 0 END) AS intersecting, '
-        + 'COALESCE(SUM(ST_Area(ST_Intersection(a.geom, f.geom))), 0) AS area_m2, '
+        + 'COALESCE(ST_Area(ST_Intersection(a.geom, ST_UnaryUnion(ST_Collect(f.geom)))), 0) AS area_m2, '
         + 'MIN(ST_Distance(a.geom, f.geom)) AS min_distance_m '
         + 'FROM area a, features f GROUP BY f.theme, f.class_key ORDER BY f.theme, f.class_key';
       const result = await gdal('ogr2ogr', ['-f', 'CSV', '/vsistdout/', 'work.gpkg', '-dialect', 'SQLite', '-sql', sql], dir, input.signal);
