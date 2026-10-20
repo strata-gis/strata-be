@@ -84,6 +84,15 @@ describe('agent registry', () => {
     expect(() => createAgentRegistry([definition, definition])).toThrow(/Duplicate/);
     expect(() => createAgentRegistry([{ ...definition, id: 'Bad-Id' }])).toThrow(/Invalid agent id/);
   });
+
+  it('exposes only the agents listed in AGENT_JOBS_AGENTS', () => {
+    const open = { ...definition, id: 'open_one', tiers: [] };
+    const registry = createAgentRegistry([definition, open], ' open_one ,');
+    expect(registry.list().map((item) => item.id)).toEqual(['open_one']);
+    expect(registry.get('demo_one')).toBeUndefined();
+    expect(createAgentRegistry([definition, open], '').list()).toHaveLength(2);
+    expect(() => createAgentRegistry([definition], 'screening_vincoli')).toThrow(/Unknown agent/);
+  });
 });
 
 describe('structured model output', () => {
