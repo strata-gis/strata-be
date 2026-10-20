@@ -166,13 +166,12 @@ export function createChatService(deps: {
       const workspace = await resolvePersistWorkspace(user, input.workspaceId);
       const userContent = sanitizePersistedText(contentText(input.userMessage.content));
       const session = await loadOrCreateSession(workspace.id, input.sessionId, userContent ? conversationTitle(userContent) : undefined);
-      const maxSeq = (await repo.maxSequence(session.id))._max.sequence ?? -1;
       const toolCalls = extractToolCallsFromRaw(input.completion.raw);
-      await repo.upsertMessagesAtomic(session.id, [
+      await repo.appendMessages(session.id, (nextSequence) => [
         {
           sessionId: session.id,
           externalId: `${input.requestId}:user`,
-          sequence: maxSeq + 1,
+          sequence: nextSequence,
           role: 'user',
           source: 'gateway',
           model: input.model,
@@ -184,7 +183,7 @@ export function createChatService(deps: {
         {
           sessionId: session.id,
           externalId: `${input.requestId}:assistant`,
-          sequence: maxSeq + 2,
+          sequence: nextSequence + 1,
           role: 'assistant',
           source: 'gateway',
           model: input.model,
@@ -219,38 +218,39 @@ export function createChatService(deps: {
       const workspace = await resolvePersistWorkspace(user, input.workspaceId);
       const userContent = input.userMessage ? sanitizePersistedText(contentText(input.userMessage.content)) : undefined;
       const session = await loadOrCreateSession(workspace.id, input.sessionId, userContent ? conversationTitle(userContent) : undefined);
-      const maxSeq = (await repo.maxSequence(session.id))._max.sequence ?? -1;
-      let sequence = maxSeq + 1;
-      const rows: ChatMessageRow[] = [];
-      if (input.userMessage) {
+      await repo.appendMessages(session.id, (nextSequence) => {
+        let sequence = nextSequence;
+        const rows: ChatMessageRow[] = [];
+        if (input.userMessage) {
+          rows.push({
+            sessionId: session.id,
+            externalId: `${input.requestId}:user`,
+            sequence,
+            role: 'user',
+            source: 'gateway',
+            model: input.model,
+            requestId: input.requestId,
+            agentMode: input.agentMode,
+            agentRunId: input.agentRunId,
+            content: session.contentOptIn ? userContent : undefined,
+          });
+          sequence += 1;
+        }
         rows.push({
           sessionId: session.id,
-          externalId: `${input.requestId}:user`,
+          externalId: `${input.requestId}:error`,
           sequence,
-          role: 'user',
+          role: 'assistant',
           source: 'gateway',
           model: input.model,
           requestId: input.requestId,
           agentMode: input.agentMode,
           agentRunId: input.agentRunId,
-          content: session.contentOptIn ? userContent : undefined,
+          outcome: 'error' as const,
+          errorCode: input.errorCode,
         });
-        sequence += 1;
-      }
-      rows.push({
-        sessionId: session.id,
-        externalId: `${input.requestId}:error`,
-        sequence,
-        role: 'assistant',
-        source: 'gateway',
-        model: input.model,
-        requestId: input.requestId,
-        agentMode: input.agentMode,
-        agentRunId: input.agentRunId,
-        outcome: 'error' as const,
-        errorCode: input.errorCode,
+        return rows;
       });
-      await repo.upsertMessagesAtomic(session.id, rows);
     },
 
     async purgeExpired(olderThan: Date) {
