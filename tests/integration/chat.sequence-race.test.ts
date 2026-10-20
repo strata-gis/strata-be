@@ -79,10 +79,12 @@ async function expectGaplessLog(externalId: string, expectedRows: number) {
   const session = await loadSession(externalId);
   expect(session.messages.map((message) => message.sequence)).toEqual([...Array(expectedRows).keys()]);
   expect(session.messageCount).toBe(expectedRows);
-  // Each successful turn keeps its user and assistant rows adjacent.
+  // Each turn keeps its user row next to its assistant or error row.
   const sequenceByExternalId = new Map(session.messages.map((message) => [message.externalId, message.sequence]));
   for (const message of session.messages.filter((row) => row.externalId.endsWith(':user'))) {
-    expect(sequenceByExternalId.get(message.externalId.replace(/:user$/, ':assistant'))).toBe(message.sequence + 1);
+    const requestId = message.externalId.replace(/:user$/, '');
+    const reply = sequenceByExternalId.get(`${requestId}:assistant`) ?? sequenceByExternalId.get(`${requestId}:error`);
+    expect(reply).toBe(message.sequence + 1);
   }
 }
 
@@ -141,8 +143,8 @@ describe('concurrent gateway turns on one chat session', () => {
 
     const failures = prompts.filter((prompt) => prompt.startsWith('fail')).length;
     expect(responses.filter((res) => res.statusCode === 200)).toHaveLength(TURNS - failures);
-    // Seed turn (2 rows) + 2 rows per successful turn + 1 error row per failed turn.
-    const expectedRows = 2 + (TURNS - failures) * 2 + failures;
+    // Seed turn + 2 rows per turn: a failed turn stores its prompt beside the error row.
+    const expectedRows = 2 + TURNS * 2;
     await expectGaplessLog('existing-session', expectedRows);
     expect(await pageAllMessages('existing-session', 3)).toEqual([...Array(expectedRows).keys()]);
   });
