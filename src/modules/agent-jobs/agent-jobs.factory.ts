@@ -38,7 +38,7 @@ export function createAgentJobsModule(deps: {
   const repo = createAgentJobsRepository(deps.prisma);
   const lease = createAgentJobsLeaseRepository(deps.prisma);
   const recovery = createAgentJobsRecoveryRepository(deps.prisma);
-  const registry = createAgentRegistry(deps.definitions);
+  const registry = createAgentRegistry(deps.definitions, config.AGENT_JOBS_AGENTS);
   const dispatchPending = createAgentJobsDispatcher({ recovery, taskQueue: deps.taskQueue });
   const service = createAgentJobsService({ enabled: config.AGENT_JOBS_ENABLED, maxActivePerUser: config.AGENT_JOBS_MAX_ACTIVE_PER_USER,
     repo, lease, registry, pricingRepo: deps.pricingRepo, creditsService: deps.creditsService, dispatchPending });

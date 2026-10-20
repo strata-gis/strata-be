@@ -37,6 +37,8 @@ const EnvSchema = Type.Object({
   AGENT_JOBS_APPROVAL_TTL_SECONDS: Type.Integer({ default: 86400, minimum: 60 }),
   AGENT_JOBS_ARTIFACT_TTL_SECONDS: Type.Integer({ default: 604800, minimum: 60 }),
   AGENT_JOBS_LLM_TIMEOUT_MS: Type.Integer({ default: 60000, minimum: 1000 }),
+  // Comma-separated agent ids to expose (e.g. `screening_vincoli`); empty exposes every shipped agent.
+  AGENT_JOBS_AGENTS: Type.String({ default: '' }),
   CLOUD_TASKS_AGENT_QUEUE_NAME: Type.Optional(Type.String({ minLength: 1 })),
   // Development only: drain the local task queue on a timer so async jobs run under `npm run dev`.
   LOCAL_TASK_DRAIN_MS: Type.Integer({ default: 0, minimum: 0 }),
@@ -130,6 +132,7 @@ export function createConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     AGENT_JOBS_APPROVAL_TTL_SECONDS: env.AGENT_JOBS_APPROVAL_TTL_SECONDS,
     AGENT_JOBS_ARTIFACT_TTL_SECONDS: env.AGENT_JOBS_ARTIFACT_TTL_SECONDS,
     AGENT_JOBS_LLM_TIMEOUT_MS: env.AGENT_JOBS_LLM_TIMEOUT_MS,
+    AGENT_JOBS_AGENTS: env.AGENT_JOBS_AGENTS,
     CLOUD_TASKS_AGENT_QUEUE_NAME: env.CLOUD_TASKS_AGENT_QUEUE_NAME,
     LOCAL_TASK_DRAIN_MS: env.LOCAL_TASK_DRAIN_MS,
     DISCOVERY_ENABLED: env.DISCOVERY_ENABLED,
