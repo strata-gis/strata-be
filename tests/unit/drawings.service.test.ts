@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { notFound } from '../../src/core/errors.js';
 import type { UserContext } from '../../src/modules/auth/auth.types.js';
@@ -10,6 +9,7 @@ import type { DrawingRecord, DrawingsRepository } from '../../src/modules/drawin
 import { createDrawingsService } from '../../src/modules/drawings/drawings.service.js';
 import type { DrawingObjectStore } from '../../src/modules/drawings/drawings.storage.js';
 import type { TaskQueue } from '../../src/core/tasks.js';
+import { compressedObjectStreamPdf } from './drawings.pdf-fixture.js';
 
 const USER = { id: 'user_1', email: 'studio@example.com', role: 'USER', tier: 'PRO' } as UserContext;
 const PDF = Buffer.from(
@@ -193,9 +193,10 @@ describe('pdf page count', () => {
     expect(countPdfPages(Buffer.from('not a pdf'))).toBe(0);
   });
 
-  it('counts a page stored in a compressed PDF 1.7 stream', () => {
-    const compressed = readFileSync(new URL('../../../strata-fe/dataset/schede/scheda 704.pdf', import.meta.url));
-    expect(countPdfPages(compressed)).toBe(1);
+  it('counts pages stored only in a compressed PDF 1.7 object stream', () => {
+    const compressed = compressedObjectStreamPdf(2);
+    expect(compressed.includes('/Type/Page')).toBe(false);
+    expect(countPdfPages(compressed)).toBe(2);
   });
 });
 

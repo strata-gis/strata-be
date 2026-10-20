@@ -212,25 +212,45 @@ export function createChatService(deps: {
         errorCode: string;
         agentMode?: string;
         agentRunId?: string;
+        userMessage?: { content: string | unknown[] };
       },
     ): Promise<void> {
       const workspace = await resolvePersistWorkspace(user, input.workspaceId);
-      const session = await loadOrCreateSession(workspace.id, input.sessionId);
-      await repo.appendMessages(session.id, (nextSequence) => [
-        {
+      const userContent = input.userMessage ? sanitizePersistedText(contentText(input.userMessage.content)) : undefined;
+      const session = await loadOrCreateSession(workspace.id, input.sessionId, userContent ? conversationTitle(userContent) : undefined);
+      await repo.appendMessages(session.id, (nextSequence) => {
+        let sequence = nextSequence;
+        const rows: ChatMessageRow[] = [];
+        if (input.userMessage) {
+          rows.push({
+            sessionId: session.id,
+            externalId: `${input.requestId}:user`,
+            sequence,
+            role: 'user',
+            source: 'gateway',
+            model: input.model,
+            requestId: input.requestId,
+            agentMode: input.agentMode,
+            agentRunId: input.agentRunId,
+            content: session.contentOptIn ? userContent : undefined,
+          });
+          sequence += 1;
+        }
+        rows.push({
           sessionId: session.id,
           externalId: `${input.requestId}:error`,
-          sequence: nextSequence,
+          sequence,
           role: 'assistant',
           source: 'gateway',
           model: input.model,
           requestId: input.requestId,
           agentMode: input.agentMode,
           agentRunId: input.agentRunId,
-          outcome: 'error',
+          outcome: 'error' as const,
           errorCode: input.errorCode,
-        },
-      ]);
+        });
+        return rows;
+      });
     },
 
     async purgeExpired(olderThan: Date) {
