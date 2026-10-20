@@ -2,9 +2,13 @@
 
 Provider in-flight budget failures are `503 / managed_provider_busy`, with `recoverable`, `retry_after`, `request_id`, `limit_source` and `reason` preserved on HTTP and SSE. A user balance failure remains `402 / insufficient_credits`. Provider funding/key limits are non-recoverable `managed_provider_funding_required` errors for operators; never suggest a Strata top-up for them.
 
-PostgreSQL stores the cooldown per hashed provider credential. The database clock determines the remaining wait; concurrent failures can extend but never shorten it. Requests during the wait are rejected before reservations. Already in-flight requests may finish. Only the selected model is sent upstream. Empty failed streams release their hold; partial streams settle once and report an error, never a successful tool execution.
+PostgreSQL stores the cooldown per hashed provider credential. The database clock determines the remaining wait; concurrent failures can extend but never shorten it. An in-flight budget failure cools down for the provider's `Retry-After` (120 seconds when the header is absent) and stays recoverable. A provider funding or key-limit failure cools down for 15 minutes as `managed_provider_funding_required` with `recoverable: false`. Requests during either wait are rejected before credit reservations and before an upstream call. The five-minute balance check deletes only the funding cooldown when at least one reading exists and neither the account balance nor the key remainder is under its threshold ($10 and $5). A missing key limit is not treated as a low balance. The check never purchases credits. A low reading, or no reading at all, leaves the funding cooldown in place.
 
-Deploy both additive migrations in order. Rollback the application image if needed; leave the unused additive table in place. No user ledger adjustment is part of recovery.
+In-flight work also takes a PostgreSQL lease on the same credential digest, acquired before the credit hold and released on settle, release, or error. Opus has two slots and every other curated model shares eight. The pools are separate. A full pool returns `managed_provider_busy` with `retry_after` 15 and writes no hold. Leases expire after three minutes so a dead instance cannot keep a slot. Tool-bearing requests reserve and send at most 8192 output tokens; a text-only request keeps the selected model's ceiling.
+
+Already in-flight requests may finish. Only the selected model is sent upstream. Empty failed streams release their hold; partial streams settle once and report an error, never a successful tool execution.
+
+Deploy the additive migrations in order. Rollback the application image if needed; leave the unused additive tables in place. No user ledger adjustment is part of recovery.
 
 Run `node scripts/configure-provider-monitoring.mjs PROJECT REGION SERVICE GCLOUD_ACCOUNT` after deploying. It configures a five-minute read-only balance check and a Cloud Monitoring log alert. Existing notification channels are retained; a new policy opens incidents in the Cloud console until an operator attaches a destination. The script never prints credentials or purchases credits.
 

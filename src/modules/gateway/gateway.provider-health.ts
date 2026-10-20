@@ -3,6 +3,7 @@ export function createProviderHealthCheck(deps: {
   apiKey: string;
   log: (fields: Record<string, unknown>, message: string) => void;
   warn: (fields: Record<string, unknown>, message: string) => void;
+  clearFunding?: () => Promise<void>;
 }) {
   return async () => {
     if (!deps.apiKey) return;
@@ -19,8 +20,10 @@ export function createProviderHealthCheck(deps: {
         ? account.total_credits - account.total_usage : null;
       const remaining = key.limit_remaining ?? null;
       const low = (balance !== null && balance < 10) || (remaining !== null && remaining < 5);
+      const known = balance !== null || remaining !== null;
       (low ? deps.warn : deps.log)({ event: low ? 'managed_provider_balance_low' : 'managed_provider_balance',
         balanceUsd: balance, keyRemainingUsd: remaining }, 'Managed provider balance check');
+      if (known && !low) await deps.clearFunding?.();
     } catch (error) {
       deps.warn({ event: 'managed_provider_balance_check_failed', message: error instanceof Error ? error.message : 'Check failed' },
         'Unable to check managed provider budget');

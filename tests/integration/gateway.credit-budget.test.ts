@@ -40,7 +40,7 @@ describe('managed credit budget with real database', () => {
     const response = await request(stream);
     expect(response.statusCode, response.body).toBe(200);
     expect(calls).toHaveLength(before + 1);
-    expect(calls.at(-1)?.model).toBe('anthropic/claude-opus-4.7');
+    expect(calls.at(-1)?.model).toBe('anthropic/claude-sonnet-4.6');
     expect(calls.at(-1)?.maxTokens).toBeGreaterThan(1024);
     expect(calls.at(-1)?.maxTokens).toBeLessThan(32768);
     const balance = await prisma.creditBalance.findUniqueOrThrow({ where: { accountId } });

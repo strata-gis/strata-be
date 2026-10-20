@@ -24,7 +24,13 @@ export function estimateGatewayInputTokens(input: Pick<GatewayInput, 'system' | 
   return Math.max(1, Math.ceil(bytes / 4) + 512);
 }
 
+/** Tool rounds return a short call, not a 32k essay. The same ceiling is what OpenRouter reserves in-flight. */
+const TOOL_TURN_MAX_OUTPUT = 8_192;
+
 export function applyManagedLimits(input: GatewayInput, route: ManagedModelRoute): GatewayInput {
   const requested = input.max_tokens ?? 1024;
-  return { ...input, max_tokens: Math.min(requested, route.maxOutputTokens) };
+  const ceiling = (input.tools?.length ?? 0) > 0
+    ? Math.min(route.maxOutputTokens, TOOL_TURN_MAX_OUTPUT)
+    : route.maxOutputTokens;
+  return { ...input, max_tokens: Math.min(requested, ceiling) };
 }

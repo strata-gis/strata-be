@@ -13,6 +13,11 @@ describe('managed model routing', () => {
       candidateModels: ['anthropic/claude-sonnet-4.6'],
     });
     expect(resolveManagedModelRoute('ULTRA', 'managed-plan')).toMatchObject({
+      primaryModel: 'anthropic/claude-sonnet-4.6',
+      maxOutputTokens: 16_384,
+    });
+    expect(resolveManagedModelRoute('ENTERPRISE', 'managed-plan').primaryModel).toBe('anthropic/claude-sonnet-4.6');
+    expect(resolveManagedModelRoute('ULTRA', 'anthropic/claude-opus-4.7')).toMatchObject({
       primaryModel: 'anthropic/claude-opus-4.7',
       maxOutputTokens: 32_768,
     });

@@ -9,8 +9,8 @@ describe('managed provider balance monitoring', () => {
     const fetchMock = vi.fn().mockResolvedValueOnce(Response.json({ data: { total_credits: credits, total_usage: usage } }))
       .mockResolvedValueOnce(Response.json({ data: { limit_remaining: remaining } }));
     vi.stubGlobal('fetch', fetchMock);
-    const log = vi.fn(), warn = vi.fn();
-    await createProviderHealthCheck({ apiKey: 'synthetic', log, warn })();
+    const log = vi.fn(), warn = vi.fn(), clearFunding = vi.fn(async () => undefined);
+    await createProviderHealthCheck({ apiKey: 'synthetic', log, warn, clearFunding })();
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
       'https://openrouter.ai/api/v1/credits', 'https://openrouter.ai/api/v1/key',
     ]);
@@ -18,6 +18,8 @@ describe('managed provider balance monitoring', () => {
       event: low ? 'managed_provider_balance_low' : 'managed_provider_balance', balanceUsd: credits! - usage!,
     }), expect.any(String));
     expect(low ? log : warn).not.toHaveBeenCalled();
+    if (low) expect(clearFunding).not.toHaveBeenCalled();
+    else expect(clearFunding).toHaveBeenCalledTimes(1);
   });
   it('alerts and lets the scheduler retry a failed check', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('', { status: 503 })));

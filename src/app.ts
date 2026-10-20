@@ -1,6 +1,8 @@
 import { createProviderHealthCheck } from './modules/gateway/gateway.provider-health.js';
 import { createProviderCooldownRepository } from './modules/gateway/gateway.cooldown.repository.js';
-import { createProviderCooldownService } from './modules/gateway/gateway.cooldown.service.js';
+import { createProviderCooldownService, managedProviderKey } from './modules/gateway/gateway.cooldown.service.js';
+import { createProviderLeaseRepository } from './modules/gateway/gateway.lease.repository.js';
+import { createProviderLeaseService } from './modules/gateway/gateway.lease.service.js';
 import Fastify, { type FastifyInstance } from 'fastify';
 import jwt from '@fastify/jwt';
 import formbody from '@fastify/formbody';
@@ -273,9 +275,12 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
     authorize: authorizeWorkspace,
     upsertInbox: (input) => workspacesRepository.upsertWorkspace(input),
   });
+  const providerApiKey = config.OPENROUTER_API_KEY ?? '';
+  const cooldownRepository = createProviderCooldownRepository(prisma);
   const gatewayService = createGatewayService({
-    cooldown: createProviderCooldownService({ repository: createProviderCooldownRepository(prisma),
-      apiKey: config.OPENROUTER_API_KEY ?? '', alert: (fields, message) => app.log.error(fields, message) }),
+    cooldown: createProviderCooldownService({ repository: cooldownRepository,
+      apiKey: providerApiKey, alert: (fields, message) => app.log.error(fields, message) }),
+    leases: createProviderLeaseService({ repository: createProviderLeaseRepository(prisma), apiKey: providerApiKey }),
     creditsService,
     featureFlagsService,
     rateLimitRepository,
@@ -466,8 +471,9 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
       processIndexPurge: indexService.processPurgeTask,
       processGisRun: publicApiService.processGisRun,
       runPricingSync: pricingSyncService.run,
-      runProviderHealth: createProviderHealthCheck({ apiKey: config.OPENROUTER_API_KEY ?? '',
-        log: (fields, message) => app.log.info(fields, message), warn: (fields, message) => app.log.error(fields, message) }),
+      runProviderHealth: createProviderHealthCheck({ apiKey: providerApiKey,
+        log: (fields, message) => app.log.info(fields, message), warn: (fields, message) => app.log.error(fields, message),
+        clearFunding: () => cooldownRepository.clearFunding(managedProviderKey(providerApiKey)) }),
       processDataHubExtract: dataHubService.processExtract,
       processDataHubHarvest: harvestService.processHarvest,
       processDiscoveryPack: discoveryService.processPack,

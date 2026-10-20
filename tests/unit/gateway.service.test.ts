@@ -11,17 +11,25 @@ const user = {
   status: 'ACTIVE',
 } as UserContext;
 
-function makeGatewayService(provider: GatewayProviderAdapter, allowedTools: string[] = [], allowedModels: string[] = ['managed-plan', 'google/gemini-3.5-flash']) {
+function makeGatewayService(
+  provider: GatewayProviderAdapter,
+  allowedTools: string[] = [],
+  allowedModels: string[] = ['managed-plan', 'google/gemini-3.5-flash'],
+  extra: { cooldown?: { check: () => Promise<void>; record: (error: unknown) => Promise<void> }; leases?: { acquire: (model: string, requestId: string) => Promise<void>; release: (requestId: string) => Promise<void> }; hold?: ReturnType<typeof vi.fn> } = {},
+) {
   const release = vi.fn(async () => undefined);
   const quoteCredits = vi.fn(async () => 10);
+  const hold = extra.hold ?? vi.fn(async () => 'hold_1');
   const authorizeWorkspace = vi.fn(async () => ({ role: 'owner', workspace: { id: 'ws_1' } })) as never;
   const service = createGatewayService({
     provider,
+    cooldown: extra.cooldown,
+    leases: extra.leases,
     creditsService: {
       resolveAccountId: vi.fn(async () => 'account_1'),
       affordableOutputTokens: vi.fn(async (_account: string, _model: string, _input: number, requested: number) => requested),
       quoteCredits,
-      hold: vi.fn(async () => 'hold_1'),
+      hold,
       release,
       settle: vi.fn(async () => undefined),
     } as never,
@@ -40,7 +48,7 @@ function makeGatewayService(provider: GatewayProviderAdapter, allowedTools: stri
     },
     authorizeWorkspace,
   });
-  return { service, release, quoteCredits, authorizeWorkspace };
+  return { service, release, quoteCredits, authorizeWorkspace, hold };
 }
 
 describe('gateway service streaming', () => {
@@ -75,7 +83,7 @@ describe('gateway service streaming', () => {
     expect(release).toHaveBeenCalledWith('hold_1');
   });
 
-  it('caps managed tool agents at the curated Lite output budget', async () => {
+  it('caps a tool turn below the curated text ceiling', async () => {
     const complete = vi.fn(async () => ({ text: 'ok', provider: 'test', model: 'managed-plan', usage: { input_tokens: 1, output_tokens: 1 } }));
     const provider: GatewayProviderAdapter = { complete };
     const { service } = makeGatewayService(provider, ['read_file']);
@@ -88,7 +96,73 @@ describe('gateway service streaming', () => {
       max_tokens: 99_999,
     });
 
-    expect(complete).toHaveBeenCalledWith(expect.objectContaining({ maxTokens: 16_384 }));
+    expect(complete).toHaveBeenCalledWith(expect.objectContaining({ maxTokens: 8_192 }));
+  });
+
+  it('keeps a text-only Pro request at the model ceiling and caps the same model when tools are present', async () => {
+    const complete = vi.fn(async ({ model }: { model: string }) => ({ text: 'ok', provider: 'test', model, usage: { input_tokens: 1, output_tokens: 1 } }));
+    const { service } = makeGatewayService({ complete }, ['read_file'], ['anthropic/claude-opus-4.7']);
+    const proUser = { ...user, tier: 'ENTERPRISE' } as UserContext;
+    const withTools = await service.prepare(proUser, {
+      model: 'anthropic/claude-opus-4.7',
+      stream: false,
+      messages: [{ role: 'user', content: 'inspect the layer' }],
+      tools: [{ name: 'read_file' }],
+      max_tokens: 32_768,
+    });
+    expect(complete).toHaveBeenLastCalledWith(expect.objectContaining({ model: 'anthropic/claude-opus-4.7', maxTokens: 8_192 }));
+    await withTools.release();
+
+    const textOnly = await service.prepare(proUser, {
+      model: 'anthropic/claude-opus-4.7',
+      stream: false,
+      messages: [{ role: 'user', content: 'inspect the layer' }],
+      max_tokens: 32_768,
+    });
+    expect(complete).toHaveBeenLastCalledWith(expect.objectContaining({ model: 'anthropic/claude-opus-4.7', maxTokens: 32_768 }));
+    await textOnly.release();
+  });
+
+  it('does not reserve credits when the provider funding cooldown is already active', async () => {
+    const complete = vi.fn();
+    const hold = vi.fn(async () => 'hold_1');
+    const { service } = makeGatewayService({ complete }, [], ['managed-plan', 'google/gemini-3.5-flash'], {
+      hold,
+      cooldown: {
+        check: async () => {
+          throw Object.assign(createAppError({
+            code: 'managed_provider_funding_required', statusCode: 503,
+            message: 'The managed AI provider account requires operator attention. This is unrelated to your Strata credits.',
+          }), { recoverable: false });
+        },
+        record: async () => undefined,
+      },
+    });
+    await expect(service.prepare(user, {
+      model: 'managed-plan', stream: false, messages: [{ role: 'user', content: 'hello' }],
+    })).rejects.toMatchObject({ code: 'managed_provider_funding_required', recoverable: false });
+    expect(hold).not.toHaveBeenCalled();
+    expect(complete).not.toHaveBeenCalled();
+  });
+
+  it('releases the in-flight slot when the provider call fails and when the turn settles', async () => {
+    const releaseSlot = vi.fn(async () => undefined);
+    const { service } = makeGatewayService({
+      complete: async () => { throw new Error('upstream down'); },
+    }, [], ['managed-plan', 'google/gemini-3.5-flash'], { leases: { acquire: vi.fn(async () => undefined), release: releaseSlot } });
+    await expect(service.prepare(user, {
+      model: 'managed-plan', stream: false, messages: [{ role: 'user', content: 'hello' }],
+    })).rejects.toThrow('upstream down');
+    expect(releaseSlot).toHaveBeenCalledTimes(1);
+
+    const { service: ok } = makeGatewayService({
+      complete: async ({ model }) => ({ text: 'ok', provider: 'test', model, usage: { input_tokens: 1, output_tokens: 1 } }),
+    }, [], ['managed-plan', 'google/gemini-3.5-flash'], { leases: { acquire: vi.fn(async () => undefined), release: releaseSlot } });
+    const started = await ok.prepare(user, {
+      model: 'managed-plan', stream: false, messages: [{ role: 'user', content: 'hello' }],
+    });
+    await started.settle();
+    expect(releaseSlot).toHaveBeenCalledTimes(2);
   });
 
   it('keeps manually selected Lite, Standard, and Pro profiles for authorization, pricing, and runtime ceilings', async () => {

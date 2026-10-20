@@ -108,8 +108,9 @@ export function curatedChatModelsForTier(tier: Tier): string[] {
 /** The managed alias is deliberately tier-sensitive and cannot be overridden by environment. */
 export function managedPlanModelForTier(tier: Tier): string {
   if (tier === 'FREE') return 'google/gemini-3.5-flash';
-  if (tier === 'PRO') return 'anthropic/claude-sonnet-4.6';
-  return 'anthropic/claude-opus-4.7';
+  // Opus stays available as an explicit Pro selection. The alias uses Standard so a long tool
+  // session does not reserve a frontier model's in-flight budget by default.
+  return 'anthropic/claude-sonnet-4.6';
 }
 
 export function maxOutputTokensForModel(modelId: string): number | undefined {

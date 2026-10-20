@@ -18,6 +18,11 @@ export function createProviderCooldownRepository(prisma: Database) {
           "until" = GREATEST("managed_provider_cooldowns"."until", EXCLUDED."until"),
           "limitSource" = EXCLUDED."limitSource", "reason" = EXCLUDED."reason", "updatedAt" = CURRENT_TIMESTAMP`;
     },
+    async clearFunding(key: string) {
+      await prisma.$executeRaw`
+        DELETE FROM "managed_provider_cooldowns"
+        WHERE "key" = ${key} AND "reason" = 'provider_funding_required'`;
+    },
   };
 }
 export type ProviderCooldownRepository = ReturnType<typeof createProviderCooldownRepository>;
