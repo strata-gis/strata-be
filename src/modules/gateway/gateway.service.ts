@@ -79,6 +79,19 @@ function applyManagedLimits(input: GatewayInput, route: ManagedModelRoute): Gate
   return { ...input, max_tokens: Math.min(requested, route.maxOutputTokens) };
 }
 
+function providerInput(route: ManagedModelRoute, input: GatewayInput, outputTokens: number, signal?: AbortSignal) {
+  return {
+    model: route.primaryModel,
+    fallbackModels: route.candidateModels,
+    messages: input.messages,
+    system: input.system,
+    tools: input.tools,
+    maxTokens: outputTokens,
+    sessionId: input.session_id,
+    signal,
+  };
+}
+
 export function createGatewayService(deps: {
   cooldown?: ProviderCooldownService;
   creditsService: CreditsService;
@@ -205,22 +218,14 @@ export function createGatewayService(deps: {
   }
 
   return {
-    async prepare(user: UserContext, input: GatewayInput): Promise<GatewayResult> {
+    async prepare(user: UserContext, input: GatewayInput, signal?: AbortSignal): Promise<GatewayResult> {
       const route = resolveManagedModelRoute(user.tier, input.model || 'managed-plan');
       const normalizedInput = applyManagedLimits({ ...input, messages: normalizeGatewayMessages(input.messages) }, route);
       const started = await startRequest(user, normalizedInput);
 
       try {
         await deps.cooldown?.check();
-        const completion = await provider.complete({
-          model: started.route.primaryModel,
-          fallbackModels: started.route.candidateModels,
-          messages: normalizedInput.messages,
-          system: normalizedInput.system,
-          tools: normalizedInput.tools,
-          maxTokens: started.outputTokens,
-          sessionId: normalizedInput.session_id,
-        });
+        const completion = await provider.complete(providerInput(started.route, normalizedInput, started.outputTokens, signal));
         return {
           requestId: started.requestId,
           text: completion.text,
@@ -234,16 +239,17 @@ export function createGatewayService(deps: {
       }
     },
 
-    async prepareStream(user: UserContext, input: GatewayInput): Promise<GatewayStreamResult> {
+    async prepareStream(user: UserContext, input: GatewayInput, signal?: AbortSignal): Promise<GatewayStreamResult> {
       const route = resolveManagedModelRoute(user.tier, input.model || 'managed-plan');
       const normalizedInput = applyManagedLimits({ ...input, messages: normalizeGatewayMessages(input.messages) }, route);
       const started = await startRequest(user, normalizedInput);
       try {
         await deps.cooldown?.check();
+        const request = providerInput(started.route, normalizedInput, started.outputTokens, signal);
         const stream = provider.stream
-          ? provider.stream({ model: started.route.primaryModel, fallbackModels: started.route.candidateModels, messages: normalizedInput.messages, system: normalizedInput.system, tools: normalizedInput.tools, maxTokens: started.outputTokens, sessionId: normalizedInput.session_id })
+          ? provider.stream(request)
           : (async function* fallback() {
-              const completion = await provider.complete({ model: started.route.primaryModel, fallbackModels: started.route.candidateModels, messages: normalizedInput.messages, system: normalizedInput.system, tools: normalizedInput.tools, maxTokens: started.outputTokens, sessionId: normalizedInput.session_id });
+              const completion = await provider.complete(request);
               yield { text: completion.text, provider: completion.provider, model: completion.model };
               yield { provider: completion.provider, model: completion.model, usage: completion.usage };
             })();

@@ -70,4 +70,33 @@ describe('gateway.telemetry persist', () => {
     expect(recordGatewayTurn).not.toHaveBeenCalled();
     expect(recordErrorTurn).not.toHaveBeenCalled();
   });
+
+  it('forwards the last user prompt when an error turn is persisted', async () => {
+    const recordErrorTurn = vi.fn().mockResolvedValue(undefined);
+    const telemetry = createGatewayTelemetry({
+      eventsService: { ingest: vi.fn().mockResolvedValue(undefined) },
+      chatService: { recordGatewayTurn: vi.fn(), recordErrorTurn },
+    });
+    await telemetry.persistError(
+      user,
+      {
+        model: 'anthropic/claude-opus-4.7',
+        stream: true,
+        session_id: 'desktop-err',
+        messages: [
+          { role: 'user', content: 'first' },
+          { role: 'assistant', content: 'earlier' },
+          { role: 'user', content: 'Select the forest polygons' },
+        ],
+      },
+      'req-err',
+      'managed_provider_funding_required',
+    );
+    expect(recordErrorTurn).toHaveBeenCalledWith(user, expect.objectContaining({
+      sessionId: 'desktop-err',
+      requestId: 'req-err',
+      errorCode: 'managed_provider_funding_required',
+      userMessage: { role: 'user', content: 'Select the forest polygons' },
+    }));
+  });
 });

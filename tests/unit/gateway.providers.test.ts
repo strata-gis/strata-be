@@ -284,4 +284,59 @@ describe('managed gateway provider adapter', () => {
       retryAfter: 120,
     });
   });
+
+  it('aborts the OpenRouter fetch when the caller signal aborts before any token', async () => {
+    const fetchMock = vi.fn((_url: string, init: RequestInit) => new Promise<Response>((_resolve, reject) => {
+      init.signal?.addEventListener('abort', () => {
+        reject(new DOMException('The operation was aborted', 'AbortError'));
+      });
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+    const adapter = createManagedProviderAdapter({ ...baseConfig, OPENROUTER_API_KEY: 'sk-or-test' });
+    const controller = new AbortController();
+    const pending = adapter.complete({ ...input('anthropic/claude-opus-4.7'), signal: controller.signal });
+    controller.abort('client_disconnected');
+
+    await expect(pending).rejects.toMatchObject({ code: 'client_disconnected', statusCode: 499 });
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(init.signal).toBe(controller.signal);
+  });
+
+  it('maps an upstream deadline abort to upstream_timeout', async () => {
+    const fetchMock = vi.fn((_url: string, init: RequestInit) => new Promise<Response>((_resolve, reject) => {
+      init.signal?.addEventListener('abort', () => {
+        reject(new DOMException('The operation was aborted due to timeout', 'TimeoutError'));
+      });
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+    const adapter = createManagedProviderAdapter({ ...baseConfig, OPENROUTER_API_KEY: 'sk-or-test' });
+    const controller = new AbortController();
+    const pending = adapter.complete({ ...input('anthropic/claude-opus-4.7'), signal: controller.signal });
+    controller.abort(new DOMException('The operation was aborted due to timeout', 'TimeoutError'));
+
+    await expect(pending).rejects.toMatchObject({ code: 'upstream_timeout', statusCode: 504 });
+  });
+
+  it('marks a mid-stream abort as partial output and does not invent a completion', async () => {
+    const encoder = new TextEncoder();
+    const fetchMock = vi.fn((_url: string, init: RequestInit) => {
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"partial"}}]}\n\n'));
+          init.signal?.addEventListener('abort', () => {
+            controller.error(new DOMException('The operation was aborted', 'AbortError'));
+          });
+        },
+      });
+      return Promise.resolve(new Response(stream, { status: 200, headers: { 'content-type': 'text/event-stream' } }));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const adapter = createManagedProviderAdapter({ ...baseConfig, OPENROUTER_API_KEY: 'sk-or-test' });
+    const controller = new AbortController();
+    const iterator = adapter.stream!({ ...input('anthropic/claude-opus-4.7'), signal: controller.signal })[Symbol.asyncIterator]();
+    await expect(iterator.next()).resolves.toMatchObject({ value: { text: 'partial' } });
+    controller.abort('client_disconnected');
+
+    await expect(iterator.next()).rejects.toMatchObject({ code: 'client_disconnected', statusCode: 499, partialOutput: true });
+  });
 });

@@ -122,6 +122,7 @@ export function createGatewayTelemetry(deps: {
         errorCode,
         agentMode: input.agent_mode ?? input.agentMode,
         agentRunId: input.agentRunId,
+        ...(input.messages.length > 0 ? { userMessage: lastUserMessage(input) } : {}),
       }).catch(() => undefined);
     },
   };

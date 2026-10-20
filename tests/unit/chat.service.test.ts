@@ -238,4 +238,66 @@ describe('chat.service', () => {
     expect(rows[1].content).toContain('[geometry redacted]');
     expect(rows[1].content).not.toContain('POINT(');
   });
+
+  it('stores the user prompt beside an error turn when content is opted in', async () => {
+    const repo = createRepo({
+      findSessionByExternalId: vi.fn().mockResolvedValue(null),
+      upsertSession: vi.fn().mockResolvedValue(inboxSession),
+    });
+    const service = createService(repo);
+    await service.recordErrorTurn(freeUser, {
+      sessionId: 'desktop-err',
+      requestId: 'req-err',
+      model: 'anthropic/claude-opus-4.7',
+      errorCode: 'managed_provider_funding_required',
+      userMessage: { content: 'Select the forest polygons' },
+    });
+    const rows = (repo.upsertMessagesAtomic as ReturnType<typeof vi.fn>).mock.calls[0][1];
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatchObject({ role: 'user', externalId: 'req-err:user', content: 'Select the forest polygons' });
+    expect(rows[1]).toMatchObject({
+      role: 'assistant',
+      externalId: 'req-err:error',
+      outcome: 'error',
+      errorCode: 'managed_provider_funding_required',
+    });
+  });
+
+  it('keeps the user row but omits its text when content is not opted in', async () => {
+    const repo = createRepo();
+    const service = createService(repo);
+    await service.recordErrorTurn(freeUser, {
+      sessionId: 'chat-1',
+      requestId: 'req-private',
+      model: 'anthropic/claude-opus-4.7',
+      errorCode: 'managed_provider_busy',
+      userMessage: { content: 'private prompt' },
+    });
+    const rows = (repo.upsertMessagesAtomic as ReturnType<typeof vi.fn>).mock.calls[0][1];
+    expect(rows[0]).toMatchObject({ role: 'user', content: undefined });
+    expect(JSON.stringify(rows)).not.toContain('private prompt');
+    expect(rows[1]).toMatchObject({ outcome: 'error', errorCode: 'managed_provider_busy' });
+  });
+
+  it('redacts geometry and images on an error turn', async () => {
+    const repo = createRepo({
+      findSessionByExternalId: vi.fn().mockResolvedValue(null),
+      upsertSession: vi.fn().mockResolvedValue(inboxSession),
+    });
+    const service = createService(repo);
+    await service.recordErrorTurn(freeUser, {
+      sessionId: 'desktop-redact',
+      requestId: 'req-redact',
+      model: 'anthropic/claude-opus-4.7',
+      errorCode: 'client_disconnected',
+      userMessage: {
+        content: 'Clip POLYGON((0 0,1 1,0 1,0 0)) data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB',
+      },
+    });
+    const rows = (repo.upsertMessagesAtomic as ReturnType<typeof vi.fn>).mock.calls[0][1];
+    expect(rows[0].content).toContain('[geometry redacted]');
+    expect(rows[0].content).toContain('[image omitted]');
+    expect(rows[0].content).not.toContain('POLYGON');
+    expect(rows[0].content).not.toContain('base64');
+  });
 });

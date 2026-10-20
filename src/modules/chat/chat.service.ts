@@ -213,26 +213,44 @@ export function createChatService(deps: {
         errorCode: string;
         agentMode?: string;
         agentRunId?: string;
+        userMessage?: { content: string | unknown[] };
       },
     ): Promise<void> {
       const workspace = await resolvePersistWorkspace(user, input.workspaceId);
-      const session = await loadOrCreateSession(workspace.id, input.sessionId);
+      const userContent = input.userMessage ? sanitizePersistedText(contentText(input.userMessage.content)) : undefined;
+      const session = await loadOrCreateSession(workspace.id, input.sessionId, userContent ? conversationTitle(userContent) : undefined);
       const maxSeq = (await repo.maxSequence(session.id))._max.sequence ?? -1;
-      await repo.upsertMessagesAtomic(session.id, [
-        {
+      let sequence = maxSeq + 1;
+      const rows: ChatMessageRow[] = [];
+      if (input.userMessage) {
+        rows.push({
           sessionId: session.id,
-          externalId: `${input.requestId}:error`,
-          sequence: maxSeq + 1,
-          role: 'assistant',
+          externalId: `${input.requestId}:user`,
+          sequence,
+          role: 'user',
           source: 'gateway',
           model: input.model,
           requestId: input.requestId,
           agentMode: input.agentMode,
           agentRunId: input.agentRunId,
-          outcome: 'error',
-          errorCode: input.errorCode,
-        },
-      ]);
+          content: session.contentOptIn ? userContent : undefined,
+        });
+        sequence += 1;
+      }
+      rows.push({
+        sessionId: session.id,
+        externalId: `${input.requestId}:error`,
+        sequence,
+        role: 'assistant',
+        source: 'gateway',
+        model: input.model,
+        requestId: input.requestId,
+        agentMode: input.agentMode,
+        agentRunId: input.agentRunId,
+        outcome: 'error' as const,
+        errorCode: input.errorCode,
+      });
+      await repo.upsertMessagesAtomic(session.id, rows);
     },
 
     async purgeExpired(olderThan: Date) {
