@@ -53,7 +53,7 @@ describe('agent jobs through the desktop chat (MCP)', () => {
     expect(tools.get('mcp__strata-agents__agent_job_approve')).toBe(true);
     expect(tools.get('mcp__strata-agents__agent_job_status')).toBe(false);
     expect(tools.get('mcp__strata-agents__agent_job_result')).toBe(false);
-    expect(policy.toolCatalogVersion).toBe(11);
+    expect(policy.toolCatalogVersion).toBe(12);
   });
 
   it('starts, follows, approves and collects a job the way the model would', async () => {
