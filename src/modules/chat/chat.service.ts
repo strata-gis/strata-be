@@ -166,13 +166,12 @@ export function createChatService(deps: {
       const workspace = await resolvePersistWorkspace(user, input.workspaceId);
       const userContent = sanitizePersistedText(contentText(input.userMessage.content));
       const session = await loadOrCreateSession(workspace.id, input.sessionId, userContent ? conversationTitle(userContent) : undefined);
-      const maxSeq = (await repo.maxSequence(session.id))._max.sequence ?? -1;
       const toolCalls = extractToolCallsFromRaw(input.completion.raw);
-      await repo.upsertMessagesAtomic(session.id, [
+      await repo.appendMessages(session.id, (nextSequence) => [
         {
           sessionId: session.id,
           externalId: `${input.requestId}:user`,
-          sequence: maxSeq + 1,
+          sequence: nextSequence,
           role: 'user',
           source: 'gateway',
           model: input.model,
@@ -184,7 +183,7 @@ export function createChatService(deps: {
         {
           sessionId: session.id,
           externalId: `${input.requestId}:assistant`,
-          sequence: maxSeq + 2,
+          sequence: nextSequence + 1,
           role: 'assistant',
           source: 'gateway',
           model: input.model,
@@ -217,12 +216,11 @@ export function createChatService(deps: {
     ): Promise<void> {
       const workspace = await resolvePersistWorkspace(user, input.workspaceId);
       const session = await loadOrCreateSession(workspace.id, input.sessionId);
-      const maxSeq = (await repo.maxSequence(session.id))._max.sequence ?? -1;
-      await repo.upsertMessagesAtomic(session.id, [
+      await repo.appendMessages(session.id, (nextSequence) => [
         {
           sessionId: session.id,
           externalId: `${input.requestId}:error`,
-          sequence: maxSeq + 1,
+          sequence: nextSequence,
           role: 'assistant',
           source: 'gateway',
           model: input.model,

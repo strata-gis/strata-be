@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createChatService } from '../../src/modules/chat/chat.service.js';
-import type { ChatRepository } from '../../src/modules/chat/chat.repository.js';
+import type { ChatMessageRow, ChatRepository } from '../../src/modules/chat/chat.repository.js';
 import type { WorkspaceAuthorizer } from '../../src/modules/workspaces/workspaces.authorizer.js';
 import type { UserContext } from '../../src/modules/auth/auth.types.js';
 
@@ -48,11 +48,11 @@ function createRepo(overrides: Partial<ChatRepository> = {}): ChatRepository {
       updatedAt: new Date('2026-01-02T00:00:00.000Z'),
     })),
     upsertMessagesAtomic: vi.fn().mockResolvedValue(undefined),
+    appendMessages: vi.fn().mockResolvedValue(undefined),
     findMessageByExternalId: vi.fn().mockResolvedValue(null),
     findMessagesByExternalIds: vi.fn().mockResolvedValue([]),
     listMessages: vi.fn().mockResolvedValue([]),
     countMessages: vi.fn().mockResolvedValue(0),
-    maxSequence: vi.fn().mockResolvedValue({ _max: { sequence: null } }),
     syncMessageCount: vi.fn().mockResolvedValue(session),
     findSessionById: vi.fn().mockResolvedValue(null),
     findAccessibleSession: vi.fn().mockResolvedValue(null),
@@ -61,6 +61,12 @@ function createRepo(overrides: Partial<ChatRepository> = {}): ChatRepository {
     deleteSessionsOlderThan: vi.fn().mockResolvedValue({ count: 0 }),
     ...overrides,
   };
+}
+
+// Rows the service asked the repository to append, numbered from nextSequence.
+function appendedRows(repo: ChatRepository, nextSequence = 0): ChatMessageRow[] {
+  const [, buildRows] = vi.mocked(repo.appendMessages).mock.calls[0];
+  return buildRows(nextSequence);
 }
 
 function createAuthorize(): WorkspaceAuthorizer {
@@ -208,7 +214,7 @@ describe('chat.service', () => {
       title: 'Where is the park?',
       contentOptIn: true,
     }));
-    const rows = (repo.upsertMessagesAtomic as ReturnType<typeof vi.fn>).mock.calls[0][1];
+    const rows = appendedRows(repo);
     expect(rows).toHaveLength(2);
     expect(rows[0]).toMatchObject({ role: 'user', content: 'Where is the park?' });
     expect(rows[1]).toMatchObject({ role: 'assistant', content: 'North of the river.', outcome: 'ok' });
@@ -230,12 +236,57 @@ describe('chat.service', () => {
       },
       completion: { text: 'done POINT(9 45)', usage: { input_tokens: 1, output_tokens: 1 } },
     });
-    const rows = (repo.upsertMessagesAtomic as ReturnType<typeof vi.fn>).mock.calls[0][1];
+    const rows = appendedRows(repo);
     expect(rows[0].content).toContain('[geometry redacted]');
     expect(rows[0].content).toContain('[image omitted]');
     expect(rows[0].content).not.toContain('POLYGON');
     expect(rows[0].content).not.toContain('base64');
     expect(rows[1].content).toContain('[geometry redacted]');
     expect(rows[1].content).not.toContain('POINT(');
+  });
+
+  it('numbers a gateway turn from the sequence the repository assigns', async () => {
+    const repo = createRepo({
+      findSessionByExternalId: vi.fn().mockResolvedValue(inboxSession),
+    });
+    const service = createService(repo);
+    await service.recordGatewayTurn(freeUser, {
+      sessionId: 'desktop-1',
+      requestId: 'req-3',
+      model: 'managed-plan',
+      provider: 'fake',
+      userMessage: { content: 'Next question' },
+      completion: { text: 'Next answer', usage: { input_tokens: 1, output_tokens: 1 } },
+    });
+    expect(repo.appendMessages).toHaveBeenCalledWith('session-internal', expect.any(Function));
+    expect(repo.upsertMessagesAtomic).not.toHaveBeenCalled();
+    expect(appendedRows(repo, 5).map((row) => [row.externalId, row.sequence])).toEqual([
+      ['req-3:user', 5],
+      ['req-3:assistant', 6],
+    ]);
+  });
+
+  it('appends a failed gateway turn as one error row', async () => {
+    const repo = createRepo({
+      findSessionByExternalId: vi.fn().mockResolvedValue(inboxSession),
+    });
+    const service = createService(repo);
+    await service.recordErrorTurn(freeUser, {
+      sessionId: 'desktop-1',
+      requestId: 'req-4',
+      model: 'managed-plan',
+      errorCode: 'internal_error',
+    });
+    expect(repo.upsertMessagesAtomic).not.toHaveBeenCalled();
+    expect(appendedRows(repo, 3)).toEqual([
+      expect.objectContaining({
+        sessionId: 'session-internal',
+        externalId: 'req-4:error',
+        sequence: 3,
+        role: 'assistant',
+        outcome: 'error',
+        errorCode: 'internal_error',
+      }),
+    ]);
   });
 });
