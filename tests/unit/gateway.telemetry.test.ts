@@ -47,6 +47,33 @@ describe('gateway.telemetry persist', () => {
     }));
   });
 
+  it('keys success and error turns by conversation, not by desktop launch', async () => {
+    const recordGatewayTurn = vi.fn().mockResolvedValue(undefined);
+    const recordErrorTurn = vi.fn().mockResolvedValue(undefined);
+    const ingest = vi.fn().mockResolvedValue(undefined);
+    const telemetry = createGatewayTelemetry({ eventsService: { ingest }, chatService: { recordGatewayTurn, recordErrorTurn } });
+    const input = {
+      model: 'managed-plan',
+      stream: false,
+      agentClientSessionId: 'launch-uuid',
+      session_id: 'strata:epoch:conversation-a',
+      messages: [{ role: 'user', content: 'hello' }],
+    };
+    const completion = { text: 'ok', provider: 'fake', model: 'google/gemini-3.5-flash', usage: { input_tokens: 1, output_tokens: 2 } };
+    const route = { requestedModel: 'managed-plan', primaryModel: completion.model, candidateModels: [completion.model], maxOutputTokens: 1024 };
+
+    await telemetry.persist(user, input, 'req-3', Date.now(), completion);
+    await telemetry.persistError(user, input, 'req-4', 'internal_error');
+    await telemetry.emit(user, input, route, 'req-3', completion, Date.now(), 'ok');
+
+    expect(recordGatewayTurn).toHaveBeenCalledWith(user, expect.objectContaining({ sessionId: 'strata:epoch:conversation-a' }));
+    expect(recordErrorTurn).toHaveBeenCalledWith(user, expect.objectContaining({ sessionId: 'strata:epoch:conversation-a' }));
+    expect(ingest.mock.calls[0]?.[1]?.[0]?.metadata).toMatchObject({
+      sessionExternalId: 'strata:epoch:conversation-a',
+      agentClientSessionId: 'launch-uuid',
+    });
+  });
+
   it('does not write when persist is false', async () => {
     const recordGatewayTurn = vi.fn();
     const recordErrorTurn = vi.fn();

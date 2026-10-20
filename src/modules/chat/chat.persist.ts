@@ -8,13 +8,17 @@ const WKT_SRID_PATTERN = /\bSRID=\d+;/gi;
 const IMAGE_DATA_URL_PATTERN = /data:image\/[a-zA-Z0+.-]+;base64,[A-Za-z0-9+/=\s]+/g;
 const LONG_BASE64_PATTERN = /(?:[A-Za-z0-9+/]{80,}={0,2})/g;
 
+// Most specific key first: the explicit cloud-sync sessionId, then the
+// per-conversation session_id, then agentClientSessionId. Strata Desktop sends
+// one agentClientSessionId per app launch, shared by every conversation, so it
+// is only a fallback for clients that send nothing narrower.
 export function resolvePersistSessionId(input: {
   sessionId?: string;
   agentClientSessionId?: string;
   session_id?: string;
   requestId: string;
 }): string {
-  return input.sessionId || input.agentClientSessionId || input.session_id || `req:${input.requestId}`;
+  return input.sessionId || input.session_id || input.agentClientSessionId || `req:${input.requestId}`;
 }
 
 export function conversationTitle(text: string): string {
