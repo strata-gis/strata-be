@@ -84,7 +84,7 @@ export function createGatewayRoutes(deps: {
           const onAborted = () => clientAbort.abort(CLIENT_DISCONNECT_REASON);
           request.raw.on('aborted', onAborted);
           try {
-            const prepared = await deps.gatewayService.prepare(request.user, request.body, signal);
+            const prepared = await deps.gatewayService.prepare(request.user, request.body, { signal });
             await prepared.settle();
             if (prepared.raw) return prepared.raw;
             return {

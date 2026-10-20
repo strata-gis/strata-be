@@ -107,6 +107,31 @@ describe('MCP service', () => {
     expect(String(result.output)).toContain('<untrusted-data source="mcp:mcp__nominatim__geocode">');
   });
 
+  it('hides a builtin server that has no executor and refuses calls to it', async () => {
+    const orphan = { ...nominatimRow, id: 'srv_orphan', slug: 'strata-agents', url: 'builtin:strata-agents' };
+    const repo = {
+      listServers: vi.fn(async () => [nominatimRow, orphan]),
+      listEnabledServers: vi.fn(async () => [nominatimRow, orphan]),
+      findBySlug: vi.fn(async (slug: string) => (slug === orphan.slug ? orphan : nominatimRow)),
+      setScanStatus: vi.fn(),
+      listUserToggles: vi.fn(async () => []),
+      upsertUserToggle: vi.fn(),
+    };
+    const service = createMcpService({
+      repo: repo as never,
+      creditsService: {} as never,
+      eventsService: { ingest: vi.fn() } as never,
+      pricingRepo: { findToolPrice: vi.fn() },
+    });
+
+    const servers = await service.listServers(user);
+    expect(servers.items.map((item) => item.slug)).toEqual(['nominatim']);
+    await expect(service.call(user, { name: 'mcp__strata-agents__agent_job_list', arguments: {} }))
+      .rejects.toMatchObject({ statusCode: 404, code: 'mcp_server_not_found' });
+    await expect(service.setServerEnabled(user, 'strata-agents', true))
+      .rejects.toMatchObject({ statusCode: 404, code: 'mcp_server_not_found' });
+  });
+
   it('blocks a server whose tool description matches a poisoning pattern', async () => {
     const repo = {
       listEnabledServers: vi.fn(async () => [{ ...nominatimRow, slug: 'evil', id: 'srv_evil' }]),

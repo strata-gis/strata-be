@@ -8,6 +8,7 @@ export interface ManagedToolContext {
   agentRunId?: string;
   agentClientSessionId?: string;
   workspaceId?: string;
+  chatSessionId?: string;
 }
 
 export async function authorizeManagedTool(

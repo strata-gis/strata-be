@@ -20,4 +20,6 @@ tool,datahub-extract,Data Hub extract,datahub_extract,,,,,,,1,,,Flat per MiB of 
 tool,discovery-resolve,Discovery intent resolve,discovery_resolve,,,,,,,1,,,Flat per call
 tool,discovery-run,Discovery kit pack,discovery_run,,,,,,,1,,,Hold estimated from bbox; settle on packed ZIP MiB
 tool,trees-detect,Public tree detection,trees_detect,,,,,,,1,,,Flat per MiB of artifact; hold estimated from bbox
+tool,agent-demo-area-report,Agent job: demo area report,agent_demo_area_report,,,,,,,1,,,Flat per job; model calls billed within the job budget (max 4)
+tool,agent-screening-vincoli,Agent job: constraint screening (Lombardia),agent_screening_vincoli,,,,,,,10,,,Provisional flat per job; model calls billed within the job budget (max 6)
 

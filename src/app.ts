@@ -91,6 +91,7 @@ import { createPublicApiRoutes } from './modules/public-api/public-api.routes.js
 import { createPublicApiService } from './modules/public-api/public-api.service.js';
 import type { AccessTokenPayload } from './modules/auth/auth.types.js';
 import { createArtifactStorage, type ArtifactStorage } from './modules/datahub/artifact-storage.js';
+import { formatContentType, type ArtifactResolver } from './modules/datahub/artifact-resolvers.js';
 import { createDataHubRepository } from './modules/datahub/datahub.repository.js';
 import { createDataJobCancellation } from './modules/datahub/datahub.cancel.js';
 import { createDataHubRoutes } from './modules/datahub/datahub.routes.js';
@@ -120,6 +121,10 @@ import { createDrawingObjectStore, type DrawingObjectStore } from './modules/dra
 import { createFeedbackFactory } from './modules/feedback/feedback.factory.js';
 import { createFeedbackRoutes } from './modules/feedback/feedback.routes.js';
 import type { FeedbackService } from './modules/feedback/feedback.service.js';
+import { createAgentJobsModule } from './modules/agent-jobs/agent-jobs.factory.js';
+import type { AgentDefinition } from './modules/agent-jobs/agent-jobs.types.js';
+import { DEFAULT_AGENT_DEFINITIONS } from './modules/agent-jobs/agents/index.js';
+import type { McpExecutor } from './modules/mcp/mcp.types.js';
 
 export interface AppDeps {
   config: AppConfig;
@@ -150,6 +155,8 @@ export interface AppDeps {
   feedbackService?: FeedbackService;
   /** Test seam: override fetch used by builtin MCP servers (Nominatim/STAC). */
   mcpFetch?: typeof fetch;
+  /** Test seam: server-side agent definitions (defaults to the agents shipped with the backend). */
+  agentDefinitions?: readonly AgentDefinition[];
 }
 
 function buildLoggerOptions(config: AppConfig) {
@@ -236,6 +243,7 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
     chromaStore,
   });
   const mcpRef: { current?: ReturnType<typeof createMcpService> } = {};
+  const mcpExecutors: Record<string, McpExecutor> = {};
   const agentsService = createAgentsService({
     repo: createAgentsRepository(prisma),
     featureFlagsService,
@@ -251,6 +259,7 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
     pricingRepo,
     auditService: agentsService,
     fetchImpl: deps.mcpFetch,
+    executors: mcpExecutors,
   });
   mcpRef.current = mcpService;
   const workspacesService = createWorkspacesService({
@@ -291,6 +300,10 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
   const harvestService = createHarvestService({ repo: dataHubRepo, queryRepo: dataHubRepo, taskQueue });
   const jobCancellation = createDataJobCancellation({ repo: dataHubRepo, creditsService });
   const discoveryRef: { current?: DiscoveryService } = {};
+  const artifactResolvers: ArtifactResolver[] = [async (path) => {
+    const artifact = await discoveryRef.current?.findArtifact(path);
+    return artifact ? { expiresAt: artifact.expiresAt, contentType: formatContentType(artifact.format) } : null;
+  }];
   const dataHubService = createDataHubService({
     repo: dataHubRepo,
     storage: artifactStorage,
@@ -304,7 +317,7 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
     auditService: agentsService,
     harvestService,
     onExtractSettled: (job) => discoveryRef.current?.onExtractSettled(job) ?? Promise.resolve(),
-    findDiscoveryArtifact: (path) => discoveryRef.current?.findArtifact(path) ?? Promise.resolve(null),
+    artifactResolvers,
   });
   const discoveryService = createDiscoveryService({
     enabled: config.DISCOVERY_ENABLED, localTest: config.isTest, scratchPath: config.DISCOVERY_SCRATCH_PATH,
@@ -323,6 +336,10 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
     intentCompleter: config.OPENROUTER_API_KEY ? createOpenRouterIntentCompleter(config.OPENROUTER_API_KEY) : undefined,
   });
   discoveryRef.current = discoveryService;
+  const agentJobs = createAgentJobsModule({ config, prisma, taskQueue, storage: artifactStorage, pricingRepo, creditsService,
+    gatewayService, authService, definitions: deps.agentDefinitions ?? DEFAULT_AGENT_DEFINITIONS });
+  artifactResolvers.push(agentJobs.artifactResolver);
+  if (config.AGENT_JOBS_ENABLED) mcpExecutors['strata-agents'] = agentJobs.mcpExecutor;
   const treesService = createTreesService({
     repo: dataHubRepo,
     storage: artifactStorage,
@@ -438,6 +455,8 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(createProjectsRoutes({ projectsService }), { prefix: '/v1' });
   await app.register(createDrawingsRoutes({ drawingsService }), { prefix: '/v1' });
   await app.register(createFeedbackRoutes({ feedbackService }), { prefix: '/v1' });
+  await app.register(agentJobs.routes, { prefix: '/v1' });
+  await app.register(agentJobs.taskRoutes, { prefix: '/internal/tasks' });
   await app.register(
     createTaskRoutes({
       config,

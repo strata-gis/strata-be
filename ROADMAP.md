@@ -592,6 +592,8 @@ Contratti e rollout: [discovery-release.md](docs/datahub/discovery-release.md). 
 ## B9 — MCP Gateway — 0%
 
 > Orizzonte: medio–lungo · Estendibilità tool di terzi senza C++ nel client. **Decisione architetturale (analisi lug 2026):** il loop agente resta custom client-side — niente LangGraph/Mastra (nessun framework in uso oggi, valutati e scartati per il client desktop); MCP è l'unico standard esterno da adottare, con l'**host MCP nel gateway TS** perché non esiste (né è pianificato) un SDK C++ ufficiale. Effort stimato: 2–4 settimane via gateway; embedding C++ nativo sconsigliato (4–8 settimane + manutenzione perpetua sulla spec).
+>
+> **Aggiornamento 2026-10-13:** la decisione vale per il loop del desktop, che resta custom. Gli agenti eseguiti lato server (`AgentJob`) usano LangGraph.js senza checkpointer, con LLM solo via gateway — vedi `docs/adr/2026-10-13-server-agents-langgraph.md` e `docs/adr/2026-10-13-agent-boundaries.md`.
 
 - [ ] Host MCP nel gateway (`src/modules/mcp/`)
   - [ ] Client MCP con SDK TS ufficiale Tier-1 (`@modelcontextprotocol/sdk`)

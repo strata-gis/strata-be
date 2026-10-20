@@ -31,6 +31,15 @@ const EnvSchema = Type.Object({
   // production. Public download links are short-lived and never expose filesystem paths.
   DISCOVERY_SCRATCH_PATH: Type.Optional(Type.String()),
   DISCOVERY_ENABLED: Type.Boolean({ default: false }),
+  // Server-side agent jobs (docs/adr/2026-10-13-agent-boundaries.md). Off until explicitly enabled.
+  AGENT_JOBS_ENABLED: Type.Boolean({ default: false }),
+  AGENT_JOBS_MAX_ACTIVE_PER_USER: Type.Integer({ default: 3, minimum: 1, maximum: 50 }),
+  AGENT_JOBS_APPROVAL_TTL_SECONDS: Type.Integer({ default: 86400, minimum: 60 }),
+  AGENT_JOBS_ARTIFACT_TTL_SECONDS: Type.Integer({ default: 604800, minimum: 60 }),
+  AGENT_JOBS_LLM_TIMEOUT_MS: Type.Integer({ default: 60000, minimum: 1000 }),
+  CLOUD_TASKS_AGENT_QUEUE_NAME: Type.Optional(Type.String({ minLength: 1 })),
+  // Development only: drain the local task queue on a timer so async jobs run under `npm run dev`.
+  LOCAL_TASK_DRAIN_MS: Type.Integer({ default: 0, minimum: 0 }),
   DATAHUB_STORAGE_DRIVER: Type.Union([Type.Literal('local-test'), Type.Literal('gcs')], { default: 'local-test' }),
   DATAHUB_LOCAL_STORAGE_PATH: Type.String({ default: '.datahub-artifacts' }),
   DATAHUB_GCS_BUCKET: Type.Optional(Type.String()),
@@ -116,6 +125,13 @@ export type AppConfig = Static<typeof EnvSchema> & {
 export function createConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const raw = {
     NODE_ENV: env.NODE_ENV,
+    AGENT_JOBS_ENABLED: env.AGENT_JOBS_ENABLED,
+    AGENT_JOBS_MAX_ACTIVE_PER_USER: env.AGENT_JOBS_MAX_ACTIVE_PER_USER,
+    AGENT_JOBS_APPROVAL_TTL_SECONDS: env.AGENT_JOBS_APPROVAL_TTL_SECONDS,
+    AGENT_JOBS_ARTIFACT_TTL_SECONDS: env.AGENT_JOBS_ARTIFACT_TTL_SECONDS,
+    AGENT_JOBS_LLM_TIMEOUT_MS: env.AGENT_JOBS_LLM_TIMEOUT_MS,
+    CLOUD_TASKS_AGENT_QUEUE_NAME: env.CLOUD_TASKS_AGENT_QUEUE_NAME,
+    LOCAL_TASK_DRAIN_MS: env.LOCAL_TASK_DRAIN_MS,
     DISCOVERY_ENABLED: env.DISCOVERY_ENABLED,
     DISCOVERY_SCRATCH_PATH: env.DISCOVERY_SCRATCH_PATH,
     PORT: env.PORT,
@@ -219,6 +235,13 @@ export function createConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   }
   if (parsed.WEB_SEARCH_PROVIDER === 'serper' && !parsed.SERPER_API_KEY) {
     throw new Error('Invalid environment configuration:\n  /SERPER_API_KEY: required when WEB_SEARCH_PROVIDER=serper');
+  }
+  // @langchain/core ships LangSmith tracing: it would send prompts and job data off the system.
+  if (env.LANGSMITH_TRACING === 'true' || env.LANGCHAIN_TRACING_V2 === 'true') {
+    throw new Error('LANGSMITH_TRACING / LANGCHAIN_TRACING_V2 must stay off: agent jobs never send traces to LangSmith');
+  }
+  if (parsed.NODE_ENV === 'production' && parsed.LOCAL_TASK_DRAIN_MS > 0) {
+    throw new Error('LOCAL_TASK_DRAIN_MS is a development setting and must be 0 in production');
   }
   if (parsed.NODE_ENV === 'production' && parsed.DISCOVERY_ENABLED && !parsed.DISCOVERY_SCRATCH_PATH) {
     throw new Error('DISCOVERY_SCRATCH_PATH is required before enabling discovery in production');

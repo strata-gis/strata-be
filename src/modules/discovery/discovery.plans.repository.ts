@@ -1,13 +1,13 @@
 import type { Database } from '../../core/prisma.js';
 import { toJsonValue } from '../../core/json.js';
-import { discoveryWallet } from './discovery.wallet.repository.js';
+import { createCreditsWallet } from '../credits/credits.wallet.js';
 import type { DiscoveryCandidate } from './discovery.candidates.js';
 import { conflict } from '../../core/errors.js';
 export const planInclude = { candidates: { orderBy: [{ rank: 'desc' as const }, { key: 'asc' as const }] },
   reviews: { orderBy: { createdAt: 'asc' as const } },
   steps: { orderBy: { createdAt: 'asc' as const } } };
 export function createDiscoveryPlansRepository(prisma: Database) {
-  const wallet = discoveryWallet(prisma);
+  const wallet = createCreditsWallet(prisma);
   return {
     findPlan(id: string) { return prisma.discoveryPlan.findUnique({ where: { id }, include: planInclude }); },
     findPlanForUser(id: string, userId: string) { return prisma.discoveryPlan.findFirst({ where: { id, userId }, include: planInclude }); },

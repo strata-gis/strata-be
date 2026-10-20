@@ -171,3 +171,17 @@ describe('credit response budget', () => {
     expect(ledger).toHaveLength(0);
   });
 });
+
+describe('credits budget fitting for agent jobs', () => {
+  it('returns the largest response that fits the remaining budget', async () => {
+    const service = createCreditsService({
+      repo: { findModelPrice: async () => ({ creditsPerInput: 1, creditsPerOutput: 4 }) } as never,
+      prisma: {} as never,
+      purchaseUrl: TEST_PURCHASE_URL,
+    } as never);
+    // 5 credits = 5000 milli-credits; input 1000 tokens × 1 = 1000; (5000-1000)/4 = 1000 output tokens.
+    await expect(service.outputTokensWithinBudget('m', 1000, 4096, 5)).resolves.toBe(1000);
+    await expect(service.outputTokensWithinBudget('m', 1000, 256, 5)).resolves.toBe(256);
+    await expect(service.outputTokensWithinBudget('m', 9000, 256, 5)).resolves.toBe(0);
+  });
+});

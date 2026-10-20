@@ -42,6 +42,18 @@ export const CURATED_MCP_SERVERS = [
     enabled: true,
     scanStatus: 'passed' as const,
   },
+  {
+    // Server-side agent jobs. Mutating per tool (start/approve/cancel); hidden while AGENT_JOBS_ENABLED is off.
+    slug: 'strata-agents',
+    name: 'Strata agents',
+    description: 'Server-side Strata agent jobs: start, follow, approve and collect results.',
+    url: 'builtin:strata-agents',
+    transport: 'builtin' as const,
+    versionPin: '1.0.0',
+    mutating: false,
+    enabled: true,
+    scanStatus: 'passed' as const,
+  },
 ];
 
 export function createMcpService(deps: {
@@ -57,6 +69,12 @@ export function createMcpService(deps: {
   const clock = deps.now ?? (() => Date.now());
   const cache = new Map<string, { expiresAt: number; tools: McpToolDefinition[] }>();
   const idempotency = createMcpIdempotency({ repo: deps.repo, now: clock });
+
+  /** A builtin server row without an executor (e.g. a feature that is switched off) stays invisible. */
+  function isAvailable(server: { slug: string; transport: 'builtin' | 'http' }): boolean {
+    if (deps.executors?.[server.slug] || server.transport === 'http') return true;
+    return builtinExecutor(server.slug, deps.fetchImpl) !== undefined;
+  }
 
   function executorFor(server: { slug: string; url: string; transport: 'builtin' | 'http' }): McpExecutor {
     const override = deps.executors?.[server.slug];
@@ -119,7 +137,7 @@ export function createMcpService(deps: {
       ]);
       const toggleByServer = new Map(toggles.map((row) => [row.serverId, row.enabled]));
       return {
-        items: servers.filter((server) => server.enabled).map((server) => ({
+        items: servers.filter((server) => server.enabled && isAvailable(server)).map((server) => ({
           slug: server.slug,
           name: server.name,
           description: server.description,
@@ -141,7 +159,7 @@ export function createMcpService(deps: {
 
     async setServerEnabled(user: UserContext, slug: string, enabled: boolean) {
       const server = await deps.repo.findBySlug(slug);
-      if (!server || !server.enabled) throw notFound('MCP server not found', 'mcp_server_not_found');
+      if (!server || !server.enabled || !isAvailable(server)) throw notFound('MCP server not found', 'mcp_server_not_found');
       await deps.repo.upsertUserToggle(user.id, server.id, enabled);
       return {
         slug: server.slug,
@@ -163,7 +181,7 @@ export function createMcpService(deps: {
       const parsed = parseMcpToolName(input.name);
       if (!parsed) throw unprocessable('MCP tool name must be mcp__<server>__<tool>', 'mcp_tool_name_invalid');
       const server = await deps.repo.findBySlug(parsed.server);
-      if (!server || !server.enabled || server.scanStatus === 'blocked') {
+      if (!server || !server.enabled || server.scanStatus === 'blocked' || !isAvailable(server)) {
         throw notFound('MCP server not found', 'mcp_server_not_found');
       }
       const toggles = await deps.repo.listUserToggles(user.id);
@@ -181,12 +199,19 @@ export function createMcpService(deps: {
         throw forbidden(scan.reason ?? 'MCP tool description blocked', 'mcp_description_blocked');
       }
 
+      const context = { user, idempotencyKey: input.idempotencyKey, agentMode: input.agent_mode ?? input.agentMode,
+        agentRunId: input.agentRunId, agentClientSessionId: input.agentClientSessionId, workspaceId: input.workspaceId,
+        chatSessionId: input.chatSessionId };
       return idempotency.run(user.id, input.idempotencyKey, namespaced, async () => {
-        const credits = (await deps.pricingRepo.findToolPrice('mcp_call'))?.credits ?? DEFAULT_MCP_CREDITS;
+        if (definition.credits === 0) {
+          const output = await executorFor(server).callTool(parsed.tool, input.arguments ?? {}, context);
+          return { tool: namespaced, output: wrapUntrusted(`mcp:${namespaced}`, output), creditsCharged: 0 };
+        }
+        const credits = definition.credits ?? (await deps.pricingRepo.findToolPrice('mcp_call'))?.credits ?? DEFAULT_MCP_CREDITS;
         const accountId = await deps.creditsService.resolveAccountId(user.id);
         const holdId = await deps.creditsService.hold(accountId, credits, { refType: 'tool_request', refId: randomUUID() });
         try {
-          const output = await executorFor(server).callTool(parsed.tool, input.arguments ?? {});
+          const output = await executorFor(server).callTool(parsed.tool, input.arguments ?? {}, context);
           await deps.creditsService.settle(holdId, credits);
           await deps.eventsService.ingest(user, [{ type: 'tool_request', toolName: namespaced, metadata: { creditsCharged: credits } }]);
           return { tool: namespaced, output: wrapUntrusted(`mcp:${namespaced}`, output), creditsCharged: credits };

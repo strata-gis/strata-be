@@ -2,15 +2,18 @@ import { createApp } from './app.js';
 import { createConfig } from './core/config.js';
 import { createPrisma } from './core/prisma.js';
 import { createTaskQueue } from './core/tasks.js';
+import { startLocalTaskRunner } from './core/local-task-runner.js';
 
 async function main(): Promise<void> {
   const config = createConfig();
   const prisma = createPrisma(config.DATABASE_URL);
   const taskQueue = createTaskQueue(config);
   const app = await createApp({ config, prisma, taskQueue });
+  const stopLocalTasks = startLocalTaskRunner(app, config, taskQueue);
 
   const shutdown = async (signal: string): Promise<void> => {
     app.log.info({ signal }, 'Shutting down');
+    stopLocalTasks();
     await app.close();
     await prisma.$disconnect();
     process.exit(0);
