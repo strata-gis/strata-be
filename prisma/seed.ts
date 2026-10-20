@@ -75,6 +75,8 @@ const TOOL_PRICES = [
   { toolName: 'mcp_call', credits: 1 },
   // Agent jobs: flat part of the quote; model calls are billed on top within the job budget.
   { toolName: 'agent_demo_area_report', credits: 1 },
+  // Provisional: the commercial price of a screening is set from the price list.
+  { toolName: 'agent_screening_vincoli', credits: 10 },
 ];
 
 const PRICING_CONFIG = [

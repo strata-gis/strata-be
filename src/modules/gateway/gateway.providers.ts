@@ -16,6 +16,8 @@ export interface ProviderCompletionInput {
   sessionId?: string;
   /** Aborts the upstream request (agent job cancellation, deadlines). Never part of the HTTP schema. */
   signal?: AbortSignal;
+  /** OpenRouter `reasoning.effort`; omitted means the provider default. */
+  reasoningEffort?: 'minimal' | 'low' | 'medium' | 'high';
 }
 export interface ProviderUsage {
   input_tokens: number;

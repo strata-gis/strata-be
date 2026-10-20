@@ -5,7 +5,7 @@ import type { ChatModelPort } from './ai/chat-model.port.js';
 import type { JobFiles } from './agent-jobs.files.js';
 
 export type AgentJobOrigin = 'rest' | 'mcp' | 'public_api' | 'schedule';
-export type OperationKind = 'node' | 'compute' | 'llm' | 'artifact';
+export type OperationKind = 'node' | 'compute' | 'llm' | 'artifact' | 'fetch';
 
 export const TERMINAL_STATUSES: readonly AgentJobStatus[] = ['SUCCEEDED', 'PARTIAL', 'FAILED', 'CANCELLED', 'EXPIRED'];
 export const ACTIVE_STATUSES: readonly AgentJobStatus[] = ['QUEUED', 'RUNNING', 'AWAITING_APPROVAL'];

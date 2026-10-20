@@ -11,6 +11,8 @@ export interface ChatModelCall {
   /** Hard ceiling for this call, taken from the job's remaining budget. */
   maxCredits: number;
   signal: AbortSignal;
+  /** Defaults to `minimal`: agent outputs are short and fully checked, hidden reasoning only costs budget. */
+  reasoning?: 'minimal' | 'low' | 'medium' | 'high';
 }
 
 export interface ChatModelResult {

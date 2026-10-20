@@ -85,6 +85,7 @@ export async function openRouterCompletion(config: ProviderConfig, input: Provid
       ...(tools ? { tools } : {}),
       ...(input.maxTokens ? { max_tokens: input.maxTokens } : {}),
       ...(input.sessionId ? { session_id: input.sessionId } : {}),
+      ...(input.reasoningEffort ? { reasoning: { effort: input.reasoningEffort } } : {}),
       ...(cacheControl ? { cache_control: cacheControl } : {}),
     }),
   });
@@ -115,6 +116,7 @@ export async function* openRouterStream(config: ProviderConfig, input: ProviderC
       ...(tools ? { tools } : {}),
       ...(input.maxTokens ? { max_tokens: input.maxTokens } : {}),
       ...(input.sessionId ? { session_id: input.sessionId } : {}),
+      ...(input.reasoningEffort ? { reasoning: { effort: input.reasoningEffort } } : {}),
       ...(cacheControl ? { cache_control: cacheControl } : {}),
     }),
   });

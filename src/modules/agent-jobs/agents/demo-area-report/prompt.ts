@@ -1,4 +1,5 @@
 import { Type } from 'typebox';
+import { checkCitedSummary } from '../../ai/summary-checks.js';
 import type { MunicipalityEvidence } from './overlay.js';
 
 export const PROMPT_VERSION = 'demo-area-report-summary/1';
@@ -31,27 +32,10 @@ export function userPrompt(facts: SummaryFacts): string {
   return `Facts (JSON): ${JSON.stringify(facts)}`;
 }
 
-function allowedNumbers(facts: SummaryFacts): number[] {
-  return [facts.areaKm2, facts.perimeterKm, facts.municipalitiesTotal, facts.municipalities.length,
-    ...facts.municipalities.map((item) => item.overlapPct)];
-}
-
-function close(value: number, allowed: number): boolean {
-  return Math.abs(value - allowed) <= Math.max(0.05, Math.abs(allowed) * 0.01);
-}
-
 /** Every citation must exist and every number must be one of the computed facts. */
 export function checkSummary(value: unknown, facts: SummaryFacts): string | null {
-  const reply = value as { summary: string; citations: string[] };
-  const ids = new Set(facts.municipalities.map((item) => item.id));
-  const unknown = reply.citations.find((id) => !ids.has(id));
-  if (unknown) return `citation ${unknown} is not in the evidence`;
-  if (ids.size > 0 && reply.citations.length === 0) return 'cite at least one municipality';
-  const text = reply.summary.replace(/\[?E[0-9]{1,2}\]?/gu, ' ');
-  const numbers = [...text.matchAll(/\d+(?:[.,]\d+)?/gu)].map((match) => Number(match[0].replace(',', '.')));
-  const allowed = allowedNumbers(facts);
-  const invented = numbers.find((number) => !allowed.some((candidate) => close(number, candidate)));
-  return invented === undefined ? null : `the number ${invented} is not one of the provided facts`;
+  return checkCitedSummary(value, { ids: facts.municipalities.map((item) => item.id), idPattern: /\[?E[0-9]{1,2}\]?/gu,
+    numbers: [facts.areaKm2, facts.perimeterKm, facts.municipalitiesTotal, facts.municipalities.length, ...facts.municipalities.map((item) => item.overlapPct)] });
 }
 
 /** Deterministic fallback when the model is unavailable or keeps failing the checks. */

@@ -63,8 +63,8 @@ describe('gateway agent-job billing', () => {
     const controller = new AbortController();
     const complete = vi.fn(async () => completion);
     const { service } = makeService({ complete });
-    await service.prepare(user, input, { signal: controller.signal, billing: { kind: 'agent_job', jobId: 'job_1', maxCredits: 5 } });
-    expect(complete).toHaveBeenCalledWith(expect.objectContaining({ signal: controller.signal }));
+    await service.prepare(user, input, { signal: controller.signal, billing: { kind: 'agent_job', jobId: 'job_1', maxCredits: 5 }, reasoningEffort: 'minimal' });
+    expect(complete).toHaveBeenCalledWith(expect.objectContaining({ signal: controller.signal, reasoningEffort: 'minimal' }));
   });
 
   it('keeps the per-request hold for interactive calls and returns the settled credits', async () => {

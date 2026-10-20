@@ -23,7 +23,7 @@ export function createGatewayChatModel(deps: {
         system: call.system,
         messages: call.messages,
         max_tokens: call.maxTokens,
-      }, { signal, billing: { kind: 'agent_job', jobId: deps.jobId, maxCredits: call.maxCredits } });
+      }, { signal, billing: { kind: 'agent_job', jobId: deps.jobId, maxCredits: call.maxCredits }, reasoningEffort: call.reasoning ?? 'minimal' });
       const credits = await result.settle();
       return { text: result.text, model: result.model, credits, usage: result.usage };
     },

@@ -8,7 +8,14 @@ export interface GatewayCallOptions {
    * so the job can add them to its spend. One hold and one ledger debit per job.
    */
   billing?: { kind: 'agent_job'; jobId: string; maxCredits: number };
+  /**
+   * Upstream reasoning effort (OpenRouter `reasoning.effort`). Agent jobs ask for `minimal`: Gemini
+   * Flash otherwise spends most of a small output budget on hidden reasoning and truncates the reply.
+   */
+  reasoningEffort?: ReasoningEffort;
 }
+
+export type ReasoningEffort = 'minimal' | 'low' | 'medium' | 'high';
 
 /** Below this response ceiling a job call would only produce truncated output. */
 export const MIN_JOB_OUTPUT_TOKENS = 64;

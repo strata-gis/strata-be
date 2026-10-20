@@ -7,7 +7,7 @@ regione-emilia-romagna,Geoportale Regione Emilia-Romagna,regional_geoportal,Emil
 regione-friuli-venezia-giulia,IRDAT Regione Friuli Venezia Giulia,regional_geoportal,Friuli Venezia Giulia,IODL-2.0,Regione Autonoma Friuli Venezia Giulia,OFFICIAL,true,WFS,https://serviziogc.regione.fvg.it/geoserver/ows,2.0.0
 regione-lazio,Geoportale Regione Lazio,regional_geoportal,Lazio,IODL-2.0,Regione Lazio,OFFICIAL,true,WFS,https://geoportale.regione.lazio.it/geoserver/ows,2.0.0
 regione-liguria,Geoportale Regione Liguria,regional_geoportal,Liguria,IODL-2.0,Regione Liguria,OFFICIAL,true,WFS,https://geoservizi.regione.liguria.it/geoserver/ows,2.0.0
-regione-lombardia,Geoportale Regione Lombardia,regional_geoportal,Lombardia,IODL-2.0,Regione Lombardia,OFFICIAL,true,HTTP,https://www.geoportale.regione.lombardia.it/servizi-ogc,
+regione-lombardia,Geoportale Regione Lombardia,regional_geoportal,Lombardia,CC-BY-4.0,Regione Lombardia,OFFICIAL,true,HTTP,https://www.geoportale.regione.lombardia.it/servizi-ogc,
 regione-marche,Geoportale Regione Marche,regional_geoportal,Marche,IODL-2.0,Regione Marche,OFFICIAL,true,WFS,https://ctr.regione.marche.it/geoserver/ows,2.0.0
 regione-molise,Geoportale Regione Molise,regional_geoportal,Molise,IODL-2.0,Regione Molise,OFFICIAL,true,WFS,https://geoportale.regione.molise.it/geoserver/ows,2.0.0
 regione-piemonte,Geoportale Regione Piemonte,regional_geoportal,Piemonte,CC-BY-4.0,Regione Piemonte,OFFICIAL,true,WFS,https://geomap.reteunitaria.piemonte.it/ws/taims/rp-01/wfsg01/wfs,2.0.0

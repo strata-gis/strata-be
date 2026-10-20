@@ -208,6 +208,7 @@ export function createGatewayService(deps: {
           maxTokens: started.outputTokens,
           sessionId: normalizedInput.session_id,
           ...(options.signal ? { signal: options.signal } : {}),
+          ...(options.reasoningEffort ? { reasoningEffort: options.reasoningEffort } : {}),
         });
         return {
           requestId: started.requestId,
