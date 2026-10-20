@@ -3,6 +3,7 @@ import { openRouterUpstreamError } from './gateway.provider-errors.js';
 import { toOpenAiMessages, toOpenAiTools, toolCallsToRawMessage, toolCallsToSseEvents } from './gateway.openai-format.js';
 import type { ProviderCompletion, ProviderCompletionInput, ProviderStreamEvent, ProviderUsage } from './gateway.providers.js';
 import { readSseData } from './gateway.sse.js';
+import { upstreamAbortError } from './gateway.stream-lifetime.js';
 import { estimateInputTokens, estimateTokens } from './gateway.tokens.js';
 
 // OpenRouter upstream: request routing, prompt caching, usage normalization, completion and streaming.
@@ -75,20 +76,27 @@ export async function openRouterCompletion(config: ProviderConfig, input: Provid
   const model = input.model;
   const tools = hasTools(input) ? toOpenAiTools(input.tools!) : undefined;
   const cacheControl = promptCacheControl(model);
-  const response = await fetch(OPENROUTER_URL, {
-    method: 'POST',
-    ...(input.signal ? { signal: input.signal } : {}),
-    headers: { authorization: `Bearer ${config.OPENROUTER_API_KEY}`, 'content-type': 'application/json' },
-    body: JSON.stringify({
-      ...openRouterRoute(input),
-      messages: toOpenAiMessages(input),
-      ...(tools ? { tools } : {}),
-      ...(input.maxTokens ? { max_tokens: input.maxTokens } : {}),
-      ...(input.sessionId ? { session_id: input.sessionId } : {}),
-      ...(input.reasoningEffort ? { reasoning: { effort: input.reasoningEffort } } : {}),
-      ...(cacheControl ? { cache_control: cacheControl } : {}),
-    }),
-  });
+  let response: Response;
+  try {
+    response = await fetch(OPENROUTER_URL, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${config.OPENROUTER_API_KEY}`, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        ...openRouterRoute(input),
+        messages: toOpenAiMessages(input),
+        ...(tools ? { tools } : {}),
+        ...(input.maxTokens ? { max_tokens: input.maxTokens } : {}),
+        ...(input.sessionId ? { session_id: input.sessionId } : {}),
+        ...(input.reasoningEffort ? { reasoning: { effort: input.reasoningEffort } } : {}),
+        ...(cacheControl ? { cache_control: cacheControl } : {}),
+      }),
+      signal: input.signal,
+    });
+  } catch (failure) {
+    const aborted = upstreamAbortError(input.signal, false);
+    if (aborted) throw aborted;
+    throw failure;
+  }
   const data = await parseJsonResponse<OpenRouterCompletionResponse>(response);
   if (data.error) throw openRouterUpstreamError(data.error.code ?? 502, JSON.stringify(data), response.headers.get('retry-after'));
   const message = data.choices?.[0]?.message;
@@ -104,22 +112,29 @@ export async function* openRouterStream(config: ProviderConfig, input: ProviderC
   const model = input.model;
   const tools = hasTools(input) ? toOpenAiTools(input.tools!) : undefined;
   const cacheControl = promptCacheControl(model);
-  const response = await fetch(OPENROUTER_URL, {
-    method: 'POST',
-    ...(input.signal ? { signal: input.signal } : {}),
-    headers: { authorization: `Bearer ${config.OPENROUTER_API_KEY}`, 'content-type': 'application/json' },
-    body: JSON.stringify({
-      ...openRouterRoute(input),
-      stream: true,
-      stream_options: { include_usage: true },
-      messages: toOpenAiMessages(input),
-      ...(tools ? { tools } : {}),
-      ...(input.maxTokens ? { max_tokens: input.maxTokens } : {}),
-      ...(input.sessionId ? { session_id: input.sessionId } : {}),
-      ...(input.reasoningEffort ? { reasoning: { effort: input.reasoningEffort } } : {}),
-      ...(cacheControl ? { cache_control: cacheControl } : {}),
-    }),
-  });
+  let response: Response;
+  try {
+    response = await fetch(OPENROUTER_URL, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${config.OPENROUTER_API_KEY}`, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        ...openRouterRoute(input),
+        stream: true,
+        stream_options: { include_usage: true },
+        messages: toOpenAiMessages(input),
+        ...(tools ? { tools } : {}),
+        ...(input.maxTokens ? { max_tokens: input.maxTokens } : {}),
+        ...(input.sessionId ? { session_id: input.sessionId } : {}),
+        ...(input.reasoningEffort ? { reasoning: { effort: input.reasoningEffort } } : {}),
+        ...(cacheControl ? { cache_control: cacheControl } : {}),
+      }),
+      signal: input.signal,
+    });
+  } catch (failure) {
+    const aborted = upstreamAbortError(input.signal, false);
+    if (aborted) throw aborted;
+    throw failure;
+  }
   if (!response.ok || !response.body) {
     const body = await response.text().catch(() => '');
     throw openRouterUpstreamError(response.status, body, response.headers.get('retry-after'));
@@ -176,6 +191,8 @@ export async function* openRouterStream(config: ProviderConfig, input: ProviderC
     }
   }
   } catch (failure) {
+    const aborted = upstreamAbortError(input.signal, sawContent || sawToolCalls);
+    if (aborted) throw aborted;
     const error = failure instanceof Error ? failure : new Error('Upstream stream failed');
     if (sawContent || sawToolCalls) Object.assign(error, { partialOutput: true });
     throw error;

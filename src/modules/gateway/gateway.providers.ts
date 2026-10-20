@@ -14,7 +14,7 @@ export interface ProviderCompletionInput {
   tools?: unknown[];
   maxTokens?: number;
   sessionId?: string;
-  /** Aborts the upstream request (agent job cancellation, deadlines). Never part of the HTTP schema. */
+  /** Aborted when the desktop disconnects, the upstream deadline passes or an agent job is cancelled. */
   signal?: AbortSignal;
   /** OpenRouter `reasoning.effort`; omitted means the provider default. */
   reasoningEffort?: 'minimal' | 'low' | 'medium' | 'high';

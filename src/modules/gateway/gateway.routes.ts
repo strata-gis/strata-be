@@ -1,4 +1,13 @@
+import { createAppError } from '../../core/errors.js';
 import { providerErrorFields } from './gateway.provider-errors.js';
+import {
+  CLIENT_DISCONNECT_REASON,
+  clientClosedWithoutOutput,
+  SSE_HEARTBEAT_INTERVAL_MS,
+  startSseHeartbeat,
+  UPSTREAM_STREAM_TIMEOUT_MS,
+  upstreamSignal,
+} from './gateway.stream-lifetime.js';
 import type { FastifyPluginAsync } from 'fastify';
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
 import { errorResponses } from '../../core/schemas.js';
@@ -48,7 +57,11 @@ function estimateInput(messages: Array<{ content: string | unknown[] }>, system?
   return messages.reduce((sum, message) => sum + estimateTokens(contentText(message.content)), system ? estimateTokens(system) : 0);
 }
 
-export function createGatewayRoutes(deps: { gatewayService: GatewayService }): FastifyPluginAsync {
+export function createGatewayRoutes(deps: {
+  gatewayService: GatewayService;
+  heartbeatIntervalMs?: number;
+  upstreamTimeoutMs?: number;
+}): FastifyPluginAsync {
   return async (fastify) => {
     const app = fastify.withTypeProvider<TypeBoxTypeProvider>();
     app.post(
@@ -65,37 +78,56 @@ export function createGatewayRoutes(deps: { gatewayService: GatewayService }): F
         },
       },
       async (request, reply) => {
+        const clientAbort = new AbortController();
+        const signal = upstreamSignal(clientAbort.signal, deps.upstreamTimeoutMs ?? UPSTREAM_STREAM_TIMEOUT_MS);
         if (!request.body.stream) {
-          const prepared = await deps.gatewayService.prepare(request.user, request.body);
-          await prepared.settle();
-          if (prepared.raw) return prepared.raw;
-          return {
-            type: 'message' as const,
-            content: prepared.text,
-            usage: prepared.usage,
-          };
+          const onAborted = () => clientAbort.abort(CLIENT_DISCONNECT_REASON);
+          request.raw.on('aborted', onAborted);
+          try {
+            const prepared = await deps.gatewayService.prepare(request.user, request.body, { signal });
+            await prepared.settle();
+            if (prepared.raw) return prepared.raw;
+            return {
+              type: 'message' as const,
+              content: prepared.text,
+              usage: prepared.usage,
+            };
+          } finally {
+            request.raw.off('aborted', onAborted);
+          }
         }
 
-        const prepared = await deps.gatewayService.prepareStream(request.user, request.body);
         // The Strata agent closes the SSE stream the moment it has a tool call to run, so
-        // client disconnects are the norm, not an error. Without these listeners the socket
-        // 'error' is unhandled and crashes the whole Cloud Run instance (503 + every in-flight
-        // request dropped); `writableEnded` also guards writes after the client is gone.
-        let clientGone = false;
-        reply.raw.on('error', () => {
-          clientGone = true;
-        });
-        reply.raw.on('close', () => {
-          clientGone = true;
-        });
-        const write = (value: unknown): void => {
-          if (clientGone || reply.raw.writableEnded) return;
-          reply.raw.write(sseData(value));
+        // client disconnects after output are the norm, not an error. A disconnect before any
+        // token aborts the upstream fetch and releases the hold. Without these listeners the
+        // socket 'error' is unhandled and crashes the whole Cloud Run instance.
+        const state = { clientGone: false, produced: false };
+        const onClientGone = () => {
+          state.clientGone = true;
+          if (!state.produced) clientAbort.abort(CLIENT_DISCONNECT_REASON);
         };
+        request.raw.on('aborted', onClientGone);
+        reply.raw.on('error', onClientGone);
+        reply.raw.on('close', onClientGone);
+        const prepared = await deps.gatewayService.prepareStream(request.user, request.body, signal);
+        if (request.raw.aborted) onClientGone();
         reply.raw.writeHead(200, {
           'content-type': 'text/event-stream; charset=utf-8',
           'cache-control': 'no-cache',
         });
+        const heartbeat = startSseHeartbeat({
+          intervalMs: deps.heartbeatIntervalMs ?? SSE_HEARTBEAT_INTERVAL_MS,
+          shouldWrite: () => !state.clientGone && !reply.raw.writableEnded,
+          write: (chunk) => {
+            if (state.clientGone || reply.raw.writableEnded) return;
+            reply.raw.write(chunk);
+          },
+        });
+        const write = (value: unknown): void => {
+          if (state.clientGone || reply.raw.writableEnded) return;
+          heartbeat.touch();
+          reply.raw.write(sseData(value));
+        };
         let text = '';
         let provider = 'local';
         let upstreamModel = request.body.model;
@@ -107,10 +139,12 @@ export function createGatewayRoutes(deps: { gatewayService: GatewayService }): F
         let stopReason: string | undefined;
         const finalUsage = (): ProviderCompletion['usage'] =>
           usage ?? { input_tokens: estimateInput(request.body.messages, request.body.system), output_tokens: estimateTokens(text) };
+        const producedOutput = () => Boolean(text || toolUseBlocks.length > 0 || usage);
         try {
           for await (const event of prepared.stream) {
             provider = event.provider;
             upstreamModel = event.model;
+            if (event.text || event.raw || event.usage) state.produced = true;
             if (event.raw) {
               rawStream = true;
               const raw = event.raw as Record<string, unknown>;
@@ -131,28 +165,38 @@ export function createGatewayRoutes(deps: { gatewayService: GatewayService }): F
                 output_tokens: event.usage.output_tokens || usage?.output_tokens || 0,
               };
             }
-            if (clientGone) break; // stop pulling from upstream once the client is gone
+            if (state.clientGone) break;
           }
-          if (!rawStream) write({ type: 'message_delta', usage: finalUsage() });
-          // Always settle: the upstream produced tokens (and billed us) whether or not the
-          // client stayed connected. Releasing here would give model usage away for free.
-          await prepared.settle({
+          const completion = {
             text,
             provider,
             model: upstreamModel,
             usage: finalUsage(),
             raw: toolUseBlocks.length > 0 || stopReason ? { content: toolUseBlocks, stop_reason: stopReason } : undefined,
-          });
+          };
+          if (clientClosedWithoutOutput(state.clientGone, producedOutput())) {
+            await prepared.fail(createAppError({
+              code: 'client_disconnected',
+              statusCode: 499,
+              message: 'The client closed the stream before the model produced a response.',
+            }));
+          } else {
+            if (!rawStream) write({ type: 'message_delta', usage: finalUsage() });
+            // Settle when the upstream produced tokens, including after a tool-call disconnect:
+            // the provider already billed those tokens. An empty disconnect is failed above.
+            await prepared.settle(completion);
+          }
         } catch (error) {
           // Upstream failed mid-stream. Bill for what it already produced (the provider charged
           // us for those tokens); release only when nothing came back. Never re-throw at the socket.
           // Headers are already 200 (SSE), so the desktop only sees the failure if we write an
           // error event before ending — otherwise it treats the empty stream as success.
-          const partial = Boolean(usage || text || toolUseBlocks.length > 0);
+          const partial = producedOutput();
           await prepared.fail(error, partial ? { text, provider, model: upstreamModel, usage: finalUsage() } : undefined);
           request.log.warn({ err: error }, 'gateway stream ended early');
           write(sseErrorPayload(error, prepared.requestId, partial));
         } finally {
+          heartbeat.stop();
           if (!reply.raw.writableEnded) reply.raw.end();
         }
         return reply;

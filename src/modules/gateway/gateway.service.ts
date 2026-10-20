@@ -58,6 +58,21 @@ export interface GatewayStreamResult {
 
 export { estimateGatewayInputTokens } from './gateway.request.js';
 
+function providerInput(route: ManagedModelRoute, input: GatewayInput, outputTokens: number, signal?: AbortSignal,
+  reasoningEffort?: GatewayCallOptions['reasoningEffort']) {
+  return {
+    model: route.primaryModel,
+    fallbackModels: route.candidateModels,
+    messages: input.messages,
+    system: input.system,
+    tools: input.tools,
+    maxTokens: outputTokens,
+    sessionId: input.session_id,
+    signal,
+    ...(reasoningEffort ? { reasoningEffort } : {}),
+  };
+}
+
 export function createGatewayService(deps: {
   cooldown?: ProviderCooldownService;
   creditsService: CreditsService;
@@ -199,17 +214,7 @@ export function createGatewayService(deps: {
 
       try {
         await deps.cooldown?.check();
-        const completion = await provider.complete({
-          model: started.route.primaryModel,
-          fallbackModels: started.route.candidateModels,
-          messages: normalizedInput.messages,
-          system: normalizedInput.system,
-          tools: normalizedInput.tools,
-          maxTokens: started.outputTokens,
-          sessionId: normalizedInput.session_id,
-          ...(options.signal ? { signal: options.signal } : {}),
-          ...(options.reasoningEffort ? { reasoningEffort: options.reasoningEffort } : {}),
-        });
+        const completion = await provider.complete(providerInput(started.route, normalizedInput, started.outputTokens, options.signal, options.reasoningEffort));
         return {
           requestId: started.requestId,
           text: completion.text,
@@ -225,7 +230,7 @@ export function createGatewayService(deps: {
       }
     },
 
-    async prepareStream(user: UserContext, input: GatewayInput): Promise<GatewayStreamResult> {
+    async prepareStream(user: UserContext, input: GatewayInput, signal?: AbortSignal): Promise<GatewayStreamResult> {
       const route = resolveManagedModelRoute(user.tier, input.model || 'managed-plan');
       const normalizedInput = applyManagedLimits({ ...input, messages: normalizeGatewayMessages(input.messages) }, route);
       const started = await startRequest(user, normalizedInput);
@@ -233,10 +238,11 @@ export function createGatewayService(deps: {
       const holdId = started.holdId as string;
       try {
         await deps.cooldown?.check();
+        const request = providerInput(started.route, normalizedInput, started.outputTokens, signal);
         const stream = provider.stream
-          ? provider.stream({ model: started.route.primaryModel, fallbackModels: started.route.candidateModels, messages: normalizedInput.messages, system: normalizedInput.system, tools: normalizedInput.tools, maxTokens: started.outputTokens, sessionId: normalizedInput.session_id })
+          ? provider.stream(request)
           : (async function* fallback() {
-              const completion = await provider.complete({ model: started.route.primaryModel, fallbackModels: started.route.candidateModels, messages: normalizedInput.messages, system: normalizedInput.system, tools: normalizedInput.tools, maxTokens: started.outputTokens, sessionId: normalizedInput.session_id });
+              const completion = await provider.complete(request);
               yield { text: completion.text, provider: completion.provider, model: completion.model };
               yield { provider: completion.provider, model: completion.model, usage: completion.usage };
             })();

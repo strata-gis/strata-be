@@ -32,6 +32,26 @@ function upsertMessageArgs(input: ChatMessageRow) {
   };
 }
 
+// Writes one batch of messages in a single transaction, serialized per
+// session: the opening update takes the session's row lock, so a concurrent
+// writer to the same session waits until this one commits. Under READ
+// COMMITTED every later statement then sees the rows the previous writer
+// committed, which keeps sequence numbering and messageCount consistent.
+async function writeMessagesLocked(
+  prisma: Database,
+  sessionId: string,
+  resolveRows: (tx: Prisma.TransactionClient) => Promise<ChatMessageRow[]>,
+) {
+  await prisma.$transaction(async (tx) => {
+    await tx.chatSession.update({ where: { id: sessionId }, data: { updatedAt: new Date() } });
+    for (const row of await resolveRows(tx)) {
+      await tx.chatMessage.upsert(upsertMessageArgs(row));
+    }
+    const count = await tx.chatMessage.count({ where: { sessionId } });
+    await tx.chatSession.update({ where: { id: sessionId }, data: { messageCount: count } });
+  });
+}
+
 export function createChatRepository(prisma: Database) {
   return {
     findSessionByExternalId(workspaceId: string, externalId: string) {
@@ -59,16 +79,20 @@ export function createChatRepository(prisma: Database) {
       return prisma.chatMessage.upsert(upsertMessageArgs(input));
     },
 
-    // All-or-nothing batch: upserts every row and refreshes the session's
-    // messageCount in a single transaction, so a failing row never leaves a
-    // partially synced batch or a stale counter behind.
+    // All-or-nothing batch with client-assigned sequences: upserts every row
+    // and refreshes the session's messageCount in a single transaction, so a
+    // failing row never leaves a partially synced batch or a stale counter behind.
     async upsertMessagesAtomic(sessionId: string, rows: ChatMessageRow[]) {
-      await prisma.$transaction(async (tx) => {
-        for (const row of rows) {
-          await tx.chatMessage.upsert(upsertMessageArgs(row));
-        }
-        const count = await tx.chatMessage.count({ where: { sessionId } });
-        await tx.chatSession.update({ where: { id: sessionId }, data: { messageCount: count } });
+      await writeMessagesLocked(prisma, sessionId, async () => rows);
+    },
+
+    // Appends rows after the session's current last message. The sequence is
+    // read inside the locked transaction, so concurrent appends to one session
+    // get distinct, gapless sequences; buildRows receives the first free one.
+    async appendMessages(sessionId: string, buildRows: (nextSequence: number) => ChatMessageRow[]) {
+      await writeMessagesLocked(prisma, sessionId, async (tx) => {
+        const last = await tx.chatMessage.aggregate({ where: { sessionId }, _max: { sequence: true } });
+        return buildRows((last._max.sequence ?? -1) + 1);
       });
     },
 
@@ -94,13 +118,6 @@ export function createChatRepository(prisma: Database) {
 
     countMessages(sessionId: string) {
       return prisma.chatMessage.count({ where: { sessionId } });
-    },
-
-    maxSequence(sessionId: string) {
-      return prisma.chatMessage.aggregate({
-        where: { sessionId },
-        _max: { sequence: true },
-      });
     },
 
     async syncMessageCount(sessionId: string) {

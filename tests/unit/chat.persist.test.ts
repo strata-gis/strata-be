@@ -7,11 +7,24 @@ import {
 } from '../../src/modules/chat/chat.persist.js';
 
 describe('chat.persist', () => {
-  it('resolves session key from sessionId, client session, session_id, then request id', () => {
+  it('resolves session key from sessionId, session_id, client session, then request id', () => {
     expect(resolvePersistSessionId({ sessionId: 'a', agentClientSessionId: 'b', session_id: 'c', requestId: 'r' })).toBe('a');
-    expect(resolvePersistSessionId({ agentClientSessionId: 'b', session_id: 'c', requestId: 'r' })).toBe('b');
+    expect(resolvePersistSessionId({ agentClientSessionId: 'b', session_id: 'c', requestId: 'r' })).toBe('c');
     expect(resolvePersistSessionId({ session_id: 'c', requestId: 'r' })).toBe('c');
+    expect(resolvePersistSessionId({ agentClientSessionId: 'b', requestId: 'r' })).toBe('b');
     expect(resolvePersistSessionId({ requestId: 'r' })).toBe('req:r');
+  });
+
+  it('keys desktop conversations from one launch apart', () => {
+    const launch = { agentClientSessionId: 'launch-uuid', requestId: 'r' };
+    const first = resolvePersistSessionId({ ...launch, session_id: 'strata:epoch:conversation-a' });
+    const second = resolvePersistSessionId({ ...launch, session_id: 'strata:epoch:conversation-b' });
+    expect(first).toBe('strata:epoch:conversation-a');
+    expect(second).toBe('strata:epoch:conversation-b');
+  });
+
+  it('treats empty identifiers as absent', () => {
+    expect(resolvePersistSessionId({ sessionId: '', session_id: '', agentClientSessionId: 'b', requestId: 'r' })).toBe('b');
   });
 
   it('builds a short title from the first user text', () => {
