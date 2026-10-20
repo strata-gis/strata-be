@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { classify, loadScreeningPack } from '../../src/modules/agent-jobs/agents/screening-vincoli/pack.js';
 
-const pack = loadScreeningPack(new URL('../../datasets/agent-packs/screening-vincoli/lombardia.json', import.meta.url));
+const pack = loadScreeningPack(new URL('../../assets/agent-packs/screening-vincoli/lombardia.json', import.meta.url));
 const theme = (id: string) => pack.themes.find((item) => item.id === id)!;
 
 describe('Lombardy screening pack', () => {
