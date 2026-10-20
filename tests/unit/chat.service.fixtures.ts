@@ -63,6 +63,17 @@ export function createRepo(overrides: Partial<ChatRepository> = {}): ChatReposit
   };
 }
 
+// A P2002 as the pg driver adapter reports it, with Postgres' column quoting.
+export function uniqueViolation(fields: string[]) {
+  return Object.assign(new Error('Unique constraint failed'), {
+    code: 'P2002',
+    meta: {
+      modelName: 'ChatMessage',
+      driverAdapterError: { cause: { originalCode: '23505', kind: 'UniqueConstraintViolation', constraint: { fields } } },
+    },
+  });
+}
+
 // Rows the service asked the repository to append, numbered from nextSequence.
 export function appendedRows(repo: ChatRepository, nextSequence = 0): ChatMessageRow[] {
   const [, buildRows] = vi.mocked(repo.appendMessages).mock.calls[0];

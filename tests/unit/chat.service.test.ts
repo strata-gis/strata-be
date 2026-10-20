@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createRepo, createService, freeUser, proUser } from './chat.service.fixtures.js';
+import { createRepo, createService, freeUser, proUser, uniqueViolation } from './chat.service.fixtures.js';
 
 describe('chat.service', () => {
   it('rejects message sync for FREE tier', async () => {
@@ -97,5 +97,29 @@ describe('chat.service', () => {
       ]),
     ).rejects.toMatchObject({ code: 'chat_message_conflict', statusCode: 409 });
     expect(repo.upsertMessagesAtomic).not.toHaveBeenCalled();
+  });
+
+  it('maps a new id on an already used sequence to chat_message_conflict', async () => {
+    const repo = createRepo({
+      upsertMessagesAtomic: vi.fn().mockRejectedValue(uniqueViolation(['"sessionId"', 'sequence'])),
+    });
+    const service = createService(repo);
+    await expect(
+      service.putMessages(proUser, 'ws-internal', 'chat-1', [
+        { id: 'm-new', sequence: 0, role: 'user', source: 'client' },
+      ]),
+    ).rejects.toMatchObject({ code: 'chat_message_conflict', statusCode: 409 });
+    expect(repo.listMessages).not.toHaveBeenCalled();
+  });
+
+  it('leaves unique violations on other columns unmapped', async () => {
+    const violation = uniqueViolation(['"sessionId"', '"externalId"']);
+    const repo = createRepo({ upsertMessagesAtomic: vi.fn().mockRejectedValue(violation) });
+    const service = createService(repo);
+    await expect(
+      service.putMessages(proUser, 'ws-internal', 'chat-1', [
+        { id: 'm1', sequence: 0, role: 'user', source: 'client' },
+      ]),
+    ).rejects.toBe(violation);
   });
 });

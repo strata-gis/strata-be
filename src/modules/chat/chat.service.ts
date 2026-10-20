@@ -14,7 +14,7 @@ import {
   MANAGED_INBOX_NAME,
   sanitizePersistedText,
 } from './chat.persist.js';
-import type { ChatMessageRow, ChatRepository } from './chat.repository.js';
+import { isSequenceTaken, type ChatMessageRow, type ChatRepository } from './chat.repository.js';
 
 const CHAT_SYNC_TIERS = new Set<Tier>(['PRO', 'ULTRA', 'ENTERPRISE']);
 
@@ -138,7 +138,14 @@ export function createChatService(deps: {
       assertChatSyncTier(user.tier);
       const { session } = await requireSession(user, workspaceId, sessionExternalId, 'write');
       await assertBatchConsistent(session.id, session, messages);
-      await repo.upsertMessagesAtomic(session.id, messages.map((message) => buildMessageRow(session.id, session, message)));
+      const rows = messages.map((message) => buildMessageRow(session.id, session, message));
+      await repo.upsertMessagesAtomic(session.id, rows).catch((error: unknown) => {
+        // A new id on a sequence the session already uses, stored by the client or by a gateway turn.
+        if (isSequenceTaken(error)) {
+          throw conflict('Message sequence is already used by another message', 'chat_message_conflict');
+        }
+        throw error;
+      });
       return listMessagesInternal(user, workspaceId, sessionExternalId, { afterSequence: -1, limit: 200 });
     },
 

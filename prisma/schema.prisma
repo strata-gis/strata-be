@@ -813,7 +813,7 @@ model ChatMessage {
   updatedAt DateTime @updatedAt
 
   @@unique([sessionId, externalId])
-  @@index([sessionId, sequence])
+  @@unique([sessionId, sequence])
   @@index([requestId])
   @@map("chat_messages")
 }

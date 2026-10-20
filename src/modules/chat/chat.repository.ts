@@ -23,6 +23,19 @@ export interface ChatMessageRow {
   contentBlocks?: Prisma.InputJsonValue;
 }
 
+// True when a write hit the (sessionId, sequence) unique index, i.e. another
+// message of the session already holds that sequence. The pg adapter reports
+// the violated columns, quoted only where Postgres needs quotes.
+export function isSequenceTaken(error: unknown): boolean {
+  const known = error as {
+    code?: string;
+    meta?: { driverAdapterError?: { cause?: { constraint?: { fields?: string[] } } } };
+  } | null;
+  if (known?.code !== 'P2002') return false;
+  const fields = known.meta?.driverAdapterError?.cause?.constraint?.fields ?? [];
+  return fields.some((field) => field.replaceAll('"', '') === 'sequence');
+}
+
 function upsertMessageArgs(input: ChatMessageRow) {
   const { sessionId, externalId, ...data } = input;
   return {
