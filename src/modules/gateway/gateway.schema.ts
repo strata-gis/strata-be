@@ -21,7 +21,8 @@ export const GatewayBody = Type.Object({
   workspaceId: Type.Optional(Type.String()),
   sessionId: Type.Optional(Type.String()),
   // OpenRouter uses this to keep a multi-turn agent on one backend. It is
-  // intentionally separate from the optional cloud-persistence sessionId.
+  // intentionally separate from the optional cloud-persistence sessionId; when
+  // that is absent, it groups persisted turns by conversation.
   session_id: Type.Optional(Type.String({ minLength: 1, maxLength: 256, pattern: '^[A-Za-z0-9._:-]+$' })),
   persist: Type.Optional(Type.Boolean()),
 }, {
