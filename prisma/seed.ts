@@ -75,8 +75,9 @@ const TOOL_PRICES = [
   { toolName: 'mcp_call', credits: 1 },
   // Agent jobs: flat part of the quote; model calls are billed on top within the job budget.
   { toolName: 'agent_demo_area_report', credits: 1 },
-  // Provisional: the commercial price of a screening is set from the price list.
-  { toolName: 'agent_screening_vincoli', credits: 10 },
+  // Launch price (€0.50 at the €0.001/credit peg): one screening fits the 1000-credit signup starter.
+  // Revisit after the severities are validated and the PDF report ships.
+  { toolName: 'agent_screening_vincoli', credits: 500 },
 ];
 
 const PRICING_CONFIG = [
