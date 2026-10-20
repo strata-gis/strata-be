@@ -1,0 +1,897 @@
+{
+  "id": "screening-vincoli-lombardia",
+  "version": 1,
+  "region": {
+    "name": "Lombardia",
+    "regionCode": "03"
+  },
+  "severityStatus": "Gravità proposte per uno screening generico (edilizia e fotovoltaico a terra), da validare con Massimo.",
+  "limits": {
+    "maxAreaKm2": 25,
+    "approvalAboveKm2": 5
+  },
+  "disclaimer": "Screening preliminare e informativo su dati pubblici aperti, alla data di accesso indicata per ogni fonte. Non è un certificato di destinazione urbanistica né un parere legale o tecnico, e non sostituisce il PGT comunale, i decreti di vincolo, gli usi civici e le fasce di rispetto. Dati elaborati da Strata; le fonti non approvano questo report.",
+  "themes": [
+    {
+      "id": "pgra_alluvioni",
+      "title": "Aree allagabili PGRA (scenari H/M/L, mappe vigenti)",
+      "source": {
+        "provider": "Autorità di bacino distrettuale del fiume Po",
+        "dataset": "PGRA – mappe di pericolosità, distretto Po (ITN008)",
+        "protocol": "WFS",
+        "endpoint": "https://webgis.adbpo.it/geoserver/ows",
+        "layers": [
+          {
+            "id": "geonode:itn008_p3_rp_vigente"
+          },
+          {
+            "id": "geonode:itn008_p2_rp_vigente"
+          },
+          {
+            "id": "geonode:itn008_p1_rp_vigente"
+          },
+          {
+            "id": "geonode:itn008_p3_rscm_vigente"
+          },
+          {
+            "id": "geonode:itn008_p2_rscm_vigente"
+          },
+          {
+            "id": "geonode:itn008_p1_rscm_vigente"
+          },
+          {
+            "id": "geonode:itn008_p3_rsp_vigente"
+          },
+          {
+            "id": "geonode:itn008_p2_rsp_vigente"
+          },
+          {
+            "id": "geonode:itn008_p1_rsp_vigente"
+          },
+          {
+            "id": "geonode:itn008_p3_acl_vigente"
+          },
+          {
+            "id": "geonode:itn008_p2_acl_vigente"
+          },
+          {
+            "id": "geonode:itn008_p1_acl_vigente"
+          }
+        ],
+        "classField": "scen",
+        "exactFilter": true
+      },
+      "classes": {
+        "H": {
+          "code": "P3",
+          "label": "Alluvioni frequenti (pericolosità elevata, Tr 20-50 anni)",
+          "severity": "alta"
+        },
+        "M": {
+          "code": "P2",
+          "label": "Alluvioni poco frequenti (pericolosità media, Tr 100-200 anni)",
+          "severity": "attenzione"
+        },
+        "L": {
+          "code": "P1",
+          "label": "Alluvioni rare (pericolosità bassa, fino a Tr 500 anni)",
+          "severity": "info"
+        }
+      },
+      "searchRadiusM": 100,
+      "limitations": [
+        "BBOX lasco (per envelope): usare il filtro CQL INTERSECTS o l'intersezione lato client.",
+        "Revisione 2025 delle mappe adottata ma non ancora vigente: il report usa le mappe vigenti."
+      ],
+      "legalBasis": "Dir. 2007/60/CE; D.Lgs 49/2010; PGRA distretto Po (DPCM 01/12/2022); DGR Lombardia X/6738/2017 sull'attuazione del PGRA nel settore urbanistico (da verificare)",
+      "licence": {
+        "id": "CC-BY-4.0",
+        "url": "https://creativecommons.org/licenses/by/4.0/",
+        "commercial": "yes",
+        "redistributeGeometry": true,
+        "attribution": "Autorità di bacino distrettuale del fiume Po",
+        "metadata": "https://geodati.gov.it/RNDT/csw?service=CSW&version=2.0.2&request=GetRecordById&outputSchema=http://www.isotc211.org/2005/gmd&elementSetName=full&id=adbpo:3648fd91-575d-49f8-8819-9d5086"
+      },
+      "health": {
+        "layer": "geonode:itn008_p3_rp_vigente",
+        "bbox": [
+          578664,
+          4995656,
+          580996,
+          4997908
+        ]
+      }
+    },
+    {
+      "id": "pai_fasce",
+      "title": "Fasce fluviali PAI A/B/C (vigenti)",
+      "source": {
+        "provider": "Autorità di bacino distrettuale del fiume Po",
+        "dataset": "PAI – fasce fluviali",
+        "protocol": "WFS",
+        "endpoint": "https://webgis.adbpo.it/geoserver/ows",
+        "layers": [
+          {
+            "id": "geonode:paipo_fasciaa_dis_fiume_vigente",
+            "class": "A"
+          },
+          {
+            "id": "geonode:paipo_fasciab_dis_fiume_vigente",
+            "class": "B"
+          },
+          {
+            "id": "geonode:paipo_fasciac_dis_fiume_vigente",
+            "class": "C"
+          },
+          {
+            "id": "geonode:paipo_areeinondabili_vigente",
+            "class": "AREE_INONDABILI_TERGO_BP"
+          }
+        ]
+      },
+      "classes": {
+        "A": {
+          "code": "FASCIA_A",
+          "label": "Fascia di deflusso della piena",
+          "severity": "alta"
+        },
+        "B": {
+          "code": "FASCIA_B",
+          "label": "Fascia di esondazione",
+          "severity": "alta"
+        },
+        "C": {
+          "code": "FASCIA_C",
+          "label": "Area di inondazione per piena catastrofica",
+          "severity": "attenzione"
+        },
+        "AREE_INONDABILI_TERGO_BP": {
+          "code": "TERGO_BP",
+          "label": "Aree inondabili a tergo del limite B di progetto",
+          "severity": "attenzione"
+        }
+      },
+      "searchRadiusM": 100,
+      "limitations": [
+        "BBOX lasco: falsi positivi (es. Lambro a 7,6 km dal bbox di test).",
+        "Licenza: CC BY 4.0 nella scheda RNDT; il campo licenza della scheda GeoNode è al momento vuoto."
+      ],
+      "legalBasis": "PAI bacino del Po (DPCM 24/05/2001), Norme di attuazione artt. 29-32 (fasce A, B, C) e varianti successive",
+      "licence": {
+        "id": "CC-BY-4.0",
+        "url": "https://creativecommons.org/licenses/by/4.0/",
+        "commercial": "yes",
+        "redistributeGeometry": true,
+        "attribution": "Autorità di bacino distrettuale del fiume Po",
+        "metadata": "https://geodati.gov.it/RNDT/csw?service=CSW&version=2.0.2&request=GetRecordById&outputSchema=http://www.isotc211.org/2005/gmd&elementSetName=full&id=adbpo:526359c3-a593-431e-bd86-c2928c"
+      },
+      "health": {
+        "layer": "geonode:paipo_fasciaa_dis_fiume_vigente",
+        "bbox": [
+          578664,
+          4995656,
+          580996,
+          4997908
+        ]
+      }
+    },
+    {
+      "id": "pai_dissesti",
+      "title": "Dissesti PAI (frane, esondazioni, conoidi, valanghe) e aree RME",
+      "source": {
+        "provider": "Regione Lombardia – Geoportale della Lombardia",
+        "dataset": "PAI – quadro del dissesto vigente",
+        "protocol": "ARCGIS_REST",
+        "endpoint": "https://www.cartografia.servizirl.it/arcgis1/rest/services/territorio/pai_vigente/MapServer",
+        "layers": [
+          {
+            "id": "3"
+          },
+          {
+            "id": "2"
+          },
+          {
+            "id": "1",
+            "class": "F_PUNT"
+          },
+          {
+            "id": "4",
+            "classField": "LEGENDAPAI"
+          }
+        ],
+        "classField": "LEGENDA_PAI"
+      },
+      "classes": {
+        "111": {
+          "code": "Fa",
+          "label": "Frana attiva",
+          "severity": "alta"
+        },
+        "112": {
+          "code": "Fq",
+          "label": "Frana quiescente",
+          "severity": "attenzione"
+        },
+        "113": {
+          "code": "Fs",
+          "label": "Frana stabilizzata",
+          "severity": "info"
+        },
+        "211": {
+          "code": "Ee",
+          "label": "Esondazione, pericolosità molto elevata",
+          "severity": "alta"
+        },
+        "212": {
+          "code": "Eb",
+          "label": "Esondazione, pericolosità elevata",
+          "severity": "attenzione"
+        },
+        "213": {
+          "code": "Em",
+          "label": "Esondazione, pericolosità media o moderata",
+          "severity": "info"
+        },
+        "311": {
+          "code": "Ca",
+          "label": "Conoide attivo non protetto",
+          "severity": "alta"
+        },
+        "312": {
+          "code": "Cp",
+          "label": "Conoide attivo parzialmente protetto",
+          "severity": "attenzione"
+        },
+        "313": {
+          "code": "Cn",
+          "label": "Conoide non recentemente attivato o completamente protetto",
+          "severity": "info"
+        },
+        "411": {
+          "code": "Va",
+          "label": "Valanga, pericolosità molto elevata o elevata",
+          "severity": "alta"
+        },
+        "412": {
+          "code": "Vm",
+          "label": "Valanga, pericolosità media o modesta",
+          "severity": "attenzione"
+        },
+        "121": {
+          "code": "RME_Z1",
+          "label": "Area a rischio molto elevato, zona 1",
+          "severity": "alta"
+        },
+        "221": {
+          "code": "RME_Z1",
+          "label": "Area a rischio molto elevato, zona 1",
+          "severity": "alta"
+        },
+        "321": {
+          "code": "RME_Z1",
+          "label": "Area a rischio molto elevato, zona 1",
+          "severity": "alta"
+        },
+        "421": {
+          "code": "RME_Z1",
+          "label": "Area a rischio molto elevato, zona 1",
+          "severity": "alta"
+        },
+        "122": {
+          "code": "RME_Z2",
+          "label": "Area a rischio molto elevato, zona 2",
+          "severity": "attenzione"
+        },
+        "222": {
+          "code": "RME_Z2",
+          "label": "Area a rischio molto elevato, zona 2",
+          "severity": "attenzione"
+        },
+        "322": {
+          "code": "RME_Z2",
+          "label": "Area a rischio molto elevato, zona 2",
+          "severity": "attenzione"
+        },
+        "422": {
+          "code": "RME_Z2",
+          "label": "Area a rischio molto elevato, zona 2",
+          "severity": "attenzione"
+        },
+        "223": {
+          "code": "RME_EI_BPR",
+          "label": "RME esondazioni, zona I o B-Pr",
+          "severity": "attenzione"
+        },
+        "224": {
+          "code": "RME_EI_BPR",
+          "label": "RME esondazioni, zona I o B-Pr",
+          "severity": "attenzione"
+        },
+        "214": {
+          "code": "Ee_lin",
+          "label": "Esondazione a pericolosità molto elevata non perimetrata (tratto lineare)",
+          "severity": "alta"
+        },
+        "215": {
+          "code": "Eb_lin",
+          "label": "Esondazione a pericolosità elevata non perimetrata (tratto lineare)",
+          "severity": "attenzione"
+        },
+        "216": {
+          "code": "Em_lin",
+          "label": "Esondazione a pericolosità media o moderata non perimetrata (tratto lineare)",
+          "severity": "info"
+        },
+        "413": {
+          "code": "Va_lin",
+          "label": "Valanga a pericolosità molto elevata o elevata non perimetrata (tratto lineare)",
+          "severity": "alta"
+        },
+        "414": {
+          "code": "Vm_lin",
+          "label": "Valanga a pericolosità media o moderata non perimetrata (tratto lineare)",
+          "severity": "attenzione"
+        },
+        "F_PUNT": {
+          "code": "F_PUNT",
+          "label": "Dissesto puntuale (frana non perimetrata)",
+          "severity": "attenzione"
+        }
+      },
+      "searchRadiusM": 200,
+      "limitations": [
+        "I dissesti lineari (layer 2, codici 214-216, 413-414) e puntuali (layer 1, frane non perimetrate) vanno valutati per distanza, non per intersezione."
+      ],
+      "legalBasis": "PAI bacino del Po, Norme di attuazione art. 9 (limitazioni nelle aree in dissesto) e Titolo IV (aree a rischio idrogeologico molto elevato); LR 12/2005 art. 57",
+      "licence": {
+        "id": "CC-BY-4.0",
+        "url": "https://creativecommons.org/licenses/by/4.0/",
+        "commercial": "yes",
+        "redistributeGeometry": true,
+        "attribution": "Regione Lombardia – Geoportale della Lombardia",
+        "metadata": "https://geodati.gov.it/RNDT/csw?service=CSW&version=2.0.2&request=GetRecordById&outputSchema=http://www.isotc211.org/2005/gmd&elementSetName=full&id=r_lombar:5ec89c18-6f87-414b-9189-f09fc40886c3"
+      },
+      "health": {
+        "layer": "3",
+        "bbox": [
+          565627,
+          5112176,
+          567919,
+          5114423
+        ]
+      }
+    },
+    {
+      "id": "natura2000",
+      "title": "Rete Natura 2000 (ZSC/SIC, ZPS)",
+      "source": {
+        "provider": "Regione Lombardia – Geoportale della Lombardia",
+        "dataset": "Rete Natura 2000",
+        "protocol": "ARCGIS_REST",
+        "endpoint": "https://www.cartografia.servizirl.it/arcgis2/rest/services/ambiente/Rete_Natura_2000/MapServer",
+        "layers": [
+          {
+            "id": "0",
+            "class": "N2000:0"
+          },
+          {
+            "id": "1",
+            "class": "N2000:1"
+          }
+        ]
+      },
+      "classes": {
+        "N2000:0": {
+          "code": "ZSC_SIC",
+          "label": "Zona speciale di conservazione / Sito di importanza comunitaria",
+          "severity": "attenzione"
+        },
+        "N2000:1": {
+          "code": "ZPS",
+          "label": "Zona di protezione speciale",
+          "severity": "attenzione"
+        }
+      },
+      "searchRadiusM": 1000,
+      "limitations": [
+        "Entro 1 km da un sito può servire lo screening di incidenza: il raggio è convenzionale, non normativo."
+      ],
+      "legalBasis": "Dir. 92/43/CEE e 2009/147/CE; DPR 357/1997 art. 5 (valutazione di incidenza)",
+      "licence": {
+        "id": "CC-BY-4.0",
+        "url": "https://creativecommons.org/licenses/by/4.0/",
+        "commercial": "yes",
+        "redistributeGeometry": true,
+        "attribution": "Regione Lombardia – Geoportale della Lombardia",
+        "metadata": "https://geodati.gov.it/RNDT/csw?service=CSW&version=2.0.2&request=GetRecordById&outputSchema=http://www.isotc211.org/2005/gmd&elementSetName=full&id=r_lombar:43ac3aac-250e-48fe-917d-5b4cf34d4afc"
+      },
+      "health": {
+        "layer": "0",
+        "bbox": [
+          499215,
+          5009612,
+          501569,
+          5011834
+        ]
+      }
+    },
+    {
+      "id": "aree_protette",
+      "title": "Aree protette (parchi, riserve, monumenti naturali, PLIS, Ramsar)",
+      "source": {
+        "provider": "Regione Lombardia – Geoportale della Lombardia",
+        "dataset": "Aree protette regionali",
+        "protocol": "ARCGIS_REST",
+        "endpoint": "https://www.cartografia.servizirl.it/arcgis2/rest/services/ambiente/AreeProtette_WFS/MapServer",
+        "layers": [
+          {
+            "id": "4",
+            "class": "AP:4"
+          },
+          {
+            "id": "5",
+            "class": "AP:5"
+          },
+          {
+            "id": "8",
+            "class": "AP:8"
+          },
+          {
+            "id": "9",
+            "class": "AP:9"
+          },
+          {
+            "id": "10",
+            "class": "AP:10"
+          },
+          {
+            "id": "11",
+            "class": "AP:11"
+          },
+          {
+            "id": "2",
+            "class": "AP:2"
+          },
+          {
+            "id": "6",
+            "class": "AP:6"
+          }
+        ]
+      },
+      "classes": {
+        "AP:4": {
+          "code": "RISERVA_REG",
+          "label": "Riserva naturale regionale",
+          "severity": "alta"
+        },
+        "AP:5": {
+          "code": "RISERVA_NAZ",
+          "label": "Riserva naturale nazionale",
+          "severity": "alta"
+        },
+        "AP:8": {
+          "code": "PARCO_NATURALE",
+          "label": "Parco naturale",
+          "severity": "attenzione"
+        },
+        "AP:9": {
+          "code": "PARCO_REG",
+          "label": "Parco regionale",
+          "severity": "attenzione"
+        },
+        "AP:10": {
+          "code": "PARCO_NAZ",
+          "label": "Parco nazionale",
+          "severity": "attenzione"
+        },
+        "AP:11": {
+          "code": "PLIS",
+          "label": "Parco locale di interesse sovracomunale",
+          "severity": "info"
+        },
+        "AP:2": {
+          "code": "MONUMENTO_NAT",
+          "label": "Monumento naturale",
+          "severity": "alta"
+        },
+        "AP:6": {
+          "code": "RAMSAR",
+          "label": "Zona umida Ramsar",
+          "severity": "attenzione"
+        }
+      },
+      "searchRadiusM": 200,
+      "limitations": [
+        "Dentro i parchi la disciplina dipende dalla zonizzazione del PTC del parco, non presente nel servizio."
+      ],
+      "legalBasis": "L. 394/1991; LR Lombardia 86/1983; D.Lgs 42/2004 art. 142 c.1 lett. f",
+      "licence": {
+        "id": "CC-BY-4.0",
+        "url": "https://creativecommons.org/licenses/by/4.0/",
+        "commercial": "yes",
+        "redistributeGeometry": true,
+        "attribution": "Regione Lombardia – Geoportale della Lombardia",
+        "metadata": "https://geodati.gov.it/RNDT/csw?service=CSW&version=2.0.2&request=GetRecordById&outputSchema=http://www.isotc211.org/2005/gmd&elementSetName=full&id=r_lombar:58967d8c"
+      },
+      "health": {
+        "layer": "9",
+        "bbox": [
+          499215,
+          5009612,
+          501569,
+          5011834
+        ]
+      }
+    },
+    {
+      "id": "vincoli_paesaggistici",
+      "title": "Vincoli paesaggistici D.Lgs 42/2004 (art. 136 e 142)",
+      "source": {
+        "provider": "Regione Lombardia – Geoportale della Lombardia",
+        "dataset": "SIBA – beni paesaggistici",
+        "protocol": "ARCGIS_REST",
+        "endpoint": "https://www.cartografia.servizirl.it/arcgis2/rest/services/sistemiverdi/vincoli_paesaggistici/MapServer",
+        "layers": [
+          {
+            "id": "14",
+            "class": "14"
+          },
+          {
+            "id": "0",
+            "class": "0"
+          },
+          {
+            "id": "3",
+            "class": "3"
+          },
+          {
+            "id": "13",
+            "class": "13"
+          },
+          {
+            "id": "6",
+            "class": "6"
+          },
+          {
+            "id": "2",
+            "class": "2"
+          },
+          {
+            "id": "5",
+            "class": "5"
+          },
+          {
+            "id": "4",
+            "class": "4"
+          },
+          {
+            "id": "7",
+            "class": "7"
+          },
+          {
+            "id": "8",
+            "class": "8"
+          },
+          {
+            "id": "9",
+            "class": "9"
+          },
+          {
+            "id": "10",
+            "class": "10"
+          },
+          {
+            "id": "11",
+            "class": "11"
+          },
+          {
+            "id": "12",
+            "class": "12"
+          },
+          {
+            "id": "1",
+            "class": "1"
+          }
+        ]
+      },
+      "classes": {
+        "14": {
+          "code": "ART136",
+          "label": "Area di notevole interesse pubblico (art. 136; sottoclasse ART136_C1_LETT)",
+          "severity": "attenzione"
+        },
+        "0": {
+          "code": "ART136_BENE",
+          "label": "Bene o immobile di notevole interesse pubblico",
+          "severity": "attenzione"
+        },
+        "3": {
+          "code": "ART136_PERIM",
+          "label": "Perimetro area di notevole interesse pubblico",
+          "severity": "attenzione"
+        },
+        "13": {
+          "code": "ART136_LINEA",
+          "label": "Area di interesse pubblico di difficile cartografazione (linea)",
+          "severity": "info"
+        },
+        "6": {
+          "code": "ART142_C",
+          "label": "Fascia di 150 m da fiumi, torrenti e corsi d'acqua pubblici",
+          "severity": "attenzione"
+        },
+        "2": {
+          "code": "ART142_C_LINEA",
+          "label": "Corso d'acqua tutelato (asse)",
+          "severity": "info"
+        },
+        "5": {
+          "code": "ART142_ALVEO",
+          "label": "Alveo fluviale tutelato",
+          "severity": "alta"
+        },
+        "4": {
+          "code": "ART142_ARGINI_PO",
+          "label": "Area tra gli argini maestri del Po",
+          "severity": "attenzione"
+        },
+        "7": {
+          "code": "ART142_B",
+          "label": "Territori contermini ai laghi (300 m)",
+          "severity": "attenzione"
+        },
+        "8": {
+          "code": "ART142_F_PARCHI",
+          "label": "Parchi nazionali e regionali",
+          "severity": "attenzione"
+        },
+        "9": {
+          "code": "ART142_F_RISERVE",
+          "label": "Riserve nazionali e regionali",
+          "severity": "attenzione"
+        },
+        "10": {
+          "code": "ART142_D",
+          "label": "Montagne oltre 1600 m (Alpi)",
+          "severity": "attenzione"
+        },
+        "11": {
+          "code": "ART142_E",
+          "label": "Ghiacciai e circhi glaciali",
+          "severity": "alta"
+        },
+        "12": {
+          "code": "ART142_G",
+          "label": "Territori coperti da foreste e boschi",
+          "severity": "attenzione"
+        },
+        "1": {
+          "code": "ART142_I",
+          "label": "Zone umide",
+          "severity": "attenzione"
+        }
+      },
+      "searchRadiusM": 50,
+      "limitations": [
+        "Le esclusioni dell'art. 142 c.2 (zone A e B al 6/9/1985) non sono rappresentate: il vincolo può non applicarsi in ambito urbano.",
+        "Usi civici (lett. h) e zone di interesse archeologico (lett. m) non sono tra i layer.",
+        "Dataset non aggiornato dal 2017; la cartografia è indicativa: il vincolo deriva dai decreti."
+      ],
+      "legalBasis": "D.Lgs 42/2004 artt. 136, 142 e 146 (autorizzazione paesaggistica); PPR Lombardia",
+      "licence": {
+        "id": "CC-BY-4.0",
+        "url": "https://creativecommons.org/licenses/by/4.0/",
+        "commercial": "yes",
+        "redistributeGeometry": true,
+        "attribution": "Regione Lombardia – Geoportale della Lombardia",
+        "metadata": "https://geodati.gov.it/RNDT/csw?service=CSW&version=2.0.2&request=GetRecordById&outputSchema=http://www.isotc211.org/2005/gmd&elementSetName=full&id=r_lombar:b73516b7-0b00-4a34-b36e-8b9671d259d6"
+      },
+      "health": {
+        "layer": "7",
+        "bbox": [
+          518594,
+          5090742,
+          520910,
+          5092972
+        ]
+      }
+    },
+    {
+      "id": "boschi",
+      "title": "Boschi e formazioni forestali (DUSAF 2024)",
+      "source": {
+        "provider": "Regione Lombardia – Geoportale della Lombardia",
+        "dataset": "DUSAF 2024 (v8.0) – uso e copertura del suolo",
+        "protocol": "ARCGIS_REST",
+        "endpoint": "https://www.cartografia.servizirl.it/arcgis1/rest/services/territorio/dusaf8/MapServer",
+        "layers": [
+          {
+            "id": "1"
+          }
+        ],
+        "classField": "DESCRIZIONE",
+        "classPattern": "^(\\d{3,4})",
+        "where": "COD_TOT LIKE '31%' OR COD_TOT LIKE '324%'"
+      },
+      "classes": {
+        "311*": {
+          "code": "BOSCO_LATIFOGLIE",
+          "label": "Boschi di latifoglie",
+          "severity": "attenzione"
+        },
+        "312*": {
+          "code": "BOSCO_CONIFERE",
+          "label": "Boschi di conifere",
+          "severity": "attenzione"
+        },
+        "313*": {
+          "code": "BOSCO_MISTO",
+          "label": "Boschi misti di conifere e latifoglie",
+          "severity": "attenzione"
+        },
+        "314*": {
+          "code": "RIMBOSCHIMENTO",
+          "label": "Rimboschimenti recenti",
+          "severity": "attenzione"
+        },
+        "3241": {
+          "code": "CESPUGLIETO_ARBOREO",
+          "label": "Cespuglieti con specie arbustive alte e arboree",
+          "severity": "info"
+        },
+        "3242": {
+          "code": "CESPUGLIETO_AGRICOLO",
+          "label": "Cespuglieti in aree agricole abbandonate",
+          "severity": "info"
+        }
+      },
+      "searchRadiusM": 20,
+      "limitations": [
+        "DUSAF è copertura del suolo (fotointerpretazione), non il perimetro giuridico del bosco: fa fede il PIF o l'accertamento forestale (LR 31/2008 artt. 42-43)."
+      ],
+      "legalBasis": "LR Lombardia 31/2008 artt. 42-43 (definizione e trasformazione del bosco); D.Lgs 34/2018; D.Lgs 42/2004 art. 142 c.1 lett. g",
+      "licence": {
+        "id": "CC-BY-4.0",
+        "url": "https://creativecommons.org/licenses/by/4.0/",
+        "commercial": "yes",
+        "redistributeGeometry": true,
+        "attribution": "Regione Lombardia – Geoportale della Lombardia",
+        "metadata": "https://geodati.gov.it/RNDT/csw?service=CSW&version=2.0.2&request=GetRecordById&outputSchema=http://www.isotc211.org/2005/gmd&elementSetName=full&id=r_lombar:b4bf7c32-ebbf-4ea6-a8a4-50c5e77c2e82"
+      },
+      "health": {
+        "layer": "1",
+        "bbox": [
+          518594,
+          5090742,
+          520910,
+          5092972
+        ]
+      }
+    },
+    {
+      "id": "fattibilita_geologica",
+      "title": "Fattibilità geologica PGT (mosaico regionale)",
+      "source": {
+        "provider": "Regione Lombardia – Geoportale della Lombardia",
+        "dataset": "Fattibilità geologica dei PGT",
+        "protocol": "ARCGIS_REST",
+        "endpoint": "https://www.cartografia.servizirl.it/arcgis1/rest/services/territorio/fattibilita_geologica/MapServer",
+        "layers": [
+          {
+            "id": "88"
+          }
+        ],
+        "classField": "CLASSE_FATTIBILITA"
+      },
+      "classes": {
+        "CLASSE 1": {
+          "code": "F1",
+          "label": "Fattibilità senza particolari limitazioni",
+          "severity": "info"
+        },
+        "CLASSE 2": {
+          "code": "F2",
+          "label": "Fattibilità con modeste limitazioni",
+          "severity": "info"
+        },
+        "CLASSE 3": {
+          "code": "F3",
+          "label": "Fattibilità con consistenti limitazioni",
+          "severity": "attenzione"
+        },
+        "CLASSE 4": {
+          "code": "F4",
+          "label": "Fattibilità con gravi limitazioni",
+          "severity": "alta"
+        },
+        "AMBITI SOGGETTI A VINCOLO": {
+          "code": "VINCOLO",
+          "label": "Ambiti soggetti a vincolo",
+          "severity": "attenzione"
+        },
+        "NON DEFINITA": {
+          "code": "ND",
+          "label": "Classe non definita nel mosaico",
+          "severity": "info"
+        }
+      },
+      "searchRadiusM": 0,
+      "limitations": [
+        "Il mosaico può essere più vecchio dello studio geologico comunale vigente: fa fede il PGT del comune."
+      ],
+      "legalBasis": "LR 12/2005 art. 57; criteri regionali per la componente geologica, idrogeologica e sismica del PGT (DGR IX/2616/2011 e s.m.i., da verificare)",
+      "licence": {
+        "id": "CC-BY-4.0",
+        "url": "https://creativecommons.org/licenses/by/4.0/",
+        "commercial": "yes",
+        "redistributeGeometry": true,
+        "attribution": "Regione Lombardia – Geoportale della Lombardia",
+        "metadata": "https://geodati.gov.it/RNDT/csw?service=CSW&version=2.0.2&request=GetRecordById&outputSchema=http://www.isotc211.org/2005/gmd&elementSetName=full&id=r_lombar:9f3daa68-02ab-451c-9de0-7ab8581c976c"
+      },
+      "health": {
+        "layer": "88",
+        "bbox": [
+          538417,
+          5016394,
+          540755,
+          5018631
+        ]
+      }
+    },
+    {
+      "id": "classificazione_sismica",
+      "title": "Classificazione sismica comunale",
+      "source": {
+        "provider": "Regione Lombardia – Geoportale della Lombardia",
+        "dataset": "Classificazione sismica dei comuni",
+        "protocol": "ARCGIS_REST",
+        "endpoint": "https://www.cartografia.servizirl.it/arcgis1/rest/services/protciv/classificazione_sismica/MapServer",
+        "layers": [
+          {
+            "id": "0"
+          }
+        ],
+        "classField": "ZONA"
+      },
+      "classes": {
+        "2": {
+          "code": "Z2",
+          "label": "Zona 2, media sismicità",
+          "severity": "attenzione"
+        },
+        "3": {
+          "code": "Z3",
+          "label": "Zona 3, bassa sismicità",
+          "severity": "info"
+        },
+        "4": {
+          "code": "Z4",
+          "label": "Zona 4, bassissima sismicità",
+          "severity": "info"
+        }
+      },
+      "searchRadiusM": 0,
+      "limitations": [
+        "Non sostituisce la pericolosità sismica locale (PSL) dello studio comunale."
+      ],
+      "legalBasis": "OPCM 3274/2003; DGR Lombardia X/2129/2014; NTC 2018",
+      "licence": {
+        "id": "CC-BY-4.0",
+        "url": "https://creativecommons.org/licenses/by/4.0/",
+        "commercial": "yes",
+        "redistributeGeometry": true,
+        "attribution": "Regione Lombardia – Geoportale della Lombardia",
+        "metadata": "https://geodati.gov.it/RNDT/csw?service=CSW&version=2.0.2&request=GetRecordById&outputSchema=http://www.isotc211.org/2005/gmd&elementSetName=full&id=r_lombar:9e36ef24-bbb0-46d1-995c-7c50679ff096"
+      },
+      "health": {
+        "layer": "0",
+        "bbox": [
+          565627,
+          5112176,
+          567919,
+          5114423
+        ]
+      }
+    }
+  ]
+}

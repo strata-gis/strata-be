@@ -10,7 +10,7 @@ import { checkSummary, summaryFacts, templateSummary } from '../../src/modules/a
 import type { ThemeAcquisition } from '../../src/modules/agent-jobs/agents/screening-vincoli/acquire.js';
 import type { PlaceIndex } from '../../src/modules/discovery/discovery.aoi.js';
 
-const pack = loadScreeningPack(new URL('../../datasets/agent-packs/screening-vincoli/lombardia.json', import.meta.url));
+const pack = loadScreeningPack(new URL('../../assets/agent-packs/screening-vincoli/lombardia.json', import.meta.url));
 // Synthetic municipalities (not real places): one in the pack region, one outside.
 const index: PlaceIndex = { version: 't', sourceUrl: 'x', sourceSha256: 'x', places: [
   { code: '099001', name: 'Borgo Prova', aliases: [], provinceCode: '99', province: 'PV', regionCode: '03', region: 'Lombardia', bbox: [9.0, 45.0, 9.1, 45.1] },

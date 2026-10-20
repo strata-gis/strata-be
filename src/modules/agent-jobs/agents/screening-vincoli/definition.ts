@@ -27,7 +27,7 @@ function memorySheetCache(): SheetIndexCache {
  * classes, severities and licences come from the pack (configuration, no regional logic in code).
  */
 export function createScreeningVincoliDefinition(deps: { pack?: ScreeningPack; cadastre?: AdeCadastreClient; acquirer?: ThemeAcquirer } = {}): AgentDefinition {
-  const pack = deps.pack ?? loadScreeningPack(new URL('../../../../../datasets/agent-packs/screening-vincoli/lombardia.json', import.meta.url));
+  const pack = deps.pack ?? loadScreeningPack(new URL('../../../../../assets/agent-packs/screening-vincoli/lombardia.json', import.meta.url));
   const cadastre = deps.cadastre ?? createAdeCadastreClient({ cache: memorySheetCache() });
   const acquirer = deps.acquirer ?? createThemeAcquirer({ arcgis: createArcgisRestClient() });
   const run = createScreeningRunner({ pack, cadastre, acquirer });
