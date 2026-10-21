@@ -276,7 +276,7 @@ describe('gateway service streaming', () => {
 });
 
 describe('gateway credit hold estimate', () => {
-  it('holds ceil(utf8Bytes/4)+512 instead of bytes*2+4096', async () => {
+  it('holds ceil(utf8Bytes/2)+512 instead of bytes*2+4096', async () => {
     const complete = vi.fn(async ({ model }: { model: string }) => ({
       text: 'ok',
       provider: 'test',
@@ -298,8 +298,10 @@ describe('gateway credit hold estimate', () => {
       messages: payload.messages,
       tools: payload.tools,
     }), 'utf8');
-    expect(estimated).toBe(Math.max(1, Math.ceil(bytes / 4) + 512));
+    expect(estimated).toBe(Math.max(1, Math.ceil(bytes / 2) + 512));
     expect(estimated).toBeLessThan(bytes * 2 + 4096);
+    // Densest real agent turn measured: 2.19 bytes per token. The hold must still cover it.
+    expect(estimated).toBeGreaterThanOrEqual(Math.ceil(bytes / 2.19));
 
     const result = await service.prepare(user, payload);
     expect(quoteCredits).toHaveBeenNthCalledWith(1, 'anthropic/claude-sonnet-5.5', estimated, 1024);

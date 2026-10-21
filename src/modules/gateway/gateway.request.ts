@@ -21,7 +21,8 @@ export function requestedTools(tools: unknown[] | undefined): string[] {
 
 export function estimateGatewayInputTokens(input: Pick<GatewayInput, 'system' | 'messages' | 'tools'>): number {
   const bytes = Buffer.byteLength(JSON.stringify({ system: input.system, messages: input.messages, tools: input.tools }), 'utf8');
-  return Math.max(1, Math.ceil(bytes / 4) + 512);
+  // Real desktop agent turns measure 2.19-2.6 bytes per token (Sonnet 5.5, Oct 2026): /2 keeps the hold an upper bound.
+  return Math.max(1, Math.ceil(bytes / 2) + 512);
 }
 
 /** Tool rounds return a short call, not a 32k essay. The same ceiling is what OpenRouter reserves in-flight. */
