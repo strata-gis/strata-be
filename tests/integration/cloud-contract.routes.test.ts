@@ -122,7 +122,7 @@ describe('Strata Desktop cloud contract', () => {
       where: { userId, type: 'chat_request' },
       orderBy: { createdAt: 'desc' },
     });
-    expect(event).toMatchObject({ provider: 'fake-provider', model: 'google/gemini-3.5-flash', tokens: 18 });
+    expect(event).toMatchObject({ provider: 'fake-provider', model: 'anthropic/claude-sonnet-5.5', tokens: 18 });
     expect(JSON.stringify(event?.metadata)).not.toContain('contract stream');
   });
 });

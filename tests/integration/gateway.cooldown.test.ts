@@ -51,7 +51,7 @@ describe('shared provider cooldown', () => {
         release: async () => undefined,
         settle: async () => undefined,
       } as never,
-      featureFlagsService: { getFeatures: async () => ({ allowedModels: ['managed-plan', 'google/gemini-3.5-flash'], allowedTools: [], rateLimitPerMin: 60 }) } as never,
+      featureFlagsService: { getFeatures: async () => ({ allowedModels: ['managed-plan', 'anthropic/claude-haiku-5.5', 'anthropic/claude-sonnet-5.5'], allowedTools: [], rateLimitPerMin: 60 }) } as never,
       rateLimitRepository: { hit: async () => ({ allowed: true, retryAfterSeconds: 0 }) } as never,
       eventsService: { ingest: async () => undefined },
       authorizeWorkspace: (async () => ({ role: 'owner', workspace: { id: 'ws' } })) as never,

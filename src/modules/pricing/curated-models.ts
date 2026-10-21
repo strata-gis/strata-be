@@ -24,9 +24,9 @@ export interface CuratedModel {
 const TIER_ORDER: Tier[] = ['FREE', 'PRO', 'ULTRA', 'ENTERPRISE'];
 
 /**
- * Three user-facing chat models — Lite (fast/cheap), Standard (balanced), Pro (frontier) — plus the
- * infrastructure aliases (`managed-plan` tier resolver, `openrouter/auto` routing primitive, and
- * the embedding model). Lite is available on FREE; Standard and Pro unlock on PRO and above.
+ * Two user-facing chat models — Lite (fast/cheap) and Standard (balanced, the managed default) —
+ * plus the infrastructure aliases (`managed-plan` resolver, `openrouter/auto` routing primitive, and
+ * the embedding model). Both chat models are available on every tier.
  */
 export const CURATED_MODELS: CuratedModel[] = [
   {
@@ -40,7 +40,7 @@ export const CURATED_MODELS: CuratedModel[] = [
     agentToolRounds: 6,
   },
   {
-    modelId: 'google/gemini-3.5-flash',
+    modelId: 'anthropic/claude-haiku-5.5',
     label: 'Lite',
     kind: 'openrouter',
     category: 'fast',
@@ -50,24 +50,14 @@ export const CURATED_MODELS: CuratedModel[] = [
     agentToolRounds: 6,
   },
   {
-    modelId: 'anthropic/claude-sonnet-4.6',
+    modelId: 'anthropic/claude-sonnet-5.5',
     label: 'Standard',
     kind: 'openrouter',
     category: 'balanced',
-    tierMin: 'PRO',
+    tierMin: 'FREE',
     capabilities: ['chat', 'streaming', 'tools', 'vision'],
     agentMaxTokens: 16_384,
     agentToolRounds: 8,
-  },
-  {
-    modelId: 'anthropic/claude-opus-4.7',
-    label: 'Pro',
-    kind: 'openrouter',
-    category: 'premium',
-    tierMin: 'PRO',
-    capabilities: ['chat', 'streaming', 'tools', 'vision'],
-    agentMaxTokens: 32_768,
-    agentToolRounds: 10,
   },
   {
     // Internal routing primitive; never selected by the desktop picker.
@@ -105,12 +95,18 @@ export function curatedChatModelsForTier(tier: Tier): string[] {
   ).map((model) => model.modelId);
 }
 
-/** The managed alias is deliberately tier-sensitive and cannot be overridden by environment. */
-export function managedPlanModelForTier(tier: Tier): string {
-  if (tier === 'FREE') return 'google/gemini-3.5-flash';
-  // Opus stays available as an explicit Pro selection. The alias uses Standard so a long tool
-  // session does not reserve a frontier model's in-flight budget by default.
-  return 'anthropic/claude-sonnet-4.6';
+/** `managed-plan` resolves to Standard on every tier and cannot be overridden by environment. */
+export const MANAGED_PLAN_MODEL = 'anthropic/claude-sonnet-5.5';
+
+// Desktop preferences and open agent runs still carry these ids; they keep working on the successor.
+const RETIRED_MODELS: Record<string, string> = {
+  'google/gemini-3.5-flash': 'anthropic/claude-haiku-5.5',
+  'anthropic/claude-sonnet-4.6': 'anthropic/claude-sonnet-5.5',
+  'anthropic/claude-opus-4.7': 'anthropic/claude-sonnet-5.5',
+};
+
+export function currentModelId(modelId: string): string {
+  return RETIRED_MODELS[modelId] ?? modelId;
 }
 
 export function maxOutputTokensForModel(modelId: string): number | undefined {

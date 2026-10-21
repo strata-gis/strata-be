@@ -1,8 +1,4 @@
-import type { Tier } from '../../generated/prisma/index.js';
-import {
-  managedPlanModelForTier,
-  maxOutputTokensForModel,
-} from '../pricing/curated-models.js';
+import { currentModelId, MANAGED_PLAN_MODEL, maxOutputTokensForModel } from '../pricing/curated-models.js';
 
 export interface ManagedModelRoute {
   requestedModel: string;
@@ -15,9 +11,9 @@ export interface ManagedModelRoute {
  * Resolves every managed request before it reaches an upstream adapter. Infrastructure aliases
  * never escape this boundary, which keeps entitlement, fallback and billing tied to real models.
  */
-export function resolveManagedModelRoute(tier: Tier, requestedModel?: string): ManagedModelRoute {
-  const requested = requestedModel || 'managed-plan';
-  const primaryModel = requested === 'managed-plan' ? managedPlanModelForTier(tier) : requested;
+export function resolveManagedModelRoute(requestedModel?: string): ManagedModelRoute {
+  const requested = currentModelId(requestedModel || 'managed-plan');
+  const primaryModel = requested === 'managed-plan' ? MANAGED_PLAN_MODEL : requested;
   // A selected model is a contract: provider recovery must never switch models.
   const candidateModels = [primaryModel];
   const maxOutputTokens = maxOutputTokensForModel(primaryModel) ?? 16_384;

@@ -15,7 +15,7 @@ function fixture() {
   const state = { holds: 0, providers: 0 };
   const service = createGatewayService({
     provider: {
-      async complete() { state.providers++; return { text: 'ok', provider: 'fixture', model: 'google/gemini-3.5-flash', usage: { input_tokens: 1, output_tokens: 1 } }; },
+      async complete() { state.providers++; return { text: 'ok', provider: 'fixture', model: 'anthropic/claude-haiku-5.5', usage: { input_tokens: 1, output_tokens: 1 } }; },
       async *stream() { state.providers++; yield { type: 'text', text: 'ok' } as never; },
     },
     creditsService: {
@@ -23,7 +23,7 @@ function fixture() {
       resolveAccountId: async () => 'synthetic', quoteCredits: async () => 1,
       hold: async () => { state.holds++; return 'hold'; },
     } as never,
-    featureFlagsService: { getFeatures: async () => ({ allowedModels: ['managed-plan', 'google/gemini-3.5-flash'], allowedTools: ['web_fetch'], rateLimitPerMin: 60 }) } as never,
+    featureFlagsService: { getFeatures: async () => ({ allowedModels: ['managed-plan', 'anthropic/claude-haiku-5.5', 'anthropic/claude-sonnet-5.5'], allowedTools: ['web_fetch'], rateLimitPerMin: 60 }) } as never,
     rateLimitRepository: { hit: async () => ({ allowed: true }) } as never,
     eventsService: { ingest: async () => undefined },
     authorizeWorkspace: (async () => undefined) as never,
