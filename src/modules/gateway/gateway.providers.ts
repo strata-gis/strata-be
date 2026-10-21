@@ -3,6 +3,7 @@ import { createAppError } from '../../core/errors.js';
 import { contentText } from './gateway.openai-format.js';
 import type { ProviderMessage } from './gateway.openai-format.js';
 import { hasTools, openRouterCompletion, openRouterStream } from './gateway.openrouter.js';
+import type { ReasoningEffort } from './gateway.options.js';
 import { estimateInputTokens, estimateTokens } from './gateway.tokens.js';
 export type { ProviderContentBlock, ProviderMessage } from './gateway.openai-format.js';
 export interface ProviderCompletionInput {
@@ -17,7 +18,7 @@ export interface ProviderCompletionInput {
   /** Aborted when the desktop disconnects, the upstream deadline passes or an agent job is cancelled. */
   signal?: AbortSignal;
   /** OpenRouter `reasoning.effort`; omitted means the provider default. */
-  reasoningEffort?: 'minimal' | 'low' | 'medium' | 'high';
+  reasoningEffort?: ReasoningEffort;
 }
 export interface ProviderUsage {
   input_tokens: number;

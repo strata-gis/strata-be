@@ -9,13 +9,14 @@ export interface GatewayCallOptions {
    */
   billing?: { kind: 'agent_job'; jobId: string; maxCredits: number };
   /**
-   * Upstream reasoning effort (OpenRouter `reasoning.effort`). Agent jobs ask for `minimal`: Gemini
-   * Flash otherwise spends most of a small output budget on hidden reasoning and truncates the reply.
+   * Upstream reasoning effort (OpenRouter `reasoning.effort`). Agent jobs ask for `none`: the fast
+   * model (Claude Haiku 5.5) otherwise spends most of a small output budget on hidden reasoning,
+   * even at `minimal`, and truncates the reply (`minimal` was enough for Gemini Flash).
    */
   reasoningEffort?: ReasoningEffort;
 }
 
-export type ReasoningEffort = 'minimal' | 'low' | 'medium' | 'high';
+export type ReasoningEffort = 'none' | 'minimal' | 'low' | 'medium' | 'high';
 
 /** Below this response ceiling a job call would only produce truncated output. */
 export const MIN_JOB_OUTPUT_TOKENS = 64;
