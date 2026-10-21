@@ -14,6 +14,17 @@ describe('Lombardy screening pack', () => {
     }
   });
 
+  it('carries the expert review of 21/10/2026 with its severities', () => {
+    expect(pack.version).toBe(2);
+    expect(pack.reviews?.[0]).toMatchObject({ date: '2026-10-21', reviewer: expect.stringContaining('agronomo') });
+    const severity = (themeId: string, key: string) => theme(themeId).classes[key]?.severity;
+    for (const key of ['122', '212', '215']) expect(severity('pai_dissesti', key)).toBe('alta');
+    for (const key of ['213', '216']) expect(severity('pai_dissesti', key)).toBe('attenzione');
+    for (const key of ['6', '7', '12']) expect(severity('vincoli_paesaggistici', key)).toBe('alta');
+    for (const key of ['311*', '312*', '313*', '314*']) expect(severity('boschi', key)).toBe('alta');
+    expect(theme('boschi').limitations.join(' ')).toContain('PIF');
+  });
+
   it('classifies by field, by fixed layer class and by prefix', () => {
     expect(classify(theme('pgra_alluvioni'), 'geonode:itn008_p3_rp_vigente', { scen: 'H' })?.def).toMatchObject({ code: 'P3', severity: 'alta' });
     expect(classify(theme('pai_fasce'), 'geonode:paipo_fasciab_dis_fiume_vigente', {})?.def).toMatchObject({ code: 'FASCIA_B', severity: 'alta' });

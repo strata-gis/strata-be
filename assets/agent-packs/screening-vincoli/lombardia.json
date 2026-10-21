@@ -1,11 +1,19 @@
 {
   "id": "screening-vincoli-lombardia",
-  "version": 1,
+  "version": 2,
   "region": {
     "name": "Lombardia",
     "regionCode": "03"
   },
-  "severityStatus": "Gravità proposte per uno screening generico (edilizia e fotovoltaico a terra), da validare con Massimo.",
+  "severityStatus": "Gravità per uno screening generico (edilizia e fotovoltaico a terra), riviste da un dottore agronomo del team Strata il 21/10/2026.",
+  "reviews": [
+    {
+      "date": "2026-10-21",
+      "reviewer": "Team Strata – dottore agronomo",
+      "scope": "gravità delle classi, raggi di prossimità, fonti mancanti, livello delle fonti",
+      "note": "Alzate ad alta: dissesti RME zona 2, Eb ed Eb lineare; paesaggio art. 142 lett. c, b e g; boschi DUSAF (il vincolo è il PIF). Alzate ad attenzione: Em ed Em lineare. Un vincolo grave vicino alza il tema. Aggiungere vincolo idrogeologico e rete ecologica; dichiarare che le fonti sono regionali."
+    }
+  ],
   "limits": {
     "maxAreaKm2": 25,
     "approvalAboveKm2": 5
@@ -225,12 +233,12 @@
         "212": {
           "code": "Eb",
           "label": "Esondazione, pericolosità elevata",
-          "severity": "attenzione"
+          "severity": "alta"
         },
         "213": {
           "code": "Em",
           "label": "Esondazione, pericolosità media o moderata",
-          "severity": "info"
+          "severity": "attenzione"
         },
         "311": {
           "code": "Ca",
@@ -280,22 +288,22 @@
         "122": {
           "code": "RME_Z2",
           "label": "Area a rischio molto elevato, zona 2",
-          "severity": "attenzione"
+          "severity": "alta"
         },
         "222": {
           "code": "RME_Z2",
           "label": "Area a rischio molto elevato, zona 2",
-          "severity": "attenzione"
+          "severity": "alta"
         },
         "322": {
           "code": "RME_Z2",
           "label": "Area a rischio molto elevato, zona 2",
-          "severity": "attenzione"
+          "severity": "alta"
         },
         "422": {
           "code": "RME_Z2",
           "label": "Area a rischio molto elevato, zona 2",
-          "severity": "attenzione"
+          "severity": "alta"
         },
         "223": {
           "code": "RME_EI_BPR",
@@ -315,12 +323,12 @@
         "215": {
           "code": "Eb_lin",
           "label": "Esondazione a pericolosità elevata non perimetrata (tratto lineare)",
-          "severity": "attenzione"
+          "severity": "alta"
         },
         "216": {
           "code": "Em_lin",
           "label": "Esondazione a pericolosità media o moderata non perimetrata (tratto lineare)",
-          "severity": "info"
+          "severity": "attenzione"
         },
         "413": {
           "code": "Va_lin",
@@ -618,7 +626,7 @@
         "6": {
           "code": "ART142_C",
           "label": "Fascia di 150 m da fiumi, torrenti e corsi d'acqua pubblici",
-          "severity": "attenzione"
+          "severity": "alta"
         },
         "2": {
           "code": "ART142_C_LINEA",
@@ -638,7 +646,7 @@
         "7": {
           "code": "ART142_B",
           "label": "Territori contermini ai laghi (300 m)",
-          "severity": "attenzione"
+          "severity": "alta"
         },
         "8": {
           "code": "ART142_F_PARCHI",
@@ -663,7 +671,7 @@
         "12": {
           "code": "ART142_G",
           "label": "Territori coperti da foreste e boschi",
-          "severity": "attenzione"
+          "severity": "alta"
         },
         "1": {
           "code": "ART142_I",
@@ -698,7 +706,7 @@
     },
     {
       "id": "boschi",
-      "title": "Boschi e formazioni forestali (DUSAF 2024)",
+      "title": "Boschi (indicazione DUSAF 2024, da verificare sul PIF)",
       "source": {
         "provider": "Regione Lombardia – Geoportale della Lombardia",
         "dataset": "DUSAF 2024 (v8.0) – uso e copertura del suolo",
@@ -717,22 +725,22 @@
         "311*": {
           "code": "BOSCO_LATIFOGLIE",
           "label": "Boschi di latifoglie",
-          "severity": "attenzione"
+          "severity": "alta"
         },
         "312*": {
           "code": "BOSCO_CONIFERE",
           "label": "Boschi di conifere",
-          "severity": "attenzione"
+          "severity": "alta"
         },
         "313*": {
           "code": "BOSCO_MISTO",
           "label": "Boschi misti di conifere e latifoglie",
-          "severity": "attenzione"
+          "severity": "alta"
         },
         "314*": {
           "code": "RIMBOSCHIMENTO",
           "label": "Rimboschimenti recenti",
-          "severity": "attenzione"
+          "severity": "alta"
         },
         "3241": {
           "code": "CESPUGLIETO_ARBOREO",
@@ -747,7 +755,7 @@
       },
       "searchRadiusM": 20,
       "limitations": [
-        "DUSAF è copertura del suolo (fotointerpretazione), non il perimetro giuridico del bosco: fa fede il PIF o l'accertamento forestale (LR 31/2008 artt. 42-43)."
+        "DUSAF è una carta di uso del suolo (fotointerpretazione): indica dove è probabile un bosco, non ne traccia il perimetro giuridico. Il vincolo è il bosco individuato dal PIF (Piano di Indirizzo Forestale) o dall'accertamento forestale (LR 31/2008 artt. 42-43): è vincolante e la sua trasformazione senza autorizzazione ha conseguenze anche penali."
       ],
       "legalBasis": "LR Lombardia 31/2008 artt. 42-43 (definizione e trasformazione del bosco); D.Lgs 34/2018; D.Lgs 42/2004 art. 142 c.1 lett. g",
       "licence": {
