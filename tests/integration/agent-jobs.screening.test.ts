@@ -51,7 +51,7 @@ describe.skipIf(!hasGdal)('screening vincoli through the chat tools', () => {
     const status = await call('agent_job_status', { job_id: started.job_id, after_seq: 0, poll: 1, wait_seconds: 0 });
     expect(status).toMatchObject({ status: 'partial', terminal: true });
     const result = status.result as { summary: string; files: Array<{ name: string }>; metrics: { overall: string; unknownSections: number } };
-    expect(result.metrics).toMatchObject({ overall: 'alta', unknownSections: 1 });
+    expect(result.metrics).toMatchObject({ overall: 'alta', unknownSections: 3 });
     expect(result.summary).toContain('[S1]');
     expect(result.files.map((file) => file.name).sort()).toEqual(['area.geojson', 'decision-case.json', 'layers.gpkg', 'report.html', 'result.json']);
     const job = await h.prisma.agentJob.findUniqueOrThrow({ where: { id: String(started.job_id) } });

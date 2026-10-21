@@ -18,12 +18,14 @@ describe.skipIf(!hasGdal)('screening overlay (GDAL + SpatiaLite)', () => {
       feature(square(1050, 1050, 100), 'pgra_alluvioni', 'H'),
       feature(square(1000, 1000, 20), 'pgra_alluvioni', 'H'),
       feature(square(1300, 1000, 100), 'natura2000', 'N2000:0'),
+      feature({ type: 'LineString', coordinates: [[950, 1050], [1150, 1050]] }, 'pai_dissesti', '214'),
       // Self-intersecting "bow tie": repaired by -makevalid instead of failing the job.
       feature({ type: 'Polygon', coordinates: [[[1000, 1000], [1010, 1010], [1010, 1000], [1000, 1010], [1000, 1000]]] }, 'boschi', '311*', false),
     ] });
     expect(result.areaM2).toBe(10_000);
     const byKey = Object.fromEntries(result.classes.map((item) => [`${item.theme}/${item.classKey}`, item]));
-    expect(byKey['pgra_alluvioni/H']).toMatchObject({ intersecting: 2, areaM2: 2900, pctOfArea: 29, minDistanceM: 0 });
+    expect(byKey['pgra_alluvioni/H']).toMatchObject({ intersecting: 2, areaM2: 2900, pctOfArea: 29, minDistanceM: 0, dimension: 2 });
+    expect(byKey['pai_dissesti/214']).toMatchObject({ intersecting: 1, areaM2: 0, dimension: 1 });
     expect(byKey['natura2000/N2000:0']).toMatchObject({ intersecting: 0, areaM2: 0, minDistanceM: 200 });
     expect(byKey['boschi/311*']?.intersecting).toBe(1);
     expect(result.layersGpkg.subarray(0, 15).toString()).toBe('SQLite format 3');

@@ -93,7 +93,7 @@ export function createScreeningRunner(deps: { pack: ScreeningPack; cadastre: Ade
       }) }))
       .addNode('summarize', async (state) => {
         const sections = buildSections(pack, state.acquisitions, state.overlay.classes);
-        const facts = summaryFacts(sections, { label: state.area.label, areaM2: state.overlay.areaM2 }, input.language);
+        const facts = summaryFacts(sections, { label: state.area.label, areaM2: state.overlay.areaM2 }, input.language, pack.sourceLevel);
         return { summary: await ctx.op('summarize', { kind: 'llm', input: { facts, PROMPT_VERSION } }, async (op) => {
           await ctx.progress('summarize', steps, steps);
           try {

@@ -1,16 +1,31 @@
 {
   "id": "screening-vincoli-lombardia",
-  "version": 1,
+  "version": 2,
   "region": {
     "name": "Lombardia",
     "regionCode": "03"
   },
-  "severityStatus": "Gravità proposte per uno screening generico (edilizia e fotovoltaico a terra), da validare con Massimo.",
+  "sourceLevel": "regionale",
+  "notCovered": [
+    "piani territoriali provinciali (PTCP), compresa la rete ecologica provinciale (REP)",
+    "piani di governo del territorio comunali (PGT): vincoli, fasce di rispetto, rete ecologica comunale (REC) e studio geologico vigente",
+    "piani di indirizzo forestale (PIF), che individuano il bosco vincolato",
+    "decreti di vincolo puntuali, usi civici e servitù"
+  ],
+  "severityStatus": "Gravità per uno screening generico (edilizia e fotovoltaico a terra), riviste da un dottore agronomo del team Strata il 21/10/2026.",
+  "reviews": [
+    {
+      "date": "2026-10-21",
+      "reviewer": "Team Strata – dottore agronomo",
+      "scope": "gravità delle classi, raggi di prossimità, fonti mancanti, livello delle fonti",
+      "note": "Alzate ad alta: dissesti RME zona 2, Eb ed Eb lineare; paesaggio art. 142 lett. c, b e g; boschi DUSAF (il vincolo è il PIF). Alzate ad attenzione: Em ed Em lineare. Un vincolo grave vicino alza il tema. Aggiungere vincolo idrogeologico e rete ecologica; dichiarare che le fonti sono regionali."
+    }
+  ],
   "limits": {
     "maxAreaKm2": 25,
     "approvalAboveKm2": 5
   },
-  "disclaimer": "Screening preliminare e informativo su dati pubblici aperti, alla data di accesso indicata per ogni fonte. Non è un certificato di destinazione urbanistica né un parere legale o tecnico, e non sostituisce il PGT comunale, i decreti di vincolo, gli usi civici e le fasce di rispetto. Dati elaborati da Strata; le fonti non approvano questo report.",
+  "disclaimer": "Screening preliminare e informativo su dati pubblici aperti di livello regionale, alla data di accesso indicata per ogni fonte. Non è un certificato di destinazione urbanistica né un parere legale o tecnico: non sostituisce i piani provinciali (PTCP) e comunali (PGT), il piano di indirizzo forestale (PIF), i decreti di vincolo, gli usi civici e le fasce di rispetto. Dati elaborati da Strata; le fonti non approvano questo report.",
   "themes": [
     {
       "id": "pgra_alluvioni",
@@ -225,12 +240,12 @@
         "212": {
           "code": "Eb",
           "label": "Esondazione, pericolosità elevata",
-          "severity": "attenzione"
+          "severity": "alta"
         },
         "213": {
           "code": "Em",
           "label": "Esondazione, pericolosità media o moderata",
-          "severity": "info"
+          "severity": "attenzione"
         },
         "311": {
           "code": "Ca",
@@ -280,22 +295,22 @@
         "122": {
           "code": "RME_Z2",
           "label": "Area a rischio molto elevato, zona 2",
-          "severity": "attenzione"
+          "severity": "alta"
         },
         "222": {
           "code": "RME_Z2",
           "label": "Area a rischio molto elevato, zona 2",
-          "severity": "attenzione"
+          "severity": "alta"
         },
         "322": {
           "code": "RME_Z2",
           "label": "Area a rischio molto elevato, zona 2",
-          "severity": "attenzione"
+          "severity": "alta"
         },
         "422": {
           "code": "RME_Z2",
           "label": "Area a rischio molto elevato, zona 2",
-          "severity": "attenzione"
+          "severity": "alta"
         },
         "223": {
           "code": "RME_EI_BPR",
@@ -315,12 +330,12 @@
         "215": {
           "code": "Eb_lin",
           "label": "Esondazione a pericolosità elevata non perimetrata (tratto lineare)",
-          "severity": "attenzione"
+          "severity": "alta"
         },
         "216": {
           "code": "Em_lin",
           "label": "Esondazione a pericolosità media o moderata non perimetrata (tratto lineare)",
-          "severity": "info"
+          "severity": "attenzione"
         },
         "413": {
           "code": "Va_lin",
@@ -618,7 +633,7 @@
         "6": {
           "code": "ART142_C",
           "label": "Fascia di 150 m da fiumi, torrenti e corsi d'acqua pubblici",
-          "severity": "attenzione"
+          "severity": "alta"
         },
         "2": {
           "code": "ART142_C_LINEA",
@@ -638,7 +653,7 @@
         "7": {
           "code": "ART142_B",
           "label": "Territori contermini ai laghi (300 m)",
-          "severity": "attenzione"
+          "severity": "alta"
         },
         "8": {
           "code": "ART142_F_PARCHI",
@@ -663,7 +678,7 @@
         "12": {
           "code": "ART142_G",
           "label": "Territori coperti da foreste e boschi",
-          "severity": "attenzione"
+          "severity": "alta"
         },
         "1": {
           "code": "ART142_I",
@@ -698,7 +713,7 @@
     },
     {
       "id": "boschi",
-      "title": "Boschi e formazioni forestali (DUSAF 2024)",
+      "title": "Boschi (indicazione DUSAF 2024, da verificare sul PIF)",
       "source": {
         "provider": "Regione Lombardia – Geoportale della Lombardia",
         "dataset": "DUSAF 2024 (v8.0) – uso e copertura del suolo",
@@ -717,22 +732,22 @@
         "311*": {
           "code": "BOSCO_LATIFOGLIE",
           "label": "Boschi di latifoglie",
-          "severity": "attenzione"
+          "severity": "alta"
         },
         "312*": {
           "code": "BOSCO_CONIFERE",
           "label": "Boschi di conifere",
-          "severity": "attenzione"
+          "severity": "alta"
         },
         "313*": {
           "code": "BOSCO_MISTO",
           "label": "Boschi misti di conifere e latifoglie",
-          "severity": "attenzione"
+          "severity": "alta"
         },
         "314*": {
           "code": "RIMBOSCHIMENTO",
           "label": "Rimboschimenti recenti",
-          "severity": "attenzione"
+          "severity": "alta"
         },
         "3241": {
           "code": "CESPUGLIETO_ARBOREO",
@@ -747,7 +762,7 @@
       },
       "searchRadiusM": 20,
       "limitations": [
-        "DUSAF è copertura del suolo (fotointerpretazione), non il perimetro giuridico del bosco: fa fede il PIF o l'accertamento forestale (LR 31/2008 artt. 42-43)."
+        "DUSAF è una carta di uso del suolo (fotointerpretazione): indica dove è probabile un bosco, non ne traccia il perimetro giuridico. Il vincolo è il bosco individuato dal PIF (Piano di Indirizzo Forestale) o dall'accertamento forestale (LR 31/2008 artt. 42-43): è vincolante e la sua trasformazione senza autorizzazione ha conseguenze anche penali."
       ],
       "legalBasis": "LR Lombardia 31/2008 artt. 42-43 (definizione e trasformazione del bosco); D.Lgs 34/2018; D.Lgs 42/2004 art. 142 c.1 lett. g",
       "licence": {
@@ -816,6 +831,7 @@
         }
       },
       "searchRadiusM": 0,
+      "coverage": "completa",
       "limitations": [
         "Il mosaico può essere più vecchio dello studio geologico comunale vigente: fa fede il PGT del comune."
       ],
@@ -871,6 +887,7 @@
         }
       },
       "searchRadiusM": 0,
+      "coverage": "completa",
       "limitations": [
         "Non sostituisce la pericolosità sismica locale (PSL) dello studio comunale."
       ],
@@ -890,6 +907,143 @@
           5112176,
           567919,
           5114423
+        ]
+      }
+    },
+    {
+      "id": "vincolo_idrogeologico",
+      "title": "Vincolo idrogeologico (R.D. 3267/1923, ricognizione regionale 2013)",
+      "source": {
+        "provider": "Regione Lombardia – Geoportale della Lombardia",
+        "dataset": "Carta delle aree soggette a vincolo idrogeologico – ricognizione 2013",
+        "protocol": "ARCGIS_REST",
+        "endpoint": "https://www.cartografia.servizirl.it/expo/rest/services/gpt/Aree_vincolo_idrogeologico_2013/MapServer",
+        "layers": [
+          {
+            "id": "0",
+            "class": "VI"
+          }
+        ]
+      },
+      "classes": {
+        "VI": {
+          "code": "VINCOLO_IDRO",
+          "label": "Area soggetta a vincolo idrogeologico",
+          "severity": "attenzione"
+        }
+      },
+      "searchRadiusM": 100,
+      "limitations": [
+        "Ricognizione del 2013 costruita dal mosaico dei SIT provinciali, in scala da 1:25.000 a 1:10.000 e di carattere ricognitivo: fa fede la cartografia dell'ente competente (provincia, comunità montana o comune).",
+        "Gravità proposta, in corso di revisione."
+      ],
+      "legalBasis": "R.D. 3267/1923 artt. 1 e 7; LR Lombardia 31/2008 art. 44 (autorizzazione per le trasformazioni d'uso del suolo in area vincolata)",
+      "licence": {
+        "id": "CC-BY-4.0",
+        "url": "https://creativecommons.org/licenses/by/4.0/",
+        "commercial": "yes",
+        "redistributeGeometry": true,
+        "attribution": "Regione Lombardia – Geoportale della Lombardia",
+        "metadata": "https://geodati.gov.it/RNDT/csw?service=CSW&version=2.0.2&request=GetRecordById&outputSchema=http://www.isotc211.org/2005/gmd&elementSetName=full&id=r_lombar:76430e72-0c05-4284-b502-f7b96cd79c58"
+      },
+      "health": {
+        "layer": "0",
+        "bbox": [
+          565627,
+          5112176,
+          567919,
+          5114423
+        ]
+      }
+    },
+    {
+      "id": "rete_ecologica_regionale",
+      "title": "Rete Ecologica Regionale (RER)",
+      "source": {
+        "provider": "Regione Lombardia – Geoportale della Lombardia",
+        "dataset": "Rete Ecologica Regionale (RER)",
+        "protocol": "ARCGIS_REST",
+        "endpoint": "https://www.cartografia.servizirl.it/arcgis2/rest/services/sistemiverdi/rete_ecologica_regionale/MapServer",
+        "layers": [
+          {
+            "id": "0",
+            "class": "RER:0"
+          },
+          {
+            "id": "1",
+            "class": "RER:1"
+          },
+          {
+            "id": "2",
+            "class": "RER:2"
+          },
+          {
+            "id": "3",
+            "class": "RER:3"
+          },
+          {
+            "id": "4",
+            "class": "RER:4"
+          },
+          {
+            "id": "5",
+            "class": "RER:5"
+          }
+        ]
+      },
+      "classes": {
+        "RER:0": {
+          "code": "RER_VARCO",
+          "label": "Varco della RER",
+          "severity": "attenzione"
+        },
+        "RER:1": {
+          "code": "RER_GANGLIO",
+          "label": "Ganglio della RER",
+          "severity": "info"
+        },
+        "RER:2": {
+          "code": "RER_PRIMO_LIVELLO",
+          "label": "Elemento di primo livello della RER",
+          "severity": "attenzione"
+        },
+        "RER:3": {
+          "code": "RER_SECONDO_LIVELLO",
+          "label": "Elemento di secondo livello della RER",
+          "severity": "info"
+        },
+        "RER:4": {
+          "code": "RER_CORRIDOIO",
+          "label": "Corridoio regionale primario a bassa o moderata antropizzazione",
+          "severity": "attenzione"
+        },
+        "RER:5": {
+          "code": "RER_CORRIDOIO_ANTROP",
+          "label": "Corridoio regionale primario ad alta antropizzazione",
+          "severity": "attenzione"
+        }
+      },
+      "searchRadiusM": 100,
+      "limitations": [
+        "La RER è un indirizzo di pianificazione regionale, non un vincolo diretto: si declina nella rete ecologica provinciale (REP, nel PTCP) e comunale (REC, nel PGT), che questo screening non copre.",
+        "Gravità proposte, in corso di revisione."
+      ],
+      "legalBasis": "LR Lombardia 86/1983 art. 3-ter; Piano Territoriale Regionale",
+      "licence": {
+        "id": "CC-BY-4.0",
+        "url": "https://creativecommons.org/licenses/by/4.0/",
+        "commercial": "yes",
+        "redistributeGeometry": true,
+        "attribution": "Regione Lombardia – Geoportale della Lombardia",
+        "metadata": "https://geodati.gov.it/RNDT/csw?service=CSW&version=2.0.2&request=GetRecordById&outputSchema=http://www.isotc211.org/2005/gmd&elementSetName=full&id=r_lombar:6c25a13d-e6e2-4fc0-9538-9866145908b0"
+      },
+      "health": {
+        "layer": "2",
+        "bbox": [
+          499215,
+          5009612,
+          501569,
+          5011834
         ]
       }
     }
