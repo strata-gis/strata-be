@@ -1,3 +1,4 @@
+import { VERDICT_TEXT } from './prompt.js';
 import type { Section } from './sections.js';
 
 const escapeHtml = (value: unknown) => String(value).replace(/[&<>"']/gu, (char) => `&#${char.charCodeAt(0)};`);
@@ -22,7 +23,7 @@ function sectionHtml(section: Section): string {
     + `<td>${item.intersecting > 0 ? `${escapeHtml(item.pctOfArea)}% (${escapeHtml(item.areaM2)} m²)` : '—'}</td><td>${escapeHtml(item.minDistanceM)} m</td></tr>`).join('');
   const source = section.sources.map((item) => `${escapeHtml(item.provider)} – ${escapeHtml(item.dataset)}, ${escapeHtml(item.licence)}, accesso ${escapeHtml(item.retrievedAt)}`).join('<br>');
   return `<section><h2>${escapeHtml(section.id)} · ${escapeHtml(section.title)} <span class="badge" style="background:${BADGE[section.level]}">${escapeHtml(LEVEL[section.level])}</span></h2>
-<p><b>Esito:</b> ${escapeHtml(section.verdict)}</p>${rows ? `<table><tr><th>Classe</th><th>Gravità</th><th>Quota dell'area</th><th>Distanza</th></tr>${rows}</table>` : ''}
+<p><b>Esito:</b> ${escapeHtml(VERDICT_TEXT[section.verdict])}</p>${rows ? `<table><tr><th>Classe</th><th>Gravità</th><th>Quota dell'area</th><th>Distanza</th></tr>${rows}</table>` : ''}
 <p class="small"><b>Fonte:</b> ${source}<br><b>Metodo:</b> ${escapeHtml(section.method)}<br><b>Riferimenti:</b> ${escapeHtml(section.legalBasis)}</p>
 ${section.limitations.length ? `<ul class="small">${section.limitations.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul>` : ''}</section>`;
 }

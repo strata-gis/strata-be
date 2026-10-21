@@ -824,6 +824,7 @@
         }
       },
       "searchRadiusM": 0,
+      "coverage": "completa",
       "limitations": [
         "Il mosaico può essere più vecchio dello studio geologico comunale vigente: fa fede il PGT del comune."
       ],
@@ -879,6 +880,7 @@
         }
       },
       "searchRadiusM": 0,
+      "coverage": "completa",
       "limitations": [
         "Non sostituisce la pericolosità sismica locale (PSL) dello studio comunale."
       ],

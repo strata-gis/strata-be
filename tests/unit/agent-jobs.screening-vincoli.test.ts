@@ -5,7 +5,7 @@ import type { AgentJobContext, OperationContext } from '../../src/modules/agent-
 import { createScreeningVincoliDefinition } from '../../src/modules/agent-jobs/agents/screening-vincoli/definition.js';
 import { resolveScreeningInput } from '../../src/modules/agent-jobs/agents/screening-vincoli/input.js';
 import { loadScreeningPack } from '../../src/modules/agent-jobs/agents/screening-vincoli/pack.js';
-import { buildSections } from '../../src/modules/agent-jobs/agents/screening-vincoli/sections.js';
+import { buildSections, overallLevel } from '../../src/modules/agent-jobs/agents/screening-vincoli/sections.js';
 import { checkSummary, summaryFacts, templateSummary } from '../../src/modules/agent-jobs/agents/screening-vincoli/prompt.js';
 import type { ThemeAcquisition } from '../../src/modules/agent-jobs/agents/screening-vincoli/acquire.js';
 import type { PlaceIndex } from '../../src/modules/discovery/discovery.aoi.js';
@@ -43,8 +43,8 @@ describe('screening sections', () => {
     acquisitions[1] = { ...ok('pai_fasce', 0), status: 'failed', error: 'timeout' };
     acquisitions[2] = ok('pai_dissesti', 0, false);
     const sections = buildSections(pack, acquisitions, [
-      { theme: 'pgra_alluvioni', classKey: 'H', intersecting: 1, areaM2: 120, pctOfArea: 12, minDistanceM: 0 },
-      { theme: 'natura2000', classKey: 'N2000:0', intersecting: 0, areaM2: 0, pctOfArea: 0, minDistanceM: 400 },
+      { theme: 'pgra_alluvioni', classKey: 'H', intersecting: 1, areaM2: 120, pctOfArea: 12, minDistanceM: 0, dimension: 2 },
+      { theme: 'natura2000', classKey: 'N2000:0', intersecting: 0, areaM2: 0, pctOfArea: 0, minDistanceM: 400, dimension: 2 },
     ]);
     const byTheme = Object.fromEntries(sections.map((section) => [section.themeId, section]));
     expect(byTheme.pgra_alluvioni).toMatchObject({ verdict: 'presente', level: 'alta', id: 'S1' });
@@ -59,6 +59,42 @@ describe('screening sections', () => {
     expect(checkSummary({ summary: template.text, citations: template.citations }, facts)).toBeNull();
     expect(template.text).toContain('da verificare [S2]');
     expect(checkSummary({ summary: 'Alluvione sul 37% [S1].', citations: ['S1'] }, facts)).toMatch(/37/);
+  });
+
+  const sectionsFor = (overlay: Parameters<typeof buildSections>[2]) =>
+    Object.fromEntries(buildSections(pack, pack.themes.map((theme) => ok(theme.id, overlay.length)), overlay).map((section) => [section.themeId, section]));
+
+  it('lets a severe constraint nearby raise a minor one on the area (Varese case)', () => {
+    const byTheme = sectionsFor([
+      { theme: 'pai_dissesti', classKey: '113', intersecting: 1, areaM2: 900, pctOfArea: 9, minDistanceM: 0, dimension: 2 },
+      { theme: 'pai_dissesti', classKey: '111', intersecting: 0, areaM2: 0, pctOfArea: 0, minDistanceM: 146, dimension: 2 },
+      { theme: 'pgra_alluvioni', classKey: 'L', intersecting: 1, areaM2: 900, pctOfArea: 9, minDistanceM: 0, dimension: 2 },
+      { theme: 'pgra_alluvioni', classKey: 'H', intersecting: 0, areaM2: 0, pctOfArea: 0, minDistanceM: 400, dimension: 2 },
+    ]);
+    expect(byTheme.pai_dissesti).toMatchObject({ verdict: 'presente', level: 'attenzione' });
+    // Beyond the search radius a severe class does not count.
+    expect(byTheme.pgra_alluvioni).toMatchObject({ verdict: 'presente', level: 'info' });
+  });
+
+  it('treats a polygon touching only the border as near, a crossing line as present', () => {
+    const byTheme = sectionsFor([
+      { theme: 'vincoli_paesaggistici', classKey: '7', intersecting: 1, areaM2: 3, pctOfArea: 0, minDistanceM: 0, dimension: 2 },
+      { theme: 'pai_dissesti', classKey: '214', intersecting: 1, areaM2: 0, pctOfArea: 0, minDistanceM: 0, dimension: 1 },
+    ]);
+    expect(byTheme.vincoli_paesaggistici).toMatchObject({ verdict: 'vicino', level: 'attenzione' });
+    expect(byTheme.vincoli_paesaggistici!.classes[0]).toMatchObject({ intersecting: 0, minDistanceM: 0 });
+    expect(byTheme.pai_dissesti).toMatchObject({ verdict: 'presente', level: 'alta' });
+  });
+
+  it('calls a full-coverage source without data "non mappato" and flags partial coverage', () => {
+    const empty = sectionsFor([]);
+    expect(empty.fattibilita_geologica).toMatchObject({ verdict: 'non_mappato', level: 'da_verificare' });
+    expect(empty.fattibilita_geologica!.limitations.join(' ')).toContain('non copre');
+    expect(empty.boschi).toMatchObject({ verdict: 'assente' });
+    expect(overallLevel(Object.values(empty))).toMatchObject({ unknown: 2 });
+    const partial = sectionsFor([{ theme: 'fattibilita_geologica', classKey: 'CLASSE 2', intersecting: 1, areaM2: 600, pctOfArea: 60, minDistanceM: 0, dimension: 2 }]);
+    expect(partial.fattibilita_geologica).toMatchObject({ verdict: 'presente', level: 'info' });
+    expect(partial.fattibilita_geologica!.limitations.join(' ')).toContain('circa il 60%');
   });
 });
 
@@ -97,11 +133,12 @@ describe.skipIf(!hasGdal)('screening graph end to end (fake services, real GDAL)
       warn: vi.fn(async () => undefined),
     };
     const outcome = await definition.createRunner().run(ctx);
-    expect(outcome).toMatchObject({ kind: 'completed', status: 'PARTIAL', result: { overall: 'alta', unknownSections: 1, summarySource: 'model' } });
+    expect(outcome).toMatchObject({ kind: 'completed', status: 'PARTIAL', result: { overall: 'alta', unknownSections: 3, summarySource: 'model' } });
     expect([...files.keys()].sort()).toEqual(['area.geojson', 'decision-case.json', 'layers.gpkg', 'report.html', 'result.json']);
     const result = JSON.parse(files.get('result.json')!.toString()) as { sections: Array<{ themeId: string; verdict: string; classes: Array<{ pctOfArea: number }> }> };
     const pgra = result.sections.find((section) => section.themeId === 'pgra_alluvioni')!;
     expect(pgra.verdict).toBe('presente');
+    expect(result.sections.find((section) => section.themeId === 'fattibilita_geologica')!.verdict).toBe('non_mappato');
     expect(pgra.classes[0]!.pctOfArea).toBeGreaterThan(5);
     expect(files.get('report.html')!.toString()).toContain('Criticità alta');
   });

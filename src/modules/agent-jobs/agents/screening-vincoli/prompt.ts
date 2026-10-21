@@ -10,7 +10,8 @@ export const SummarySchema = Type.Object({
   citations: Type.Array(Type.String({ pattern: '^S[0-9]{1,2}$' }), { maxItems: 20 }),
 }, { additionalProperties: false });
 
-const VERDICT_TEXT = { presente: 'presente sull\'area', vicino: 'nelle vicinanze', assente: 'non rilevato', sconosciuto: 'da verificare' } as const;
+export const VERDICT_TEXT = { presente: 'presente sull\'area', vicino: 'nelle vicinanze', assente: 'non rilevato', sconosciuto: 'da verificare',
+  non_mappato: 'non coperto dalla fonte regionale' } as const;
 
 export interface SummaryFacts {
   language: 'it' | 'en';

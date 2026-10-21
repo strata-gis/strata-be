@@ -44,6 +44,8 @@ const Theme = Type.Object({
   /** Keys are class values; a trailing `*` matches by prefix (e.g. DUSAF `311*`). */
   classes: Type.Record(Type.String(), ClassDef),
   searchRadiusM: Type.Integer({ minimum: 0, maximum: 5000 }),
+  /** `completa`: the source should cover every point of the region, so an empty answer means "not mapped", not "absent". */
+  coverage: Type.Optional(Type.Literal('completa')),
   limitations: Type.Array(Type.String()),
   legalBasis: Type.String(),
   licence: Licence,
