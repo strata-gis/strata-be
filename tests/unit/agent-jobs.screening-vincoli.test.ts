@@ -91,6 +91,8 @@ describe('screening sections', () => {
     const empty = sectionsFor([]);
     expect(empty.fattibilita_geologica).toMatchObject({ verdict: 'non_mappato', level: 'da_verificare' });
     expect(empty.fattibilita_geologica!.limitations.join(' ')).toContain('non copre');
+    const unverified = Object.fromEntries(buildSections(pack, pack.themes.map((theme) => ok(theme.id, 0, false)), []).map((section) => [section.themeId, section]));
+    expect(unverified.fattibilita_geologica).toMatchObject({ verdict: 'sconosciuto', level: 'da_verificare' });
     expect(empty.boschi).toMatchObject({ verdict: 'assente' });
     expect(overallLevel(Object.values(empty))).toMatchObject({ unknown: 2 });
     const partial = sectionsFor([{ theme: 'fattibilita_geologica', classKey: 'CLASSE 2', intersecting: 1, areaM2: 600, pctOfArea: 60, minDistanceM: 0, dimension: 2 }]);

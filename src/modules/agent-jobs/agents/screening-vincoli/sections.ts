@@ -52,8 +52,8 @@ function verdictOf(theme: ScreeningTheme, acquisition: ThemeAcquisition, classes
   if (theme.searchRadiusM > 0 && classes.some((item) => item.minDistanceM <= theme.searchRadiusM)) return 'vicino';
   // A layer that did not answer may hold the constraint: without a positive finding it stays unknown.
   if (acquisition.status === 'partial') return 'sconosciuto';
-  if (theme.coverage === 'completa') return 'non_mappato';
   if (acquisition.features.length === 0 && !acquisition.emptyVerified) return 'sconosciuto';
+  if (theme.coverage === 'completa') return 'non_mappato';
   return 'assente';
 }
 
