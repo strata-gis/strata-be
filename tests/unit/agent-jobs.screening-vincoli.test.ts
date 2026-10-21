@@ -58,6 +58,7 @@ describe('screening sections', () => {
     const template = templateSummary(facts);
     expect(checkSummary({ summary: template.text, citations: template.citations }, facts)).toBeNull();
     expect(template.text).toContain('da verificare [S2]');
+    expect(template.text).toContain('livello regionale');
     expect(checkSummary({ summary: 'Alluvione sul 37% [S1].', citations: ['S1'] }, facts)).toMatch(/37/);
   });
 
@@ -141,5 +142,7 @@ describe.skipIf(!hasGdal)('screening graph end to end (fake services, real GDAL)
     expect(result.sections.find((section) => section.themeId === 'fattibilita_geologica')!.verdict).toBe('non_mappato');
     expect(pgra.classes[0]!.pctOfArea).toBeGreaterThan(5);
     expect(files.get('report.html')!.toString()).toContain('Criticità alta');
+    expect(files.get('report.html')!.toString()).toContain('Livello delle fonti: regionale');
+    expect(JSON.parse(files.get('result.json')!.toString()).metrics).toMatchObject({ sourceLevel: 'regionale', notCovered: expect.arrayContaining([expect.stringContaining('PIF')]) });
   });
 });

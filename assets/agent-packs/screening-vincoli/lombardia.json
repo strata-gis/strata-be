@@ -5,6 +5,13 @@
     "name": "Lombardia",
     "regionCode": "03"
   },
+  "sourceLevel": "regionale",
+  "notCovered": [
+    "piani territoriali provinciali (PTCP), compresa la rete ecologica provinciale (REP)",
+    "piani di governo del territorio comunali (PGT): vincoli, fasce di rispetto, rete ecologica comunale (REC) e studio geologico vigente",
+    "piani di indirizzo forestale (PIF), che individuano il bosco vincolato",
+    "decreti di vincolo puntuali, usi civici e servitù"
+  ],
   "severityStatus": "Gravità per uno screening generico (edilizia e fotovoltaico a terra), riviste da un dottore agronomo del team Strata il 21/10/2026.",
   "reviews": [
     {
@@ -18,7 +25,7 @@
     "maxAreaKm2": 25,
     "approvalAboveKm2": 5
   },
-  "disclaimer": "Screening preliminare e informativo su dati pubblici aperti, alla data di accesso indicata per ogni fonte. Non è un certificato di destinazione urbanistica né un parere legale o tecnico, e non sostituisce il PGT comunale, i decreti di vincolo, gli usi civici e le fasce di rispetto. Dati elaborati da Strata; le fonti non approvano questo report.",
+  "disclaimer": "Screening preliminare e informativo su dati pubblici aperti di livello regionale, alla data di accesso indicata per ogni fonte. Non è un certificato di destinazione urbanistica né un parere legale o tecnico: non sostituisce i piani provinciali (PTCP) e comunali (PGT), il piano di indirizzo forestale (PIF), i decreti di vincolo, gli usi civici e le fasce di rispetto. Dati elaborati da Strata; le fonti non approvano questo report.",
   "themes": [
     {
       "id": "pgra_alluvioni",

@@ -40,11 +40,12 @@ export async function writeScreeningBundle(ctx: AgentJobContext, input: BundleIn
   await ctx.files.put('decision-case.json', JSON.stringify(decisionCase, null, 2), { role: 'decision_case', format: 'JSON', downloadable: true });
   await ctx.files.put('report.html', reportHtml({ title: input.title, areaLabel: input.areaLabel, areaM2: input.areaM2, summary: input.summary.text,
     summarySource: input.summary.source, overall, sections: input.sections, severityStatus: input.pack.severityStatus,
-    disclaimer: input.pack.disclaimer, createdAt }), { role: 'report', format: 'HTML', downloadable: true });
+    sourceLevel: input.pack.sourceLevel, notCovered: input.pack.notCovered, disclaimer: input.pack.disclaimer, createdAt }), { role: 'report', format: 'HTML', downloadable: true });
   const first = input.sections[0]?.sources[0];
   await ctx.files.put('result.json', JSON.stringify({
     summary: input.summary.text, summarySource: input.summary.source,
     metrics: { areaM2: input.areaM2, overall: overall.level, unknownSections: overall.unknown,
+      sourceLevel: input.pack.sourceLevel, notCovered: input.pack.notCovered,
       sections: input.sections.map(({ id, themeId, verdict, level }) => ({ id, themeId, verdict, level })) },
     citations: input.sections.filter((section) => input.summary.citations.includes(section.id)).map((section) => ({ id: section.id, label: section.title })),
     sections: input.sections,

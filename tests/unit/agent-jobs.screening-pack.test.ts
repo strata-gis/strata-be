@@ -16,6 +16,8 @@ describe('Lombardy screening pack', () => {
 
   it('carries the expert review of 21/10/2026 with its severities', () => {
     expect(pack.version).toBe(2);
+    expect(pack).toMatchObject({ sourceLevel: 'regionale' });
+    expect(pack.disclaimer).toContain('livello regionale');
     expect(pack.reviews?.[0]).toMatchObject({ date: '2026-10-21', reviewer: expect.stringContaining('agronomo') });
     const severity = (themeId: string, key: string) => theme(themeId).classes[key]?.severity;
     for (const key of ['122', '212', '215']) expect(severity('pai_dissesti', key)).toBe('alta');

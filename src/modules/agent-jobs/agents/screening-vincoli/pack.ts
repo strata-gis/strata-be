@@ -57,6 +57,10 @@ export const ScreeningPack = Type.Object({
   id: Type.String(),
   version: Type.Integer({ minimum: 1 }),
   region: Type.Object({ name: Type.String(), regionCode: Type.String() }),
+  /** Planning level of every source in the pack, stated in the report: start regional and say so. */
+  sourceLevel: Type.Union([Type.Literal('regionale'), Type.Literal('provinciale'), Type.Literal('comunale')]),
+  /** What a report at this level does not cover (provincial and municipal plans, forest plans, ...). */
+  notCovered: Type.Array(Type.String(), { minItems: 1 }),
   severityStatus: Type.String(),
   /** Human reviews of severities and sources (who, when, what and why), kept with the pack they changed. */
   reviews: Type.Optional(Type.Array(Type.Object({ date: Type.String({ pattern: '^\\d{4}-\\d{2}-\\d{2}$' }), reviewer: Type.String(), scope: Type.String(),
