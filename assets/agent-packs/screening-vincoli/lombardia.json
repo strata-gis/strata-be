@@ -902,6 +902,143 @@
           5114423
         ]
       }
+    },
+    {
+      "id": "vincolo_idrogeologico",
+      "title": "Vincolo idrogeologico (R.D. 3267/1923, ricognizione regionale 2013)",
+      "source": {
+        "provider": "Regione Lombardia – Geoportale della Lombardia",
+        "dataset": "Carta delle aree soggette a vincolo idrogeologico – ricognizione 2013",
+        "protocol": "ARCGIS_REST",
+        "endpoint": "https://www.cartografia.servizirl.it/expo/rest/services/gpt/Aree_vincolo_idrogeologico_2013/MapServer",
+        "layers": [
+          {
+            "id": "0",
+            "class": "VI"
+          }
+        ]
+      },
+      "classes": {
+        "VI": {
+          "code": "VINCOLO_IDRO",
+          "label": "Area soggetta a vincolo idrogeologico",
+          "severity": "attenzione"
+        }
+      },
+      "searchRadiusM": 100,
+      "limitations": [
+        "Ricognizione del 2013 costruita dal mosaico dei SIT provinciali, in scala da 1:25.000 a 1:10.000 e di carattere ricognitivo: fa fede la cartografia dell'ente competente (provincia, comunità montana o comune).",
+        "Gravità proposta, in corso di revisione."
+      ],
+      "legalBasis": "R.D. 3267/1923 artt. 1 e 7; LR Lombardia 31/2008 art. 44 (autorizzazione per le trasformazioni d'uso del suolo in area vincolata)",
+      "licence": {
+        "id": "CC-BY-4.0",
+        "url": "https://creativecommons.org/licenses/by/4.0/",
+        "commercial": "yes",
+        "redistributeGeometry": true,
+        "attribution": "Regione Lombardia – Geoportale della Lombardia",
+        "metadata": "https://geodati.gov.it/RNDT/csw?service=CSW&version=2.0.2&request=GetRecordById&outputSchema=http://www.isotc211.org/2005/gmd&elementSetName=full&id=r_lombar:76430e72-0c05-4284-b502-f7b96cd79c58"
+      },
+      "health": {
+        "layer": "0",
+        "bbox": [
+          565627,
+          5112176,
+          567919,
+          5114423
+        ]
+      }
+    },
+    {
+      "id": "rete_ecologica_regionale",
+      "title": "Rete Ecologica Regionale (RER)",
+      "source": {
+        "provider": "Regione Lombardia – Geoportale della Lombardia",
+        "dataset": "Rete Ecologica Regionale (RER)",
+        "protocol": "ARCGIS_REST",
+        "endpoint": "https://www.cartografia.servizirl.it/arcgis2/rest/services/sistemiverdi/rete_ecologica_regionale/MapServer",
+        "layers": [
+          {
+            "id": "0",
+            "class": "RER:0"
+          },
+          {
+            "id": "1",
+            "class": "RER:1"
+          },
+          {
+            "id": "2",
+            "class": "RER:2"
+          },
+          {
+            "id": "3",
+            "class": "RER:3"
+          },
+          {
+            "id": "4",
+            "class": "RER:4"
+          },
+          {
+            "id": "5",
+            "class": "RER:5"
+          }
+        ]
+      },
+      "classes": {
+        "RER:0": {
+          "code": "RER_VARCO",
+          "label": "Varco della RER",
+          "severity": "attenzione"
+        },
+        "RER:1": {
+          "code": "RER_GANGLIO",
+          "label": "Ganglio della RER",
+          "severity": "info"
+        },
+        "RER:2": {
+          "code": "RER_PRIMO_LIVELLO",
+          "label": "Elemento di primo livello della RER",
+          "severity": "attenzione"
+        },
+        "RER:3": {
+          "code": "RER_SECONDO_LIVELLO",
+          "label": "Elemento di secondo livello della RER",
+          "severity": "info"
+        },
+        "RER:4": {
+          "code": "RER_CORRIDOIO",
+          "label": "Corridoio regionale primario a bassa o moderata antropizzazione",
+          "severity": "attenzione"
+        },
+        "RER:5": {
+          "code": "RER_CORRIDOIO_ANTROP",
+          "label": "Corridoio regionale primario ad alta antropizzazione",
+          "severity": "attenzione"
+        }
+      },
+      "searchRadiusM": 100,
+      "limitations": [
+        "La RER è un indirizzo di pianificazione regionale, non un vincolo diretto: si declina nella rete ecologica provinciale (REP, nel PTCP) e comunale (REC, nel PGT), che questo screening non copre.",
+        "Gravità proposte, in corso di revisione."
+      ],
+      "legalBasis": "LR Lombardia 86/1983 art. 3-ter; Piano Territoriale Regionale",
+      "licence": {
+        "id": "CC-BY-4.0",
+        "url": "https://creativecommons.org/licenses/by/4.0/",
+        "commercial": "yes",
+        "redistributeGeometry": true,
+        "attribution": "Regione Lombardia – Geoportale della Lombardia",
+        "metadata": "https://geodati.gov.it/RNDT/csw?service=CSW&version=2.0.2&request=GetRecordById&outputSchema=http://www.isotc211.org/2005/gmd&elementSetName=full&id=r_lombar:6c25a13d-e6e2-4fc0-9538-9866145908b0"
+      },
+      "health": {
+        "layer": "2",
+        "bbox": [
+          499215,
+          5009612,
+          501569,
+          5011834
+        ]
+      }
     }
   ]
 }

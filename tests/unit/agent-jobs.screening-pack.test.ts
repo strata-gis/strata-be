@@ -7,7 +7,7 @@ const theme = (id: string) => pack.themes.find((item) => item.id === id)!;
 describe('Lombardy screening pack', () => {
   it('validates, declares commercial-use licences and only uses the three severities', () => {
     expect(pack.themes.map((item) => item.id)).toEqual(['pgra_alluvioni', 'pai_fasce', 'pai_dissesti', 'natura2000', 'aree_protette',
-      'vincoli_paesaggistici', 'boschi', 'fattibilita_geologica', 'classificazione_sismica']);
+      'vincoli_paesaggistici', 'boschi', 'fattibilita_geologica', 'classificazione_sismica', 'vincolo_idrogeologico', 'rete_ecologica_regionale']);
     for (const item of pack.themes) {
       expect(item.licence).toMatchObject({ id: 'CC-BY-4.0', commercial: 'yes' });
       expect(Object.values(item.classes).every((def) => ['alta', 'attenzione', 'info'].includes(def.severity))).toBe(true);
@@ -33,5 +33,8 @@ describe('Lombardy screening pack', () => {
     expect(classify(theme('boschi'), '1', { DESCRIZIONE: '3113 Boschi di latifoglie a densità media e alta' })?.def.code).toBe('BOSCO_LATIFOGLIE');
     expect(classify(theme('boschi'), '1', { DESCRIZIONE: '3241 Cespuglieti' })?.def.code).toBe('CESPUGLIETO_ARBOREO');
     expect(classify(theme('classificazione_sismica'), '0', { ZONA: 9 })).toBeNull();
+    expect(classify(theme('vincolo_idrogeologico'), '0', {})?.def).toMatchObject({ code: 'VINCOLO_IDRO', severity: 'attenzione' });
+    expect(classify(theme('rete_ecologica_regionale'), '2', {})?.def).toMatchObject({ code: 'RER_PRIMO_LIVELLO', severity: 'attenzione' });
+    expect(classify(theme('rete_ecologica_regionale'), '3', {})?.def.severity).toBe('info');
   });
 });
