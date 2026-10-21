@@ -1,9 +1,9 @@
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Annotation, END, START, StateGraph } from '@langchain/langgraph';
-import { isAppError } from '../../../../core/errors.js';
 import type { AdeCadastreClient } from '../../../datahub/connectors/ade-cadastre.connector.js';
 import { invokeStructured } from '../../ai/structured-output.js';
+import { summaryFallbackReason } from '../../ai/summary-fallback.js';
 import type { AgentJobContext, RunnerOutcome } from '../../agent-jobs.types.js';
 import type { ScreeningArea, ThemeAcquirer, ThemeAcquisition } from './acquire.js';
 import { writeScreeningBundle } from './bundle.js';
@@ -15,7 +15,6 @@ import { buildSections } from './sections.js';
 import { geometryToUtm32 } from './utm.js';
 
 export const LARGE_AREA_GATE = 'confirm_large_area';
-const FALLBACK_CODES = new Set(['agent_job_budget_exhausted', 'model_not_allowed', 'tool_provider_unsupported', 'managed_upstream_not_configured']);
 
 interface ResolvedArea extends ScreeningArea { label: string; areaM2: number; lonLatGeometry: { type: 'MultiPolygon'; coordinates: number[][][][] } }
 
@@ -101,8 +100,9 @@ export function createScreeningRunner(deps: { pack: ScreeningPack; cadastre: Ade
               signal: op.signal, remainingCredits: op.remainingCredits, charge: op.charge, check: (value) => checkSummary(value, facts) });
             if (reply) return { text: reply.value.summary, citations: reply.value.citations, source: reply.repaired ? 'model_repaired' : 'model', model: reply.model };
           } catch (error) {
-            if (!isAppError(error) || !FALLBACK_CODES.has(error.code)) throw error;
-            await ctx.warn('summary_template', { reason: error.code });
+            const reason = summaryFallbackReason(error, op.signal);
+            if (!reason) throw error;
+            await ctx.warn('summary_template', { reason });
           }
           const fallback = templateSummary(facts);
           return { text: fallback.text, citations: fallback.citations, source: 'template', model: null };

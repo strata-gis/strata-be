@@ -1,7 +1,7 @@
 import { Annotation, END, START, StateGraph } from '@langchain/langgraph';
-import { isAppError } from '../../../../core/errors.js';
 import type { Bbox } from '../../../datahub/spatial.js';
 import { invokeStructured } from '../../ai/structured-output.js';
+import { summaryFallbackReason } from '../../ai/summary-fallback.js';
 import { buildDecisionCase } from '../../agent-jobs.decision-case.js';
 import type { AgentJobContext, RunnerOutcome } from '../../agent-jobs.types.js';
 import { measureBbox } from './measure.js';
@@ -13,7 +13,6 @@ export const CONFIRM_GATE = 'confirm_summary';
 const STEPS = 5;
 const DISCLAIMER = 'Report dimostrativo generato automaticamente: misure geodetiche del riquadro e involucri ISTAT dei comuni, non i confini amministrativi. Non è un documento ufficiale.';
 // Model refusals that should not fail the job: the deterministic template is used instead.
-const FALLBACK_CODES = new Set(['agent_job_budget_exhausted', 'model_not_allowed', 'tool_provider_unsupported', 'managed_upstream_not_configured']);
 
 const State = Annotation.Root({
   aoiSha: Annotation<string>(),
@@ -59,8 +58,9 @@ export async function runDemoAreaReport(ctx: AgentJobContext): Promise<RunnerOut
           maxTokens: 600, signal: op.signal, remainingCredits: op.remainingCredits, charge: op.charge, check: (value) => checkSummary(value, facts(state)) });
         if (reply) return { text: reply.value.summary, citations: reply.value.citations, source: reply.repaired ? 'model_repaired' : 'model', model: reply.model };
       } catch (error) {
-        if (!isAppError(error) || !FALLBACK_CODES.has(error.code)) throw error;
-        await ctx.warn('summary_template', { reason: error.code });
+        const reason = summaryFallbackReason(error, op.signal);
+        if (!reason) throw error;
+        await ctx.warn('summary_template', { reason });
       }
       return { text: fallback.text, citations: fallback.citations, source: 'template', model: null };
     }) }))

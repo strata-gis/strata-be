@@ -95,6 +95,9 @@ export function curatedChatModelsForTier(tier: Tier): string[] {
   ).map((model) => model.modelId);
 }
 
+/** The fast chat model of the catalog (Lite): short, checked outputs such as agent-job summaries. */
+export const FAST_MODEL = CURATED_MODELS.find((model) => model.kind === 'openrouter' && model.category === 'fast')!.modelId;
+
 /** `managed-plan` resolves to Standard on every tier and cannot be overridden by environment. */
 export const MANAGED_PLAN_MODEL = 'anthropic/claude-sonnet-5.5';
 
