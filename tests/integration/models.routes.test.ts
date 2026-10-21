@@ -48,7 +48,7 @@ describe('model preferences', () => {
 
   it('persists a disabled preference and reflects it on the next fetch', async () => {
     const token = await registerUser('model-prefs-b@example.com');
-    const modelId = 'google/gemini-3.5-flash';
+    const modelId = 'anthropic/claude-haiku-5.5';
     const put = await app.inject({
       method: 'PUT',
       url: `/v1/models/preferences/${encodeURIComponent(modelId)}`,
@@ -65,7 +65,7 @@ describe('model preferences', () => {
 
   it('accepts encoded model ids that contain provider slashes', async () => {
     const token = await registerUser('model-prefs-slash@example.com');
-    const modelId = 'anthropic/claude-sonnet-4.6';
+    const modelId = 'anthropic/claude-sonnet-5.5';
     const put = await app.inject({
       method: 'PUT',
       url: `/v1/models/preferences/${encodeURIComponent(modelId)}`,

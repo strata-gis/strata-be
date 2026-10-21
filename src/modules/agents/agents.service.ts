@@ -8,7 +8,7 @@ import type { FeatureFlagsService } from '../feature-flags/feature-flags.service
 import type { AgentsRepository } from './agents.repository.js';
 import type { WorkspaceAuthorizer } from '../workspaces/workspaces.authorizer.js';
 import { resolveManagedModelRoute } from '../gateway/gateway.model-routing.js';
-import { agentToolRoundsForModel } from '../pricing/curated-models.js';
+import { agentToolRoundsForModel, currentModelId } from '../pricing/curated-models.js';
 
 const MODES = ['reviewer', 'planner', 'editor'];
 const RUNTIME_MODES = ['ask', 'plan', 'ask_before_edits', 'auto_edit'];
@@ -188,7 +188,7 @@ export function createAgentsService(deps: {
       if (!preset) throw badRequest(`No agent preset for mode ${presetMode}`, 'agent_preset_not_found');
       // Client-supplied tools are ignored: the preset ∩ tier catalog is authoritative (desktop 1.4.2 compat).
       const requestedTools = scopedPreset(preset, features).allowedTools;
-      if (input.model && (!features.allowedModels.includes(input.model) || input.model === 'openrouter/auto')) {
+      if (input.model && (!features.allowedModels.includes(currentModelId(input.model)) || input.model === 'openrouter/auto')) {
         throw forbidden(`Model ${input.model} is not available for tier ${user.tier}`, 'model_not_allowed');
       }
       const status = runStatus(mode, requestedTools);
@@ -200,7 +200,7 @@ export function createAgentsService(deps: {
       const now = clock();
       const maxExpiresAt = new Date(now.getTime() + sessionMaxAgeMs);
       const expiresAt = mode === 'ask_before_edits' && mutating ? new Date(now.getTime() + sessionTtlMs) : undefined;
-      const primaryModel = input.model ? resolveManagedModelRoute(user.tier, input.model).primaryModel : undefined;
+      const primaryModel = input.model ? resolveManagedModelRoute(input.model).primaryModel : undefined;
       const maxToolRounds = agentToolRoundsForModel(primaryModel);
       const row = await repo.createRun({
         userId: user.id,
@@ -320,7 +320,7 @@ export function createAgentsService(deps: {
         }
         if (!run.expiresAt || run.expiresAt <= clock()) throw forbidden('Agent run has expired', 'agent_run_expired');
         if (run.revokedAt || run.completedAt) throw forbidden('Agent run is no longer active', 'agent_run_inactive');
-        if (run.model !== input.model) throw forbidden('Agent run model does not match', 'agent_run_model_mismatch');
+        if ((run.model && currentModelId(run.model)) !== input.model) throw forbidden('Agent run model does not match', 'agent_run_model_mismatch');
         if ((run.workspaceId ?? undefined) !== input.workspaceId) throw forbidden('Agent run workspace does not match', 'agent_run_workspace_mismatch');
         const outsideRun = input.tools.find((tool) => !tool.startsWith('mcp__') && !run.requestedTools.includes(tool));
         if (outsideRun) throw forbidden(`Tool ${outsideRun} was not approved for this task`, 'agent_run_tool_mismatch');

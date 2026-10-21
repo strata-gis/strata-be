@@ -9,6 +9,7 @@ import type { UserContext } from '../auth/auth.types.js';
 import type { CreditsService } from '../credits/credits.service.js';
 import type { EventsService } from '../events/events.service.js';
 import type { FeatureFlagsService } from '../feature-flags/feature-flags.service.js';
+import { currentModelId } from '../pricing/curated-models.js';
 import { resolveManagedModelRoute, type ManagedModelRoute } from './gateway.model-routing.js';
 import type { GatewayProviderAdapter, ProviderCompletion, ProviderContentBlock, ProviderStreamEvent } from './gateway.providers.js';
 import { normalizeGatewayMessages } from './gateway.history.js';
@@ -106,13 +107,13 @@ export function createGatewayService(deps: {
       await authorizeWorkspace(user, input.workspaceId, persistsSession || tools.some(isMutatingTool) ? 'write' : 'read');
     }
     validateGatewayImages(input.messages);
-    const requestedModel = input.model || 'managed-plan';
+    const requestedModel = currentModelId(input.model || 'managed-plan');
     const features = await featureFlagsService.getFeatures(user.tier);
     if (!features.allowedModels.includes(requestedModel) || requestedModel === 'openrouter/auto') {
       await auditDenied(user, { model: requestedModel, tier: user.tier, reason: 'model_not_allowed' });
       throw forbidden(`Model ${requestedModel} is not available for tier ${user.tier}`, 'model_not_allowed');
     }
-    const route = resolveManagedModelRoute(user.tier, requestedModel);
+    const route = resolveManagedModelRoute(requestedModel);
     if (!route.candidateModels.every((candidate) => features.allowedModels.includes(candidate))) {
       throw forbidden('Managed model route exceeds account entitlement', 'model_not_allowed');
     }
@@ -154,7 +155,7 @@ export function createGatewayService(deps: {
     route.candidateModels = route.candidateModels.filter((_, index) => quotes[index]! <= estimatedCredits);
     const requestId = randomUUID();
     await deps.cooldown?.check();
-    await deps.leases?.acquire(route.primaryModel, requestId);
+    await deps.leases?.acquire(requestId);
     // Job calls draw on the job's own hold; only interactive requests reserve per request.
     let holdId: string | null = null;
     try {
@@ -234,7 +235,7 @@ export function createGatewayService(deps: {
 
   return {
     async prepare(user: UserContext, input: GatewayInput, options: GatewayCallOptions = {}): Promise<GatewayResult> {
-      const route = resolveManagedModelRoute(user.tier, input.model || 'managed-plan');
+      const route = resolveManagedModelRoute(input.model || 'managed-plan');
       const normalizedInput = applyManagedLimits({ ...input, messages: normalizeGatewayMessages(input.messages) }, route);
       const started = await startRequest(user, normalizedInput, options);
 
@@ -257,7 +258,7 @@ export function createGatewayService(deps: {
     },
 
     async prepareStream(user: UserContext, input: GatewayInput, signal?: AbortSignal): Promise<GatewayStreamResult> {
-      const route = resolveManagedModelRoute(user.tier, input.model || 'managed-plan');
+      const route = resolveManagedModelRoute(input.model || 'managed-plan');
       const normalizedInput = applyManagedLimits({ ...input, messages: normalizeGatewayMessages(input.messages) }, route);
       const started = await startRequest(user, normalizedInput);
       // Streaming is interactive only: it always reserves a per-request hold.

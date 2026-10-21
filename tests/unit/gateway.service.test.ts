@@ -14,8 +14,8 @@ const user = {
 function makeGatewayService(
   provider: GatewayProviderAdapter,
   allowedTools: string[] = [],
-  allowedModels: string[] = ['managed-plan', 'google/gemini-3.5-flash'],
-  extra: { cooldown?: { check: () => Promise<void>; record: (error: unknown) => Promise<void> }; leases?: { acquire: (model: string, requestId: string) => Promise<void>; release: (requestId: string) => Promise<void> }; hold?: ReturnType<typeof vi.fn> } = {},
+  allowedModels: string[] = ['managed-plan', 'anthropic/claude-haiku-5.5', 'anthropic/claude-sonnet-5.5'],
+  extra: { cooldown?: { check: () => Promise<void>; record: (error: unknown) => Promise<void> }; leases?: { acquire: (requestId: string) => Promise<void>; release: (requestId: string) => Promise<void> }; hold?: ReturnType<typeof vi.fn> } = {},
 ) {
   const release = vi.fn(async () => undefined);
   const quoteCredits = vi.fn(async () => 10);
@@ -99,34 +99,46 @@ describe('gateway service streaming', () => {
     expect(complete).toHaveBeenCalledWith(expect.objectContaining({ maxTokens: 8_192 }));
   });
 
-  it('keeps a text-only Pro request at the model ceiling and caps the same model when tools are present', async () => {
+  it('keeps a text-only request at the model ceiling and caps the same model when tools are present', async () => {
     const complete = vi.fn(async ({ model }: { model: string }) => ({ text: 'ok', provider: 'test', model, usage: { input_tokens: 1, output_tokens: 1 } }));
-    const { service } = makeGatewayService({ complete }, ['read_file'], ['anthropic/claude-opus-4.7']);
-    const proUser = { ...user, tier: 'ENTERPRISE' } as UserContext;
-    const withTools = await service.prepare(proUser, {
-      model: 'anthropic/claude-opus-4.7',
+    const { service } = makeGatewayService({ complete }, ['read_file'], ['anthropic/claude-sonnet-5.5']);
+    const withTools = await service.prepare(user, {
+      model: 'anthropic/claude-sonnet-5.5',
       stream: false,
       messages: [{ role: 'user', content: 'inspect the layer' }],
       tools: [{ name: 'read_file' }],
       max_tokens: 32_768,
     });
-    expect(complete).toHaveBeenLastCalledWith(expect.objectContaining({ model: 'anthropic/claude-opus-4.7', maxTokens: 8_192 }));
+    expect(complete).toHaveBeenLastCalledWith(expect.objectContaining({ model: 'anthropic/claude-sonnet-5.5', maxTokens: 8_192 }));
     await withTools.release();
 
-    const textOnly = await service.prepare(proUser, {
-      model: 'anthropic/claude-opus-4.7',
+    const textOnly = await service.prepare(user, {
+      model: 'anthropic/claude-sonnet-5.5',
       stream: false,
       messages: [{ role: 'user', content: 'inspect the layer' }],
       max_tokens: 32_768,
     });
-    expect(complete).toHaveBeenLastCalledWith(expect.objectContaining({ model: 'anthropic/claude-opus-4.7', maxTokens: 32_768 }));
+    expect(complete).toHaveBeenLastCalledWith(expect.objectContaining({ model: 'anthropic/claude-sonnet-5.5', maxTokens: 16_384 }));
     await textOnly.release();
+  });
+
+  it('serves a retired model id saved by an older desktop on its successor', async () => {
+    const complete = vi.fn(async ({ model }: { model: string }) => ({ text: 'ok', provider: 'test', model, usage: { input_tokens: 1, output_tokens: 1 } }));
+    const { service } = makeGatewayService({ complete }, [], ['managed-plan', 'anthropic/claude-haiku-5.5', 'anthropic/claude-sonnet-5.5']);
+    for (const [retired, successor] of [
+      ['anthropic/claude-opus-4.7', 'anthropic/claude-sonnet-5.5'],
+      ['google/gemini-3.5-flash', 'anthropic/claude-haiku-5.5'],
+    ] as const) {
+      const result = await service.prepare(user, { model: retired, stream: false, messages: [{ role: 'user', content: 'hello' }] });
+      expect(complete).toHaveBeenLastCalledWith(expect.objectContaining({ model: successor }));
+      await result.settle();
+    }
   });
 
   it('does not reserve credits when the provider funding cooldown is already active', async () => {
     const complete = vi.fn();
     const hold = vi.fn(async () => 'hold_1');
-    const { service } = makeGatewayService({ complete }, [], ['managed-plan', 'google/gemini-3.5-flash'], {
+    const { service } = makeGatewayService({ complete }, [], ['managed-plan', 'anthropic/claude-haiku-5.5', 'anthropic/claude-sonnet-5.5'], {
       hold,
       cooldown: {
         check: async () => {
@@ -149,7 +161,7 @@ describe('gateway service streaming', () => {
     const releaseSlot = vi.fn(async () => undefined);
     const { service } = makeGatewayService({
       complete: async () => { throw new Error('upstream down'); },
-    }, [], ['managed-plan', 'google/gemini-3.5-flash'], { leases: { acquire: vi.fn(async () => undefined), release: releaseSlot } });
+    }, [], ['managed-plan', 'anthropic/claude-haiku-5.5', 'anthropic/claude-sonnet-5.5'], { leases: { acquire: vi.fn(async () => undefined), release: releaseSlot } });
     await expect(service.prepare(user, {
       model: 'managed-plan', stream: false, messages: [{ role: 'user', content: 'hello' }],
     })).rejects.toThrow('upstream down');
@@ -157,7 +169,7 @@ describe('gateway service streaming', () => {
 
     const { service: ok } = makeGatewayService({
       complete: async ({ model }) => ({ text: 'ok', provider: 'test', model, usage: { input_tokens: 1, output_tokens: 1 } }),
-    }, [], ['managed-plan', 'google/gemini-3.5-flash'], { leases: { acquire: vi.fn(async () => undefined), release: releaseSlot } });
+    }, [], ['managed-plan', 'anthropic/claude-haiku-5.5', 'anthropic/claude-sonnet-5.5'], { leases: { acquire: vi.fn(async () => undefined), release: releaseSlot } });
     const started = await ok.prepare(user, {
       model: 'managed-plan', stream: false, messages: [{ role: 'user', content: 'hello' }],
     });
@@ -165,13 +177,12 @@ describe('gateway service streaming', () => {
     expect(releaseSlot).toHaveBeenCalledTimes(2);
   });
 
-  it('keeps manually selected Lite, Standard, and Pro profiles for authorization, pricing, and runtime ceilings', async () => {
+  it('keeps manually selected Lite and Standard profiles for authorization, pricing, and runtime ceilings', async () => {
     const complete = vi.fn(async ({ model }: { model: string }) => ({ text: 'ok', provider: 'test', model, usage: { input_tokens: 1, output_tokens: 1 } }));
     const provider: GatewayProviderAdapter = { complete };
     const profiles: Array<[string, number]> = [
-      ['google/gemini-3.5-flash', 16_384],
-      ['anthropic/claude-sonnet-4.6', 16_384],
-      ['anthropic/claude-opus-4.7', 32_768],
+      ['anthropic/claude-haiku-5.5', 16_384],
+      ['anthropic/claude-sonnet-5.5', 16_384],
     ];
     const { service, quoteCredits } = makeGatewayService(provider, ['read_file'], profiles.map(([model]) => model));
 
@@ -265,7 +276,7 @@ describe('gateway service streaming', () => {
 });
 
 describe('gateway credit hold estimate', () => {
-  it('holds ceil(utf8Bytes/4)+512 instead of bytes*2+4096', async () => {
+  it('holds ceil(utf8Bytes/2)+512 instead of bytes*2+4096', async () => {
     const complete = vi.fn(async ({ model }: { model: string }) => ({
       text: 'ok',
       provider: 'test',
@@ -287,13 +298,15 @@ describe('gateway credit hold estimate', () => {
       messages: payload.messages,
       tools: payload.tools,
     }), 'utf8');
-    expect(estimated).toBe(Math.max(1, Math.ceil(bytes / 4) + 512));
+    expect(estimated).toBe(Math.max(1, Math.ceil(bytes / 2) + 512));
     expect(estimated).toBeLessThan(bytes * 2 + 4096);
+    // Densest real agent turn measured: 2.19 bytes per token. The hold must still cover it.
+    expect(estimated).toBeGreaterThanOrEqual(Math.ceil(bytes / 2.19));
 
     const result = await service.prepare(user, payload);
-    expect(quoteCredits).toHaveBeenNthCalledWith(1, 'google/gemini-3.5-flash', estimated, 1024);
+    expect(quoteCredits).toHaveBeenNthCalledWith(1, 'anthropic/claude-sonnet-5.5', estimated, 1024);
     await result.settle();
-    expect(quoteCredits).toHaveBeenLastCalledWith('google/gemini-3.5-flash', 1, 1);
+    expect(quoteCredits).toHaveBeenLastCalledWith('anthropic/claude-sonnet-5.5', 1, 1);
   });
 
   it('caps a bulky payload well below the previous byte*2 hold', () => {

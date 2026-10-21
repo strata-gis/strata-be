@@ -2,15 +2,14 @@ record_type,key,label,tier_or_model,price_usd_cents,monthly_credits,rate_limit_p
 meta,currency,Currency,,,,,,,,,,USD — Stripe/catalog reference currency
 meta,markup_multiplier,Markup multiplier,,,,,,,,,,1.5 — runtime default; target gross margin ~33%
 meta,credit_reference_usd,Credit reference USD value,,,,,,,,,,0.00109 — runtime default, approximately €0.001 per credit
-meta,pricing_review_date,Pricing review date,,,,,,,,,,2026-07-17
-plan,free,Free,FREE,0,0,20,,,,,"managed-plan,google/gemini-3.5-flash",One-off signup starter is 1000 credits; all desktop tools remain available
-plan,pro,Pacchetto €20,PRO,2000,20000,120,,,,,"managed-plan,google/gemini-3.5-flash,anthropic/claude-sonnet-4.6,anthropic/claude-opus-4.7,openrouter/auto,strata-embedding-384",Prepaid pack; Pro can select Pro directly
-plan,ultra,Pacchetto €50,ULTRA,5000,50000,240,,,,,"managed-plan,google/gemini-3.5-flash,anthropic/claude-sonnet-4.6,anthropic/claude-opus-4.7,openrouter/auto,strata-embedding-384",Prepaid pack; alias resolves to Standard; Pro remains selectable
-plan,enterprise,Enterprise,ENTERPRISE,0,0,600,,,,,"managed-plan,google/gemini-3.5-flash,anthropic/claude-sonnet-4.6,anthropic/claude-opus-4.7,openrouter/auto,strata-embedding-384",Sales-led; custom credits; alias resolves to Standard; Pro remains selectable
-model,managed-plan,Strata Managed,managed-plan,,,,openrouter,tier-resolved,1,3,,FREE→Lite; PRO/ULTRA/Enterprise→Standard; Pro remains selectable; never billed directly
-model,gemini-3.5-flash,Lite,google/gemini-3.5-flash,,,,openrouter,google/gemini-3.5-flash,1,1,,FREE+
-model,claude-sonnet-4.6,Standard,anthropic/claude-sonnet-4.6,,,,openrouter,anthropic/claude-sonnet-4.6,4,21,,PRO+
-model,claude-opus-4.7,Pro,anthropic/claude-opus-4.7,,,,openrouter,anthropic/claude-opus-4.7,21,103,,PRO+
+meta,pricing_review_date,Pricing review date,,,,,,,,,,2026-10-21
+plan,free,Free,FREE,0,0,20,,,,,"managed-plan,anthropic/claude-haiku-5.5,anthropic/claude-sonnet-5.5",One-off signup starter is 1000 credits; all desktop tools remain available
+plan,pro,Pacchetto €20,PRO,2000,20000,120,,,,,"managed-plan,anthropic/claude-haiku-5.5,anthropic/claude-sonnet-5.5,openrouter/auto,strata-embedding-384",Prepaid pack; alias resolves to Standard
+plan,ultra,Pacchetto €50,ULTRA,5000,50000,240,,,,,"managed-plan,anthropic/claude-haiku-5.5,anthropic/claude-sonnet-5.5,openrouter/auto,strata-embedding-384",Prepaid pack; alias resolves to Standard
+plan,enterprise,Enterprise,ENTERPRISE,0,0,600,,,,,"managed-plan,anthropic/claude-haiku-5.5,anthropic/claude-sonnet-5.5,openrouter/auto,strata-embedding-384",Sales-led; custom credits; alias resolves to Standard
+model,managed-plan,Strata Managed,managed-plan,,,,openrouter,tier-resolved,1,3,,Standard on every tier; Lite is an explicit selection; never billed directly
+model,claude-haiku-5.5,Lite,anthropic/claude-haiku-5.5,,,,openrouter,anthropic/claude-haiku-5.5,1,1,,FREE+
+model,claude-sonnet-5.5,Standard,anthropic/claude-sonnet-5.5,,,,openrouter,anthropic/claude-sonnet-5.5,3,14,,FREE+
 model,openrouter-auto,Auto,openrouter/auto,,,,openrouter,openrouter/auto,4,21,,Internal fallback only; candidates are restricted to the caller tier
 model,strata-embedding-384,Strata Embeddings 384,strata-embedding-384,,,,strata,text-embedding-3-small,1,0,,PRO+
 tool,web-search,Web search,web_search,,,,,,,2,,,Flat per call

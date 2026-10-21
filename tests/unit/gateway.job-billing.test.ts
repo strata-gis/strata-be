@@ -18,7 +18,7 @@ function makeService(provider: GatewayProviderAdapter, opts: { quote?: number; b
   const service = createGatewayService({
     provider,
     creditsService: credits as never,
-    featureFlagsService: { getFeatures: vi.fn(async () => ({ allowedModels: ['managed-plan', 'google/gemini-3.5-flash'], allowedTools: [], rateLimitPerMin: 60 })) } as never,
+    featureFlagsService: { getFeatures: vi.fn(async () => ({ allowedModels: ['managed-plan', 'anthropic/claude-haiku-5.5', 'anthropic/claude-sonnet-5.5'], allowedTools: [], rateLimitPerMin: 60 })) } as never,
     rateLimitRepository: { hit: vi.fn(async () => ({ allowed: true, retryAfterSeconds: 0 })) } as never,
     eventsService: { ingest: vi.fn(async () => undefined) },
     authorizeWorkspace: vi.fn() as never,
@@ -26,7 +26,7 @@ function makeService(provider: GatewayProviderAdapter, opts: { quote?: number; b
   return { service, credits };
 }
 
-const completion = { text: '{"summary":"ok"}', provider: 'test', model: 'google/gemini-3.5-flash', usage: { input_tokens: 100, output_tokens: 50 } };
+const completion = { text: '{"summary":"ok"}', provider: 'test', model: 'anthropic/claude-sonnet-5.5', usage: { input_tokens: 100, output_tokens: 50 } };
 const input = { model: 'managed-plan', stream: false, persist: false, messages: [{ role: 'user', content: 'summarize' }] };
 
 describe('gateway agent-job billing', () => {

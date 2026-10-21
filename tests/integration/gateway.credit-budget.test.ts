@@ -22,9 +22,8 @@ beforeAll(async () => {
   await prisma.account.update({ where: { id: accountId }, data: { tier: 'ENTERPRISE' } });
   const login = await app.inject({ method: 'POST', url: '/v1/auth/login', payload: { email: 'budget@example.test', password: 'synthetic-budget-password' } });
   token = login.json().accessToken;
-  originalPrices = await prisma.modelPrice.findMany({ where: { modelId: { in: ['anthropic/claude-opus-4.7', 'anthropic/claude-sonnet-4.6'] } }, select: { modelId: true, creditsPerInput: true, creditsPerOutput: true } });
-  await prisma.modelPrice.update({ where: { modelId: 'anthropic/claude-opus-4.7' }, data: { creditsPerInput: 15, creditsPerOutput: 75 } });
-  await prisma.modelPrice.update({ where: { modelId: 'anthropic/claude-sonnet-4.6' }, data: { creditsPerInput: 4, creditsPerOutput: 18 } });
+  originalPrices = await prisma.modelPrice.findMany({ where: { modelId: { in: ['anthropic/claude-sonnet-5.5'] } }, select: { modelId: true, creditsPerInput: true, creditsPerOutput: true } });
+  await prisma.modelPrice.update({ where: { modelId: 'anthropic/claude-sonnet-5.5' }, data: { creditsPerInput: 4, creditsPerOutput: 18 } });
 });
 afterAll(async () => {
   for (const { modelId, ...price } of originalPrices) await prisma.modelPrice.update({ where: { modelId }, data: price });
@@ -40,7 +39,7 @@ describe('managed credit budget with real database', () => {
     const response = await request(stream);
     expect(response.statusCode, response.body).toBe(200);
     expect(calls).toHaveLength(before + 1);
-    expect(calls.at(-1)?.model).toBe('anthropic/claude-sonnet-4.6');
+    expect(calls.at(-1)?.model).toBe('anthropic/claude-sonnet-5.5');
     expect(calls.at(-1)?.maxTokens).toBeGreaterThan(1024);
     expect(calls.at(-1)?.maxTokens).toBeLessThan(32768);
     const balance = await prisma.creditBalance.findUniqueOrThrow({ where: { accountId } });
@@ -49,11 +48,10 @@ describe('managed credit budget with real database', () => {
   });
   it('does not reserve for a more expensive fallback when Standard is selected', async () => {
     await prisma.creditBalance.update({ where: { accountId }, data: { available: 400, held: 0 } });
-    const response = await request(false, 'anthropic/claude-sonnet-4.6', 16384);
+    const response = await request(false, 'anthropic/claude-sonnet-5.5', 16384);
     expect(response.statusCode, response.body).toBe(200);
     expect(calls.at(-1)?.maxTokens).toBe(16384);
-    expect(calls.at(-1)?.fallbackModels).not.toContain('anthropic/claude-opus-4.7');
-    expect(calls.at(-1)?.model).toBe('anthropic/claude-sonnet-4.6');
+    expect(calls.at(-1)?.model).toBe('anthropic/claude-sonnet-5.5');
   });
   it.each([false, true])('rejects insufficient minimum budget before dispatch (stream=%s)', async (stream) => {
     await prisma.creditBalance.update({ where: { accountId }, data: { available: 10, held: 0 } });

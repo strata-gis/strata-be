@@ -54,7 +54,7 @@ describe('pricing-sync.service', () => {
     expect(result.modelsUpdated).toBe(openRouterModels.length);
     expect(result.modelsSkipped).toBe(manualCount);
     expect(result.errors).toEqual([]);
-    expect(modelPrices.get('anthropic/claude-sonnet-4.6')).toMatchObject({
+    expect(modelPrices.get('anthropic/claude-sonnet-5.5')).toMatchObject({
       creditsPerInput: 4,
       creditsPerOutput: 21,
       upstreamUsdPer1mInput: 3,

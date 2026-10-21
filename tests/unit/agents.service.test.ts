@@ -180,7 +180,7 @@ describe('agents.service createRun', () => {
     expect(run.status).toBe('approval_required');
     expect(repo.createRun).toHaveBeenCalledWith(expect.objectContaining({
       metadata: expect.objectContaining({ presetMode: 'editor' }),
-      maxToolRounds: 6,
+      maxToolRounds: 8,
     }));
   });
 

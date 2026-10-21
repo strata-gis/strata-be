@@ -101,7 +101,7 @@ describe('B2 managed gateway + catalog + events', () => {
     expect(chat.body).toContain('content_block_delta');
     expect(chat.body).toContain('Adapter response for Summarize layers');
     expect(chat.body).toContain('message_delta');
-    expect(providerCalls.at(-1)).toMatchObject({ model: 'google/gemini-3.5-flash' });
+    expect(providerCalls.at(-1)).toMatchObject({ model: 'anthropic/claude-sonnet-5.5' });
     const after = await credits.getBalance(userId);
     expect(after.available).toBeLessThan(before.available);
 
@@ -109,7 +109,7 @@ describe('B2 managed gateway + catalog + events', () => {
       where: { userId, type: 'chat_request' },
       orderBy: { createdAt: 'desc' },
     });
-    expect(event).toMatchObject({ provider: 'fake-provider', model: 'google/gemini-3.5-flash', tokens: 21 });
+    expect(event).toMatchObject({ provider: 'fake-provider', model: 'anthropic/claude-sonnet-5.5', tokens: 21 });
     expect(JSON.stringify(event?.metadata)).not.toContain('Summarize layers');
 
     const inbox = await prisma.workspace.findFirst({

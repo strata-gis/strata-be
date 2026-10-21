@@ -107,7 +107,7 @@ Note emerse dalla review della PR #3 (pricing sync):
 
 3. **Modelli legacy** — Preferenze salvate su id deprecati (`gpt-4o`, `claude-3-5-sonnet`, …) restituiscono `unknown_model` dal gateway. Il client desktop dovrebbe tornare a `managed-plan` quando il modello sparisce dal picker (follow-up lato client `strata/`).
 
-4. **Alias e fallback gestiti** — `managed-plan` risolve Lite su FREE e Standard su PRO, ULTRA ed Enterprise. Pro (`anthropic/claude-opus-4.7`) resta selezionabile in modo esplicito. Il fallback Auto è limitato ai soli modelli curati accessibili al tier e il settlement usa il modello effettivamente servito; non usare `openrouter/auto` come modello selezionabile dal client.
+4. **Alias e fallback gestiti** — `managed-plan` risolve Standard (`anthropic/claude-sonnet-5.5`) su ogni tier; Lite (`anthropic/claude-haiku-5.5`) resta selezionabile in modo esplicito. Gli id ritirati (`google/gemini-3.5-flash`, `anthropic/claude-sonnet-4.6`, `anthropic/claude-opus-4.7`) vengono rimappati sul successore (`currentModelId`). Il fallback Auto è limitato ai soli modelli curati accessibili al tier e il settlement usa il modello effettivamente servito; non usare `openrouter/auto` come modello selezionabile dal client.
 
 ## Owner
 

@@ -37,11 +37,10 @@ const PLANS = [
 // ref $0.00109 ≈ usdPer1m × 1.376; see file header). openrouter models are overwritten live by
 // pricing-sync; manual models keep these.
 const SEED_CREDITS: Record<string, [number, number]> = {
-  'managed-plan': [1, 3], // routes to Lite (google/gemini-3.5-flash) — priced to match it
-  'google/gemini-3.5-flash': [1, 1],
+  'managed-plan': [1, 3], // resolves to Standard on every tier; never billed directly
+  'anthropic/claude-haiku-5.5': [1, 1],
   'openrouter/auto': [4, 21],
-  'anthropic/claude-sonnet-4.6': [4, 21],
-  'anthropic/claude-opus-4.7': [21, 103],
+  'anthropic/claude-sonnet-5.5': [3, 14],
   'strata-embedding-384': [1, 0],
 };
 
