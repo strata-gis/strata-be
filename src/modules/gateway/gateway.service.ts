@@ -19,7 +19,7 @@ import type { WorkspaceAuthorizer } from '../workspaces/workspaces.authorizer.js
 import { isMutatingTool } from '../../core/tools.js';
 import { parseMcpToolName } from '../mcp/mcp.namespace.js';
 import { MIN_JOB_OUTPUT_TOKENS, type GatewayCallOptions } from './gateway.options.js';
-import { applyManagedLimits, estimateGatewayInputTokens, INPUT_TOKEN_HOLD_CAP, requestedTools } from './gateway.request.js';
+import { applyManagedLimits, estimateGatewayInputTokens, INPUT_TOKEN_HOLD_CAP, requestedTools, toolName } from './gateway.request.js';
 
 export interface GatewayInput {
   model: string;
@@ -119,16 +119,18 @@ export function createGatewayService(deps: {
     }
     // Namespaced MCP tools are entitled through the MCP catalog, not Plan.allowedTools.
     const deniedTools = tools.filter((tool) => !parseMcpToolName(tool) && !features.allowedTools.includes(tool));
+    // Desktop clients send their whole catalog: drop what the tier lacks instead of failing the turn.
+    // The tool endpoints (datahub, trees, discovery) still enforce the tier if the model calls one anyway.
     if (deniedTools.length > 0) {
       await auditDenied(user, { model: requestedModel, tier: user.tier, deniedTools }, deniedTools[0]);
-      throw forbidden(`Tool ${deniedTools[0]} is not available for tier ${user.tier}`, 'tool_not_allowed');
+      input = { ...input, tools: input.tools?.filter((tool) => !deniedTools.includes(toolName(tool) ?? '')) };
     }
     await deps.cooldown?.check();
     await auditService?.authorizeGatewayRequest(user, {
       mode: input.agent_mode ?? input.agentMode,
       runId: input.agentRunId,
       model: route.primaryModel,
-      tools,
+      tools: tools.filter((tool) => !deniedTools.includes(tool)),
       clientSessionId: input.agentClientSessionId,
       workspaceId: input.workspaceId,
       countToolRound: true,
@@ -167,7 +169,7 @@ export function createGatewayService(deps: {
       await releaseLease(requestId);
       throw error;
     }
-    return { route, requestId, holdId, outputTokens, startedAt: Date.now() };
+    return { input, route, requestId, holdId, outputTokens, startedAt: Date.now() };
   }
 
   async function settleCompletion(
@@ -236,8 +238,8 @@ export function createGatewayService(deps: {
   return {
     async prepare(user: UserContext, input: GatewayInput, options: GatewayCallOptions = {}): Promise<GatewayResult> {
       const route = resolveManagedModelRoute(input.model || 'managed-plan');
-      const normalizedInput = applyManagedLimits({ ...input, messages: normalizeGatewayMessages(input.messages) }, route);
-      const started = await startRequest(user, normalizedInput, options);
+      const started = await startRequest(user, applyManagedLimits({ ...input, messages: normalizeGatewayMessages(input.messages) }, route), options);
+      const normalizedInput = started.input;
 
       try {
         await deps.cooldown?.check();
@@ -259,8 +261,8 @@ export function createGatewayService(deps: {
 
     async prepareStream(user: UserContext, input: GatewayInput, signal?: AbortSignal): Promise<GatewayStreamResult> {
       const route = resolveManagedModelRoute(input.model || 'managed-plan');
-      const normalizedInput = applyManagedLimits({ ...input, messages: normalizeGatewayMessages(input.messages) }, route);
-      const started = await startRequest(user, normalizedInput);
+      const started = await startRequest(user, applyManagedLimits({ ...input, messages: normalizeGatewayMessages(input.messages) }, route));
+      const normalizedInput = started.input;
       // Streaming is interactive only: it always reserves a per-request hold.
       const holdId = started.holdId as string;
       try {

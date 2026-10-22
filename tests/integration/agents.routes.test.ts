@@ -14,9 +14,11 @@ let prisma: Database;
 let token = '';
 let userId = '';
 let accountId = '';
+let lastProviderTools: unknown[] | undefined;
 
 const fakeProvider: GatewayProviderAdapter = {
   async complete(input) {
+    lastProviderTools = input.tools;
     return {
       text: 'ok',
       provider: 'fake-provider',
@@ -93,7 +95,7 @@ describe('managed agent policies', () => {
     }
   });
 
-  it('rejects mutating tools without agent_mode and still rejects unknown tools with metadata-only audit', async () => {
+  it('rejects mutating tools without agent_mode and drops tools outside the tier with metadata-only audit', async () => {
     const omitted = await app.inject({
       method: 'POST',
       url: '/ai/messages',
@@ -162,6 +164,7 @@ describe('managed agent policies', () => {
     });
     expect(allowed.statusCode).toBe(200);
 
+    // Desktop 1.6.3 sends its whole catalog: tools outside the tier are dropped, the turn still runs.
     const denied = await app.inject({
       method: 'POST',
       url: '/ai/messages',
@@ -169,18 +172,19 @@ describe('managed agent policies', () => {
       payload: {
         model: 'managed-plan',
         stream: false,
+        agent_mode: 'auto_edit',
         messages: [{ role: 'user', content: 'Plan this' }],
-        tools: [{ name: 'unknown_future_tool' }],
+        tools: [{ name: 'web_search' }, { name: 'datahub_extract' }, { name: 'trees_detect' }, { name: 'unknown_future_tool' }],
       },
     });
-    expect(denied.statusCode).toBe(403);
-    expect(denied.json().error).toBe('tool_not_allowed');
-
+    expect(denied.statusCode).toBe(200);
+    expect(lastProviderTools).toEqual([{ name: 'web_search' }]);
     const audit = await prisma.auditEvent.findFirst({
-      where: { userId, type: 'policy_denied', toolName: 'unknown_future_tool' },
+      where: { userId, type: 'policy_denied', toolName: 'datahub_extract' },
       orderBy: { createdAt: 'desc' },
     });
-    expect(audit).toMatchObject({ toolName: 'unknown_future_tool', outcome: 'denied' });
+    expect(audit).toMatchObject({ outcome: 'denied' });
+    expect(audit?.metadata).toMatchObject({ deniedTools: ['datahub_extract', 'trees_detect', 'unknown_future_tool'] });
     expect(JSON.stringify(audit?.metadata)).not.toContain('Plan this');
   });
 

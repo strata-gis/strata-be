@@ -213,18 +213,33 @@ describe('gateway service streaming', () => {
     await result.release();
   });
 
-  it('rejects catalog tools that the tier does not include', async () => {
+  it('drops catalog tools that the tier does not include and keeps the rest', async () => {
     const complete = vi.fn(async () => ({ text: 'ok', provider: 'test', model: 'managed-plan', usage: { input_tokens: 1, output_tokens: 1 } }));
     const { service } = makeGatewayService({ complete }, ['read_file']);
-    await expect(
-      service.prepare(user, {
-        model: 'managed-plan',
-        stream: false,
-        messages: [{ role: 'user', content: 'run code' }],
-        tools: [{ name: 'run_python' }],
-      }),
-    ).rejects.toMatchObject({ statusCode: 403, code: 'tool_not_allowed' });
-    expect(complete).not.toHaveBeenCalled();
+    const result = await service.prepare(user, {
+      model: 'managed-plan',
+      stream: false,
+      messages: [{ role: 'user', content: 'run code' }],
+      tools: [{ name: 'read_file' }, { name: 'run_python' }, { name: 'mcp__nominatim__geocode' }],
+    });
+    expect(complete).toHaveBeenCalledWith(expect.objectContaining({
+      tools: [{ name: 'read_file' }, { name: 'mcp__nominatim__geocode' }],
+    }));
+    await result.release();
+  });
+
+  it('streams without the tools that the tier does not include', async () => {
+    const complete = vi.fn(async () => ({ text: 'ok', provider: 'test', model: 'managed-plan', usage: { input_tokens: 1, output_tokens: 1 } }));
+    const { service } = makeGatewayService({ complete }, ['read_file']);
+    const result = await service.prepareStream(user, {
+      model: 'managed-plan',
+      stream: true,
+      messages: [{ role: 'user', content: 'run code' }],
+      tools: [{ name: 'run_python' }],
+    });
+    for await (const _event of result.stream) { /* drain */ }
+    expect(complete).toHaveBeenCalledWith(expect.objectContaining({ tools: [] }));
+    await result.release();
   });
 
   it('authorizes a persisted workspace before consulting policy or calling the provider', async () => {
