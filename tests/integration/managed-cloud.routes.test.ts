@@ -610,7 +610,8 @@ describe('B5-B7 agents, enterprise, public API', () => {
         tools: [{ name: 'unknown_future_tool' }],
       },
     });
-    expect(denied.statusCode).toBe(403);
+    // The unknown tool is dropped from the turn, not the turn itself; the denial is still audited.
+    expect(denied.statusCode).toBe(200);
     const event = await prisma.auditEvent.findFirst({
       where: { userId, type: 'policy_denied', toolName: 'unknown_future_tool' },
       orderBy: { createdAt: 'desc' },

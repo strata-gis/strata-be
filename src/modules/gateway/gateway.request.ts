@@ -3,7 +3,7 @@ import type { GatewayInput } from './gateway.service.js';
 
 export const INPUT_TOKEN_HOLD_CAP = 128_000;
 
-function toolName(tool: unknown): string | null {
+export function toolName(tool: unknown): string | null {
   if (!tool || typeof tool !== 'object') return null;
   const record = tool as Record<string, unknown>;
   if (typeof record.name === 'string') return record.name;
