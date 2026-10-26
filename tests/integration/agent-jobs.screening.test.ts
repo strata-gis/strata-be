@@ -41,7 +41,7 @@ describe.skipIf(!hasGdal)('screening vincoli through the chat tools', () => {
   it('runs a bbox screening end to end and reports an unavailable service as unknown', async () => {
     const call = async (name: string, args: Record<string, unknown>, key?: string) => {
       const res = await h.app.inject({ method: 'POST', url: '/v1/tools/mcp-call', headers: { authorization: `Bearer ${h.token}`, ...(key ? { 'idempotency-key': key } : {}) },
-        payload: { name: `mcp__strata-agents__${name}`, arguments: args, agent_mode: 'auto_edit' } });
+        payload: { name: `mcp__strata-agents__${name}`, arguments: args, agent_mode: 'auto_edit', workspaceId: h.workspaceId } });
       const wrapped = res.json().output as string;
       return JSON.parse(wrapped.slice(wrapped.indexOf('\n') + 1, wrapped.lastIndexOf('\n'))) as Record<string, unknown>;
     };
@@ -61,7 +61,8 @@ describe.skipIf(!hasGdal)('screening vincoli through the chat tools', () => {
 
   it('refuses areas outside Lombardia before reserving credits', async () => {
     const res = await h.app.inject({ method: 'POST', url: '/v1/agent-jobs', headers: { authorization: `Bearer ${h.token}`, 'idempotency-key': 'out-1' },
-      payload: { agentId: 'screening_vincoli', input: { bbox: [12.3, 41.89, 12.31, 41.9] }, maxCredits: 506 } });
+      payload: { agentId: 'screening_vincoli', input: { bbox: [12.3, 41.89, 12.31, 41.9] }, maxCredits: 506,
+        context: { workspaceId: h.workspaceId } } });
     expect(res.json()).toMatchObject({ error: 'agent_input_out_of_region' });
   });
 });

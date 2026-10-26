@@ -4,17 +4,20 @@ import { createApp } from '../../src/app.js';
 import { createConfig } from '../../src/core/config.js';
 import { createPrisma, type Database } from '../../src/core/prisma.js';
 import { createLocalTaskQueue, type LocalTaskQueue } from '../../src/core/tasks.js';
+import { createCreditsRepository } from '../../src/modules/credits/credits.repository.js';
+import { createCreditsService } from '../../src/modules/credits/credits.service.js';
 
 let app: FastifyInstance;
 let prisma: Database;
 let taskQueue: LocalTaskQueue;
 let token = '';
+let workspaceId = '';
 
 const auth = () => ({ authorization: `Bearer ${token}` });
 const apiAuth = (apiKey: string) => ({ authorization: `Bearer ${apiKey}` });
 
 beforeAll(async () => {
-  const config = createConfig();
+  const config = { ...createConfig(), AGENT_JOBS_ENABLED: true, GIS_WORKER_ENABLED: true };
   if (!config.isTest) throw new Error(`Refusing integration with NODE_ENV=${config.NODE_ENV}`);
   prisma = createPrisma(config.DATABASE_URL);
   taskQueue = createLocalTaskQueue(config);
@@ -28,6 +31,10 @@ beforeAll(async () => {
   });
   expect(res.statusCode).toBe(201);
   token = res.json().accessToken;
+  const user = await prisma.user.findUniqueOrThrow({ where: { email: 'public-api@example.com' } });
+  workspaceId = (await prisma.workspace.create({ data: { ownerId: user.id, fingerprint: 'public-api-test', name: 'Public API test' } })).id;
+  await createCreditsService({ repo: createCreditsRepository(prisma), prisma, purchaseUrl: config.CREDITS_PURCHASE_URL })
+    .grant({ accountId: (await prisma.account.findUniqueOrThrow({ where: { userId: user.id } })).id, amount: 50, reason: 'public-api-test' });
 });
 
 afterAll(async () => {
@@ -49,8 +56,8 @@ describe('public API and GIS worker orchestration', () => {
     const run = await app.inject({
       method: 'POST',
       url: '/v1/gis-runs',
-      headers: apiAuth(apiKey),
-      payload: { kind: 'headless-agent', payload: { workspaceId: 'ws_123', webhookUrl: 'https://hooks.test/run' } },
+      headers: { ...apiAuth(apiKey), 'idempotency-key': 'gis-run-1' },
+      payload: { workspaceId, kind: 'agent:demo_area_report', maxCredits: 5, payload: { bbox: [9.18, 45.46, 9.2, 45.48] } },
     });
     expect(run.statusCode).toBe(200);
     expect(run.json().status).toBe('queued');
@@ -65,7 +72,7 @@ describe('public API and GIS worker orchestration', () => {
     expect(completed.statusCode).toBe(200);
     expect(completed.json()).toMatchObject({
       status: 'completed',
-      result: { ok: true, worker: 'local-gis-worker', webhookQueued: true },
+      result: { ok: true, worker: 'local-gis-worker', webhookQueued: false },
     });
   });
 
@@ -82,7 +89,7 @@ describe('public API and GIS worker orchestration', () => {
       method: 'POST',
       url: '/v1/gis-runs',
       headers: apiAuth(readOnly.json().token),
-      payload: { kind: 'headless-agent', payload: { workspaceId: 'ws_123' } },
+      payload: { workspaceId, kind: 'agent:demo_area_report', maxCredits: 5, payload: { bbox: [9.18, 45.46, 9.2, 45.48] } },
     });
     expect(forbidden.statusCode).toBe(403);
     expect(forbidden.json().error).toBe('api_scope_forbidden');
@@ -90,8 +97,8 @@ describe('public API and GIS worker orchestration', () => {
     const sensitive = await app.inject({
       method: 'POST',
       url: '/v1/gis-runs',
-      headers: auth(),
-      payload: { kind: 'headless-agent', payload: { geometry: 'POINT(0 0)' } },
+      headers: { ...auth(), 'idempotency-key': 'gis-sensitive' },
+      payload: { workspaceId, kind: 'agent:demo_area_report', maxCredits: 5, payload: { geometry: 'POINT(0 0)' } },
     });
     expect(sensitive.statusCode).toBe(400);
     expect(sensitive.json().error).toBe('gis_payload_forbidden');
@@ -99,8 +106,9 @@ describe('public API and GIS worker orchestration', () => {
     const approval = await app.inject({
       method: 'POST',
       url: '/v1/gis-runs',
-      headers: auth(),
-      payload: { kind: 'headless-agent', requiresApproval: true, payload: { workspaceId: 'ws_approval' } },
+      headers: { ...auth(), 'idempotency-key': 'gis-approval' },
+      payload: { workspaceId, kind: 'agent:demo_area_report', maxCredits: 5, requiresApproval: true,
+        payload: { bbox: [9.18, 45.46, 9.2, 45.48] } },
     });
     expect(approval.statusCode).toBe(200);
     expect(approval.json().status).toBe('approval_required');

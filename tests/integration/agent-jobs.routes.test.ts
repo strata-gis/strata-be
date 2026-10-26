@@ -9,7 +9,7 @@ const taskAuth = () => ({ 'x-strata-task-secret': h.config.TASK_HANDLER_SECRET }
 
 async function start(word: string, key: string, extra: Record<string, unknown> = {}) {
   return h.app.inject({ method: 'POST', url: '/v1/agent-jobs', headers: { ...auth(), 'idempotency-key': key },
-    payload: { agentId: 'echo_graph', input: { word, ...extra }, maxCredits: 5 } });
+    payload: { agentId: 'echo_graph', input: { word, ...extra }, maxCredits: 5, context: { workspaceId: h.workspaceId } } });
 }
 
 async function job(id: string) {
@@ -40,7 +40,7 @@ describe('agent jobs engine', () => {
     expect(replay.json()).toMatchObject({ id: first.json().id, replayed: true });
     expect((await start('other', 'key-alpha')).json()).toMatchObject({ error: 'idempotency_conflict', statusCode: 409 });
     const low = await h.app.inject({ method: 'POST', url: '/v1/agent-jobs', headers: { ...auth(), 'idempotency-key': 'key-low' },
-      payload: { agentId: 'echo_graph', input: { word: 'x' }, maxCredits: 2 } });
+      payload: { agentId: 'echo_graph', input: { word: 'x' }, maxCredits: 2, context: { workspaceId: h.workspaceId } } });
     expect(low.statusCode).toBe(400);
     expect(low.json().error).toBe('max_credits_too_low');
     const invalid = await start('', 'key-invalid');
@@ -58,10 +58,14 @@ describe('agent jobs engine', () => {
     expect(events.events.map((event: { type: string }) => event.type)).toContain('approval_required');
     expect(events.nextAfterSeq).toBe(waiting.lastSeq);
 
-    const wrongGate = await h.app.inject({ method: 'POST', url: `/v1/agent-jobs/${created.id}/approve`, headers: auth(), payload: { gate: 'other', decision: 'approve' } });
+    const wrongGate = await h.app.inject({ method: 'POST', url: `/v1/agent-jobs/${created.id}/approve`, headers: auth(),
+      payload: { gate: 'other', decision: 'approve', motivation: 'Wrong gate test', diff: {} } });
     expect(wrongGate.json().error).toBe('agent_job_not_awaiting_approval');
-    const approved = await h.app.inject({ method: 'POST', url: `/v1/agent-jobs/${created.id}/approve`, headers: auth(), payload: { gate: 'confirm', decision: 'approve' } });
+    const approved = await h.app.inject({ method: 'POST', url: `/v1/agent-jobs/${created.id}/approve`, headers: auth(),
+      payload: { gate: 'confirm', decision: 'approve', motivation: 'Reviewed integration proposal', diff: { summary: 'accepted' } } });
     expect(approved.json().status).toBe('queued');
+    expect(await h.prisma.agentJobReview.count({ where: { jobId: created.id } })).toBe(1);
+    expect(await h.prisma.expertDecision.count({ where: { jobId: created.id } })).toBe(1);
     await h.taskQueue.drain(h.app);
     const done = await job(created.id);
     expect(done).toMatchObject({ status: 'succeeded', terminal: true, budget: { maxCredits: 5, spentCredits: 2, reservedCredits: 0 } });
@@ -91,7 +95,8 @@ describe('agent jobs engine', () => {
 
     const gated = (await start('delta', 'key-delta', { gate: true })).json();
     await h.taskQueue.drain(h.app);
-    const rejected = await h.app.inject({ method: 'POST', url: `/v1/agent-jobs/${gated.id}/approve`, headers: auth(), payload: { gate: 'confirm', decision: 'reject' } });
+    const rejected = await h.app.inject({ method: 'POST', url: `/v1/agent-jobs/${gated.id}/approve`, headers: auth(),
+      payload: { gate: 'confirm', decision: 'reject', motivation: 'Proposal needs correction', diff: { rejected: true } } });
     expect(rejected.json()).toMatchObject({ status: 'cancelled', error: { code: 'agent_job_rejected' }, budget: { spentCredits: 1 } });
   });
 
@@ -128,7 +133,7 @@ describe('agent jobs engine', () => {
   });
 
   it('answers event polls immediately for finished jobs and pages the job list', async () => {
-    const list = (await h.app.inject({ method: 'GET', url: '/v1/agent-jobs?status=terminal&limit=2', headers: auth() })).json();
+    const list = (await h.app.inject({ method: 'GET', url: `/v1/agent-jobs?workspaceId=${h.workspaceId}&status=terminal&limit=2`, headers: auth() })).json();
     expect(list.items).toHaveLength(2);
     expect(list.nextCursor).toEqual(expect.any(String));
     const finished = list.items[0];

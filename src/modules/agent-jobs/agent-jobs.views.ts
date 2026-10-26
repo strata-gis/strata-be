@@ -40,6 +40,7 @@ export function jobView(job: AgentJob, approvalEvent?: Pick<AgentJobEvent, 'data
     id: job.id,
     agentId: job.agentId,
     agentVersion: job.agentVersion,
+    executorKind: job.executorKind.toLowerCase() as AgentJobView['executorKind'],
     status: statusView(job.status),
     terminal,
     phase: job.phase,

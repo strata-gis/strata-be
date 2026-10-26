@@ -91,6 +91,7 @@ export interface AgentJobsHarness {
   taskQueue: LocalTaskQueue;
   token: string;
   accountId: string;
+  workspaceId: string;
   controls: EchoControls;
 }
 
@@ -110,7 +111,8 @@ export async function createAgentJobsHarness(email: string, overrides: Partial<A
   const register = await app.inject({ method: 'POST', url: '/v1/auth/register', payload: { email, password: 'supersecret123' } });
   const user = await prisma.user.findUniqueOrThrow({ where: { email }, include: { account: true } });
   const accountId = user.account!.id;
+  const workspace = await prisma.workspace.create({ data: { ownerId: user.id, fingerprint: `agent-jobs-${user.id}`, name: 'Agent jobs test' } });
   await createCreditsService({ repo: createCreditsRepository(prisma), prisma, purchaseUrl: config.CREDITS_PURCHASE_URL })
     .grant({ accountId, amount: 50, reason: 'agent-jobs-test' });
-  return { app, prisma, config, taskQueue, token: register.json().accessToken, accountId, controls };
+  return { app, prisma, config, taskQueue, token: register.json().accessToken, accountId, workspaceId: workspace.id, controls };
 }

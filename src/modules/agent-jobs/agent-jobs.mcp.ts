@@ -49,12 +49,13 @@ export function createAgentJobsMcpExecutor(deps: {
       const id = String(args.job_id ?? '');
       const definition = deps.registry.list().find((item) => startToolName(item) === name);
       if (definition) {
+        if (!ctx.workspaceId) return { status: 'rejected', terminal: true, reason: 'workspace_required', message: 'A workspace is required' };
         const { max_credits: maxCredits, ...input } = args;
         const context = { clientSessionId: ctx.agentClientSessionId, agentRunId: ctx.agentRunId, workspaceId: ctx.workspaceId,
           agentMode: ctx.agentMode, chatSessionId: ctx.chatSessionId };
         try {
           const job = await service.create(ctx.user, { agentId: definition.id, input, maxCredits: integer(maxCredits, 0),
-            context: Object.fromEntries(Object.entries(context).filter(([, value]) => value)) },
+            context: { ...context, workspaceId: ctx.workspaceId } },
           `mcp:${ctx.idempotencyKey ?? randomUUID()}`, 'mcp');
           return { ...statusOutput(job, [], job.lastSeq, 0), replayed: job.replayed };
         } catch (error) { return rejected(error); }
@@ -72,7 +73,9 @@ export function createAgentJobsMcpExecutor(deps: {
           }
         case 'agent_job_approve':
           try {
-            const view = await service.approve(ctx.user, id, { gate: String(args.gate ?? ''), decision: args.decision === 'reject' ? 'reject' : 'approve' },
+            const diff = args.diff && typeof args.diff === 'object' && !Array.isArray(args.diff) ? args.diff as Record<string, unknown> : {};
+            const view = await service.approve(ctx.user, id, { gate: String(args.gate ?? ''), decision: args.decision === 'reject' ? 'reject' : 'approve',
+              motivation: String(args.motivation ?? 'User confirmed after reviewing the proposal'), diff },
               'mcp', ctx.agentMode);
             return statusOutput(view, [], view.lastSeq, 0);
           } catch (error) { return rejected(error); }
@@ -82,7 +85,8 @@ export function createAgentJobsMcpExecutor(deps: {
             return statusOutput(view, [], view.lastSeq, 0);
           } catch (error) { return rejected(error); }
         case 'agent_job_list': {
-          const list = await queries.list(ctx.user, { status: args.active_only === false ? 'all' : 'active', limit: integer(args.limit, 5, 10) || 5 });
+          const list = await queries.list(ctx.user, { workspaceId: String(ctx.workspaceId ?? ''),
+            status: args.active_only === false ? 'all' : 'active', limit: integer(args.limit, 5, 10) || 5 });
           return { jobs: list.items.map((job) => ({ job_id: job.id, agent: job.agentId, status: job.status, terminal: job.terminal,
             created_at: job.createdAt, budget: { max_credits: job.budget.maxCredits, spent_credits: job.budget.spentCredits } })) };
         }

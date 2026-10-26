@@ -3,6 +3,7 @@ import { tooManyRequests } from '../../core/errors.js';
 import { toJsonValue } from '../../core/json.js';
 import type { Database } from '../../core/prisma.js';
 import type { AgentJobStatus } from '../../generated/prisma/index.js';
+import type { AgentJobExecutorKind } from '../../generated/prisma/index.js';
 import { createCreditsWallet } from '../credits/credits.wallet.js';
 import { appendJobEvent, lockJob } from './agent-jobs.event-log.js';
 import { assertMetadataOnly } from './agent-jobs.privacy.js';
@@ -13,6 +14,7 @@ export interface NewAgentJob {
   accountId: string;
   agentId: string;
   agentVersion: number;
+  executorKind: AgentJobExecutorKind;
   origin: AgentJobOrigin;
   input: Record<string, unknown>;
   inputHash: string;
@@ -26,7 +28,7 @@ export interface NewAgentJob {
   clientSessionId?: string;
   agentRunId?: string;
   chatSessionId?: string;
-  workspaceId?: string;
+  workspaceId: string;
   agentMode?: string;
 }
 
@@ -35,6 +37,8 @@ export interface Approval {
   at: string;
   via: AgentJobOrigin;
   agentMode?: string;
+  motivation: string;
+  diff: Record<string, unknown>;
 }
 
 export interface NewJobArtifact {
@@ -76,19 +80,16 @@ export function createAgentJobsRepository(prisma: Database) {
     findJob(id: string) {
       return prisma.agentJob.findUnique({ where: { id } });
     },
-    findUserJob(userId: string, id: string) {
-      return prisma.agentJob.findFirst({ where: { id, userId } });
-    },
     findByIdempotencyKey(userId: string, idempotencyKey: string) {
       return prisma.agentJob.findUnique({ where: { userId_idempotencyKey: { userId, idempotencyKey } } });
     },
     countActive(userId: string) {
       return prisma.agentJob.count({ where: { userId, status: { in: [...ACTIVE_STATUSES] } } });
     },
-    listJobs(userId: string, filter: { statuses?: AgentJobStatus[]; chatSessionId?: string; clientSessionId?: string; limit: number; cursor?: string }) {
+    listJobs(workspaceId: string, filter: { statuses?: AgentJobStatus[]; chatSessionId?: string; clientSessionId?: string; limit: number; cursor?: string }) {
       return prisma.agentJob.findMany({
         where: {
-          userId,
+          workspaceId,
           ...(filter.statuses ? { status: { in: filter.statuses } } : {}),
           ...(filter.chatSessionId ? { chatSessionId: filter.chatSessionId } : {}),
           ...(filter.clientSessionId ? { clientSessionId: filter.clientSessionId } : {}),
@@ -116,7 +117,8 @@ export function createAgentJobsRepository(prisma: Database) {
       });
     },
     /** Moves an approved gate back to the queue with a fresh dispatch generation and deadline. */
-    async approve(id: string, approval: Approval, deadline: Date) {
+    async approve(id: string, approval: Approval, deadline: Date,
+      review: { reviewerId: string; reviewerRole: string; motivation: string; decision: string; diff: Record<string, unknown> }) {
       return prisma.$transaction(async (tx) => {
         await lockJob(tx, id);
         const job = await tx.agentJob.findUniqueOrThrow({ where: { id } });
@@ -128,8 +130,19 @@ export function createAgentJobsRepository(prisma: Database) {
           generation: { increment: 1 }, attempts: 0, dispatchedAt: null, nextDispatchAt: new Date(), deadline,
         } });
         await appendJobEvent(tx, id, 'approved', { gate: approval.gate, via: approval.via });
+        const decision = { jobId: id, ...review, diff: toJsonValue(review.diff) };
+        await tx.agentJobReview.create({ data: decision });
+        await tx.expertDecision.create({ data: decision });
         return updated;
       });
+    },
+    async recordDecision(input: { jobId: string; reviewerId: string; reviewerRole: string; motivation: string;
+      decision: string; diff: Record<string, unknown> }) {
+      const data = { ...input, diff: toJsonValue(input.diff) };
+      return prisma.$transaction([
+        prisma.agentJobReview.create({ data }),
+        prisma.expertDecision.create({ data }),
+      ]);
     },
     async upsertArtifact(artifact: NewJobArtifact) {
       const data = { ...artifact, sizeBytes: BigInt(artifact.sizeBytes) };
