@@ -65,6 +65,13 @@ export function createRemoteRunnerRepository(prisma: Database) {
         installation: { deviceId, revokedAt: null } } })) > 0;
     },
     findTask(id: string) { return prisma.remoteAgentTask.findUnique({ where: { id } }); },
+    listTasks(workspaceId: string, status?: string) {
+      return prisma.remoteAgentTask.findMany({ where: { workspaceId, ...(status ? { status } : {}) },
+        orderBy: { createdAt: 'desc' }, take: 100 });
+    },
+    listTaskEvents(taskId: string) {
+      return prisma.taskEvent.findMany({ where: { taskId }, orderBy: { seq: 'asc' }, take: 500 });
+    },
     findTaskByKey(workspaceId: string, idempotencyKey: string) {
       return prisma.remoteAgentTask.findUnique({ where: { workspaceId_idempotencyKey: { workspaceId, idempotencyKey } } });
     },

@@ -66,6 +66,9 @@ describe('agent jobs engine', () => {
     expect(approved.json().status).toBe('queued');
     expect(await h.prisma.agentJobReview.count({ where: { jobId: created.id } })).toBe(1);
     expect(await h.prisma.expertDecision.count({ where: { jobId: created.id } })).toBe(1);
+    const reviews = await h.app.inject({ method: 'GET', url: `/v1/agent-jobs/${created.id}/reviews`, headers: auth() });
+    expect(reviews.json().items).toEqual([expect.objectContaining({ decision: 'approve', reviewerRole: 'owner',
+      motivation: 'Reviewed integration proposal' })]);
     await h.taskQueue.drain(h.app);
     const done = await job(created.id);
     expect(done).toMatchObject({ status: 'succeeded', terminal: true, budget: { maxCredits: 5, spentCredits: 2, reservedCredits: 0 } });

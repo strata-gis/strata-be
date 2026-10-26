@@ -111,6 +111,13 @@ export function createAgentJobsQueries(deps: {
         disclaimer: document?.disclaimer ?? '',
       };
     },
+
+    async reviews(user: UserContext, id: string) {
+      await service.ownedJob(user, id);
+      return { items: (await repo.listReviews(id)).map((review) => ({ id: review.id, reviewerId: review.reviewerId,
+        reviewerRole: review.reviewerRole, motivation: review.motivation, decision: review.decision,
+        diff: review.diff as Record<string, unknown>, createdAt: review.createdAt.toISOString() })) };
+    },
   };
 }
 

@@ -47,6 +47,10 @@ export const AgentJobEventsResponse = Type.Object({
   hasMore: Type.Boolean(),
 });
 
+export const AgentJobReviewView = Type.Object({ id: Type.String(), reviewerId: Type.String(), reviewerRole: Type.String(),
+  motivation: Type.String(), decision: Type.String(), diff: Json, createdAt: Type.String() });
+export const AgentJobReviewsResponse = Type.Object({ items: Type.Array(AgentJobReviewView) });
+
 export const AgentJobArtifactView = Type.Object({
   name: Type.String(),
   role: Type.String(),

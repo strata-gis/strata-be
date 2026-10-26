@@ -48,6 +48,10 @@ describe('remote runner control plane', () => {
     expect((await h.app.inject({ method: 'POST', url: `/v1/remote-runner/tasks/${task.json().id}/progress`, headers: runnerAuth,
       payload: progressBody })).statusCode).toBe(200);
     expect(await h.prisma.taskEvent.count({ where: { taskId: task.json().id, requestId: 'progress-request-1' } })).toBe(1);
+    const listed = await h.app.inject({ method: 'GET', url: `/v1/remote-runner/tasks?workspaceId=${h.workspaceId}`, headers: auth() });
+    expect(listed.json().items).toEqual([expect.objectContaining({ id: task.json().id, status: 'RUNNING' })]);
+    const detail = await h.app.inject({ method: 'GET', url: `/v1/remote-runner/tasks/${task.json().id}`, headers: auth() });
+    expect(detail.json().events.map((event: { type: string }) => event.type)).toEqual(['created', 'claimed', 'progress']);
 
     const resultBody = { installationId: pair.json().installationId, leaseToken: leased.leaseToken, requestId: 'result-request-1',
       status: 'SUCCEEDED', result: { checks: 3 } };

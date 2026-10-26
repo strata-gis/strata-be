@@ -151,6 +151,9 @@ export function createAgentJobsRepository(prisma: Database) {
     listArtifacts(jobId: string) {
       return prisma.agentJobArtifact.findMany({ where: { jobId, deletedAt: null }, orderBy: { name: 'asc' } });
     },
+    listReviews(jobId: string) {
+      return prisma.agentJobReview.findMany({ where: { jobId }, orderBy: { createdAt: 'asc' } });
+    },
     findArtifactByPath(storagePath: string) {
       return prisma.agentJobArtifact.findUnique({ where: { storagePath } });
     },

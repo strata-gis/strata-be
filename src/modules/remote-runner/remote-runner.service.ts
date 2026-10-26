@@ -122,6 +122,22 @@ export function createRemoteRunnerService(deps: { enabled: boolean; repo: Remote
       }
     },
 
+    async listTasks(user: UserContext, workspaceId: string, status?: string) {
+      assertEnabled();
+      await deps.authorizeWorkspace(user, workspaceId, 'read');
+      return { items: (await deps.repo.listTasks(workspaceId, status)).map(taskView) };
+    },
+
+    async getTask(user: UserContext, id: string) {
+      assertEnabled();
+      const task = await deps.repo.findTask(id);
+      if (!task) throw notFound('Remote task not found', 'remote_task_not_found');
+      await deps.authorizeWorkspace(user, task.workspaceId, 'read');
+      const events = await deps.repo.listTaskEvents(id);
+      return { ...taskView(task), events: events.map((event) => ({ seq: event.seq, type: event.type,
+        data: event.data as Record<string, unknown>, createdAt: event.createdAt.toISOString() })) };
+    },
+
     async claim(credential: string | null, installationId: string) {
       const current = await runner(credential, installationId);
       await deps.repo.heartbeat(current.device.id, installationId);

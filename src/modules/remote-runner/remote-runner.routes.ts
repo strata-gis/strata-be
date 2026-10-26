@@ -2,8 +2,8 @@ import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
 import { errorResponses } from '../../core/schemas.js';
 import { ClaimBody, ClaimResponse, CreateRemoteTaskBody, CredentialResponse, DeviceListQuery, DeviceParams, DevicesResponse,
-  PairBody, PairingCodeBody, PairingCodeResponse, PairResponse, ProgressBody, RemoteTaskResponse, ResultBody,
-  RunnerHeartbeatBody, SuccessResponse, TaskParams } from './remote-runner.schema.js';
+  PairBody, PairingCodeBody, PairingCodeResponse, PairResponse, ProgressBody, RemoteTaskResponse, RemoteTasksResponse, ResultBody,
+  RunnerHeartbeatBody, SuccessResponse, TaskDetailResponse, TaskListQuery, TaskParams } from './remote-runner.schema.js';
 import type { RemoteRunnerService } from './remote-runner.service.js';
 
 function bearer(request: FastifyRequest): string | null {
@@ -32,6 +32,11 @@ export function createRemoteRunnerRoutes(service: RemoteRunnerService): FastifyP
     app.post('/remote-runner/tasks', { ...user, schema: { ...base, security: [{ bearerAuth: [] }], body: CreateRemoteTaskBody,
       response: { 202: RemoteTaskResponse, ...errorResponses } } }, async (request, reply) => reply.code(202).send(
       await service.createTask(request.user, request.body, request.headers['idempotency-key'])));
+    app.get('/remote-runner/tasks', { ...user, schema: { ...base, security: [{ bearerAuth: [] }], querystring: TaskListQuery,
+      response: { 200: RemoteTasksResponse, ...errorResponses } } },
+    (request) => service.listTasks(request.user, request.query.workspaceId, request.query.status));
+    app.get('/remote-runner/tasks/:id', { ...user, schema: { ...base, security: [{ bearerAuth: [] }], params: TaskParams,
+      response: { 200: TaskDetailResponse, ...errorResponses } } }, (request) => service.getTask(request.user, request.params.id));
     app.post('/remote-runner/tasks/claim', { schema: { ...base, security: [{ bearerAuth: [] }], body: ClaimBody,
       response: { 200: ClaimResponse, ...errorResponses } } }, (request) => service.claim(bearer(request), request.body.installationId));
     app.post('/remote-runner/tasks/:id/progress', { schema: { ...base, security: [{ bearerAuth: [] }], params: TaskParams,

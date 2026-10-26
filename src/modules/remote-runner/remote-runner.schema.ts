@@ -7,6 +7,7 @@ const Capability = Type.Object({ name: Type.String({ minLength: 1, maxLength: 10
 export const DeviceParams = Type.Object({ id: Id });
 export const TaskParams = Type.Object({ id: Id });
 export const DeviceListQuery = Type.Object({ workspaceId: Id });
+export const TaskListQuery = Type.Object({ workspaceId: Id, status: Type.Optional(Type.String({ maxLength: 40 })) });
 export const PairingCodeBody = Type.Object({ workspaceId: Id, name: Type.String({ minLength: 1, maxLength: 120 }) }, { additionalProperties: false });
 export const PairBody = Type.Object({ code: Type.String({ minLength: 8, maxLength: 64 }), platform: Type.String({ minLength: 1, maxLength: 40 }),
   version: Type.String({ minLength: 1, maxLength: 40 }), machineName: Type.Optional(Type.String({ maxLength: 120 })),
@@ -33,5 +34,9 @@ export const DeviceResponse = Type.Object({ id: Id, workspaceId: Id, name: Type.
 export const DevicesResponse = Type.Object({ items: Type.Array(DeviceResponse) });
 export const RemoteTaskResponse = Type.Object({ id: Id, agentJobId: Id, workspaceId: Id, deviceId: Id, capability: Type.String(),
   projectFingerprint: Type.String(), status: Type.String(), cancelRequested: Type.Boolean(), createdAt: Type.String() });
+export const RemoteTasksResponse = Type.Object({ items: Type.Array(RemoteTaskResponse) });
+export const TaskDetailResponse = Type.Intersect([RemoteTaskResponse, Type.Object({ events: Type.Array(Type.Object({
+  seq: Type.Integer(), type: Type.String(), data: Type.Record(Type.String(), Type.Unknown()), createdAt: Type.String(),
+})) })]);
 export const ClaimResponse = Type.Object({ task: Type.Union([Type.Intersect([RemoteTaskResponse,
   Type.Object({ payload: Type.Record(Type.String(), Type.Unknown()), leaseToken: Type.String(), leaseExpiresAt: Type.String() })]), Type.Null()]) });
