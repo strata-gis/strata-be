@@ -93,6 +93,10 @@ export function createAgentJobsService(deps: AgentJobsServiceDeps) {
         return { ...(await view(existing.id)), replayed: true };
       }
       const definition = definitionFor(user, body.agentId);
+      const executorKind = body.executorKind ?? 'SERVER';
+      if (definition.executorKinds && !definition.executorKinds.includes(executorKind)) {
+        throw badRequest(`${definition.id} does not support ${executorKind}`, 'agent_executor_unsupported');
+      }
       const input = validInput(definition, body.input);
       const price = await prices(definition);
       if (body.maxCredits < price.max) {

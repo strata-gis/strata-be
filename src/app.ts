@@ -130,6 +130,7 @@ import type { McpExecutor } from './modules/mcp/mcp.types.js';
 import { createRemoteRunnerRepository } from './modules/remote-runner/remote-runner.repository.js';
 import { createRemoteRunnerService } from './modules/remote-runner/remote-runner.service.js';
 import { createRemoteRunnerRoutes } from './modules/remote-runner/remote-runner.routes.js';
+import { createHttpGisWorkerExecutor, createLocalTestGisWorkerExecutor, type GisWorkerExecutor } from './modules/public-api/gis-worker.executor.js';
 
 export interface AppDeps {
   config: AppConfig;
@@ -162,6 +163,8 @@ export interface AppDeps {
   mcpFetch?: typeof fetch;
   /** Test seam: server-side agent definitions (defaults to the agents shipped with the backend). */
   agentDefinitions?: readonly AgentDefinition[];
+  /** Test seam for the isolated QGIS headless worker. */
+  gisWorkerExecutor?: GisWorkerExecutor;
 }
 
 function buildLoggerOptions(config: AppConfig) {
@@ -383,7 +386,11 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
   });
   const enterpriseService = createEnterpriseService({ repo: createEnterpriseRepository(prisma) });
   const publicApiService = createPublicApiService({ enabled: config.GIS_WORKER_ENABLED,
-    repo: createPublicApiRepository(prisma), taskQueue, authorizeWorkspace, agentJobs: agentJobs.service, agentLease: agentJobs.lease });
+    repo: createPublicApiRepository(prisma), taskQueue, authorizeWorkspace, agentJobs: agentJobs.service, agentLease: agentJobs.lease,
+    createFiles: agentJobs.createFiles,
+    worker: deps.gisWorkerExecutor ?? (config.GIS_WORKER_URL
+      ? createHttpGisWorkerExecutor(config.GIS_WORKER_URL, config.TASK_HANDLER_SECRET)
+      : createLocalTestGisWorkerExecutor()) });
   const feedbackService = deps.feedbackService ?? createFeedbackFactory(config);
   const projectObjectStore = deps.projectObjectStore ?? createProjectObjectStore(config);
   const projectsRepository = createProjectsRepository(prisma);

@@ -5,9 +5,11 @@ import type { GisRunTask, TaskQueue } from '../../core/tasks.js';
 import { generateOpaqueToken, hashToken } from '../../core/tokens.js';
 import type { UserContext } from '../auth/auth.types.js';
 import type { AgentJobsLeaseRepository } from '../agent-jobs/agent-jobs.lease.repository.js';
+import type { JobFiles } from '../agent-jobs/agent-jobs.files.js';
 import type { AgentJobsService } from '../agent-jobs/agent-jobs.service.js';
 import type { WorkspaceAuthorizer } from '../workspaces/workspaces.authorizer.js';
 import type { PublicApiRepository } from './public-api.repository.js';
+import type { GisWorkerExecutor } from './gis-worker.executor.js';
 
 const VALID_SCOPES = new Set(['gis:run', 'gis:read', 'webhook:write']);
 const FORBIDDEN_PAYLOAD_KEYS = new Set(['geometry', 'coordinates', 'datasourceUri', 'datasourceURI', 'wkt']);
@@ -45,7 +47,9 @@ function userContextFromKey(record: NonNullable<Awaited<ReturnType<PublicApiRepo
 }
 
 export function createPublicApiService(deps: { enabled: boolean; repo: PublicApiRepository; taskQueue: TaskQueue;
-  authorizeWorkspace: WorkspaceAuthorizer; agentJobs: Pick<AgentJobsService, 'create'>; agentLease: Pick<AgentJobsLeaseRepository, 'finish'> }) {
+  authorizeWorkspace: WorkspaceAuthorizer; agentJobs: Pick<AgentJobsService, 'create'>;
+  agentLease: Pick<AgentJobsLeaseRepository, 'claim' | 'finish' | 'progress' | 'event'>;
+  createFiles: (jobId: string) => JobFiles; worker: GisWorkerExecutor }) {
   const { repo, taskQueue } = deps;
 
   async function enqueueRun(runId: string, scheduleAt?: string): Promise<void> {
@@ -158,18 +162,42 @@ export function createPublicApiService(deps: { enabled: boolean; repo: PublicApi
     async processGisRun(task: GisRunTask): Promise<void> {
       const run = await repo.findRunById(task.runId);
       if (!run || run.status === 'completed') return;
+      if (!run.agentJob) {
+        await repo.updateRun(task.runId, { status: 'failed', result: toJsonValue({ ok: false, error: 'Canonical agent job is missing' }) });
+        return;
+      }
+      const jobId = run.agentJob.id;
+      const lease = await deps.agentLease.claim(jobId);
+      if (!lease) return;
       await repo.updateRun(task.runId, { status: 'running' });
-      await repo.markAgentRunning(run.agentJob!.id);
-      const result = {
-        ok: true,
-        worker: 'local-gis-worker',
-        webhookQueued: Boolean((run.payload as { webhookUrl?: unknown } | null)?.webhookUrl),
-      };
-      await repo.updateRun(task.runId, {
-        status: 'completed',
-        result: toJsonValue(result),
-      });
-      await deps.agentLease.finish(run.agentJob!.id, null, { status: 'SUCCEEDED', result });
+      try {
+        await deps.agentLease.progress(jobId, lease, 'gis_worker', 0, 1);
+        const output = await deps.worker.run({ runId: run.id, kind: run.kind,
+          payload: (run.payload ?? {}) as Record<string, unknown> });
+        const files = deps.createFiles(jobId);
+        const artifacts = [];
+        for (const artifact of output.artifacts) {
+          artifacts.push(await files.put(artifact.name, artifact.content, artifact));
+        }
+        const resultDocument = {
+          summary: output.summary, summarySource: 'deterministic', metrics: output.metrics, citations: [],
+          provenance: { sourceId: `gis-worker:${run.kind}`, endpointId: output.worker, sourceName: 'STRATA GIS worker',
+            serviceUri: `strata:gis-runs/${run.id}`, license: 'n/a', attribution: 'STRATA', trustLevel: 'derived' },
+          decisionCase: output.decisionCase, disclaimer: 'Automated GIS output; expert review is required before operational use.',
+        };
+        const resultFile = await files.put('result.json', JSON.stringify(resultDocument),
+          { role: 'output', format: 'JSON', downloadable: true });
+        const result = { ok: true, worker: output.worker, artifacts: [...artifacts, resultFile],
+          webhookQueued: Boolean((run.payload as { webhookUrl?: unknown } | null)?.webhookUrl) };
+        await deps.agentLease.event(jobId, lease, 'artifact', { count: artifacts.length + 1 });
+        await deps.agentLease.progress(jobId, lease, 'gis_worker', 1, 1);
+        await repo.updateRun(task.runId, { status: 'completed', result: toJsonValue(result) });
+        await deps.agentLease.finish(jobId, lease, { status: 'SUCCEEDED', result });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'GIS worker failed';
+        await repo.updateRun(task.runId, { status: 'failed', result: toJsonValue({ ok: false, error: message.slice(0, 300) }) });
+        await deps.agentLease.finish(jobId, lease, { status: 'FAILED', errorCode: 'gis_worker_failed', error: message });
+      }
     },
   };
 }
