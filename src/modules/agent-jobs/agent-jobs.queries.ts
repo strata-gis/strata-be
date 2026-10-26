@@ -76,7 +76,7 @@ export function createAgentJobsQueries(deps: {
           const page = events.slice(0, limit);
           return {
             jobId: id,
-            status: statusView(job!.status),
+            status: statusView(job?.status ?? 'CANCELLED'),
             terminal: done,
             events: page.map(eventView),
             nextAfterSeq: page.at(-1)?.seq ?? afterSeq,

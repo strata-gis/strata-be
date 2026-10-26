@@ -8,11 +8,11 @@ import { createAgentJobsHarness, type AgentJobsHarness } from './agent-jobs.fixt
 const hasGdal = (() => { try { execFileSync('ogr2ogr', ['--version']); return true; } catch { return false; } })();
 
 // Fake services: a flood zone covering part of the area, one service down. No real data.
-const acquirer = { acquire: vi.fn(async (theme: { id: string }, area: { utmRings: number[][][] }): Promise<ThemeAcquisition> => {
+const acquirer = { acquire: vi.fn(async (theme: { id: string }, area: { utmPolygons: number[][][][] }): Promise<ThemeAcquisition> => {
   const base = { themeId: theme.id, status: 'ok' as const, features: [], truncated: false, emptyVerified: true, retrievedAt: '2026-10-20T00:00:00.000Z' };
   if (theme.id === 'vincoli_paesaggistici') return { ...base, status: 'failed', emptyVerified: false, error: 'timeout' };
   if (theme.id !== 'pgra_alluvioni') return base;
-  const [x, y] = area.utmRings[0]![0]!;
+  const [x, y] = area.utmPolygons[0]![0]![0]!;
   return { ...base, features: [{ type: 'Feature', properties: { theme: 'pgra_alluvioni', class_key: 'H', redistribute: true },
     geometry: { type: 'Polygon', coordinates: [[[x!, y!], [x! + 100, y!], [x! + 100, y! + 100], [x!, y! + 100], [x!, y!]]] } }] };
 }) };

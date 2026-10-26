@@ -1,0 +1,31 @@
+services:
+  remote-agents-postgres:
+    image: pgvector/pgvector:pg17
+    container_name: strata-remote-agents-postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: strata_test
+    ports:
+      - "35433:5432"
+    volumes:
+      - ${STRATA_REMOTE_AGENTS_ROOT:-/Volumes/LLM_MODELS/strata-remote-agents}/postgres:/var/lib/postgresql/data
+      - ./docker/initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d strata_test"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  remote-agents-chroma:
+    image: chromadb/chroma:1.5.3
+    container_name: strata-remote-agents-chroma
+    ports:
+      - "38001:8000"
+    volumes:
+      - ${STRATA_REMOTE_AGENTS_ROOT:-/Volumes/LLM_MODELS/strata-remote-agents}/chroma:/data
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8000 && printf 'GET /api/v2/heartbeat HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 && grep -q '200 OK' <&3"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
