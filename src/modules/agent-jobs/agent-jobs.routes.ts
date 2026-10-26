@@ -7,7 +7,7 @@ import {
 } from './agent-jobs.schema.js';
 import type { AgentJobsService } from './agent-jobs.service.js';
 import {
-  AgentDefinitionsResponse, AgentJobEventsResponse, AgentJobListResponse, AgentJobQuoteResponse, AgentJobResultView, AgentJobView,
+  AgentDefinitionsResponse, AgentJobEventsResponse, AgentJobListResponse, AgentJobQuoteResponse, AgentJobResultView, AgentJobReviewsResponse, AgentJobView,
   CreateAgentJobResponse,
 } from './agent-jobs.view-schema.js';
 
@@ -47,6 +47,10 @@ export function createAgentJobsRoutes(deps: { service: AgentJobsService; queries
     app.get('/agent-jobs/:id/result', { ...auth, schema: { ...base, summary: 'Read the result and signed artifact links of a finished job',
       params: AgentJobIdParams, response: { 200: AgentJobResultView, ...errorResponses } } },
     (request) => deps.queries.result(request.user, request.params.id));
+
+    app.get('/agent-jobs/:id/reviews', { ...auth, schema: { ...base, summary: 'Read the human review history for an agent job',
+      params: AgentJobIdParams, response: { 200: AgentJobReviewsResponse, ...errorResponses } } },
+    (request) => deps.queries.reviews(request.user, request.params.id));
 
     app.post('/agent-jobs/:id/cancel', { ...auth, schema: { ...base, summary: 'Cancel an agent job idempotently',
       params: AgentJobIdParams, response: { 200: AgentJobView, ...errorResponses } } },

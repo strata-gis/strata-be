@@ -33,6 +33,9 @@ const EnvSchema = Type.Object({
   DISCOVERY_ENABLED: Type.Boolean({ default: false }),
   // Server-side agent jobs (docs/adr/2026-10-13-agent-boundaries.md). Off until explicitly enabled.
   AGENT_JOBS_ENABLED: Type.Boolean({ default: false }),
+  REMOTE_RUNNER_ENABLED: Type.Boolean({ default: false }),
+  GIS_WORKER_ENABLED: Type.Boolean({ default: false }),
+  R3GIS_ENABLED: Type.Boolean({ default: false }),
   AGENT_JOBS_MAX_ACTIVE_PER_USER: Type.Integer({ default: 3, minimum: 1, maximum: 50 }),
   AGENT_JOBS_APPROVAL_TTL_SECONDS: Type.Integer({ default: 86400, minimum: 60 }),
   AGENT_JOBS_ARTIFACT_TTL_SECONDS: Type.Integer({ default: 604800, minimum: 60 }),
@@ -128,6 +131,9 @@ export function createConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const raw = {
     NODE_ENV: env.NODE_ENV,
     AGENT_JOBS_ENABLED: env.AGENT_JOBS_ENABLED,
+    REMOTE_RUNNER_ENABLED: env.REMOTE_RUNNER_ENABLED,
+    GIS_WORKER_ENABLED: env.GIS_WORKER_ENABLED,
+    R3GIS_ENABLED: env.R3GIS_ENABLED,
     AGENT_JOBS_MAX_ACTIVE_PER_USER: env.AGENT_JOBS_MAX_ACTIVE_PER_USER,
     AGENT_JOBS_APPROVAL_TTL_SECONDS: env.AGENT_JOBS_APPROVAL_TTL_SECONDS,
     AGENT_JOBS_ARTIFACT_TTL_SECONDS: env.AGENT_JOBS_ARTIFACT_TTL_SECONDS,

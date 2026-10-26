@@ -10,6 +10,7 @@ export const AgentJobView = Type.Object({
   id: Type.String(),
   agentId: Type.String(),
   agentVersion: Type.Integer(),
+  executorKind: Type.Union([Type.Literal('server'), Type.Literal('device'), Type.Literal('gis_worker')]),
   status: AgentJobStatusView,
   terminal: Type.Boolean(),
   phase: Type.String(),
@@ -22,7 +23,7 @@ export const AgentJobView = Type.Object({
     origin: Type.String(),
     chatSessionId: Nullable(Type.String()),
     clientSessionId: Nullable(Type.String()),
-    workspaceId: Nullable(Type.String()),
+    workspaceId: Type.String(),
   }),
   createdAt: Type.String(),
   startedAt: Nullable(Type.String()),
@@ -45,6 +46,10 @@ export const AgentJobEventsResponse = Type.Object({
   nextAfterSeq: Type.Integer(),
   hasMore: Type.Boolean(),
 });
+
+export const AgentJobReviewView = Type.Object({ id: Type.String(), reviewerId: Type.String(), reviewerRole: Type.String(),
+  motivation: Type.String(), decision: Type.String(), diff: Json, createdAt: Type.String() });
+export const AgentJobReviewsResponse = Type.Object({ items: Type.Array(AgentJobReviewView) });
 
 export const AgentJobArtifactView = Type.Object({
   name: Type.String(),

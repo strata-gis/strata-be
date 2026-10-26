@@ -27,7 +27,8 @@ async function call(name: string, args: Record<string, unknown>, idempotencyKey?
   expect(seen.get(fingerprint)).toBeLessThanOrEqual(3); // the desktop stops a turn on the 4th identical call
   const res = await h.app.inject({ method: 'POST', url: '/v1/tools/mcp-call',
     headers: { authorization: `Bearer ${h.token}`, ...(idempotencyKey ? { 'idempotency-key': idempotencyKey } : {}) },
-    payload: { name: `mcp__strata-agents__${name}`, arguments: args, agent_mode: 'auto_edit', agentClientSessionId: 'desktop-session-1' } });
+    payload: { name: `mcp__strata-agents__${name}`, arguments: args, agent_mode: 'auto_edit',
+      agentClientSessionId: 'desktop-session-1', workspaceId: h.workspaceId } });
   expect(res.statusCode).toBe(200);
   const body = res.json() as { output: string; creditsCharged: number };
   expect(body.creditsCharged).toBe(0);

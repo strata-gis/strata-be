@@ -28,7 +28,13 @@ DIRECT_URL=postgresql://postgres:postgres@127.0.0.1:35433/strata_test
 CHROMA_URL=http://127.0.0.1:38001
 DATAHUB_LOCAL_STORAGE_PATH=/Volumes/LLM_MODELS/strata-remote-agents/artifacts
 DISCOVERY_SCRATCH_PATH=/Volumes/LLM_MODELS/strata-remote-agents/scratch
+AGENT_JOBS_ENABLED=true
+REMOTE_RUNNER_ENABLED=true
+GIS_WORKER_ENABLED=true
+R3GIS_ENABLED=false
 ```
+
+The first three flags are enabled only in this isolated local environment. Production defaults remain `false` and are promoted independently through the allowlist rollout.
 
 Keep credentials in an untracked environment file. Never point local tests at production database, queues or buckets.
 

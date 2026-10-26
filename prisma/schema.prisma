@@ -7,7 +7,6 @@ generator client {
   provider = "prisma-client-js"
   output   = "../src/generated/prisma"
 }
-
 // Prisma 7: connection URLs live in prisma.config.ts (migrations use DIRECT_URL);
 // the runtime client connects via the @prisma/adapter-pg driver adapter (src/core/prisma.ts).
 datasource db {
@@ -125,6 +124,9 @@ model User {
   mcpCallReceipts McpCallReceipt[]
   drawingConversions DrawingConversion[]
   agentJobs       AgentJob[]
+  agentJobReviews AgentJobReview[] @relation("AgentJobReviewer")
+  expertDecisions ExpertDecision[] @relation("ExpertDecisionReviewer")
+  pairedDevices   Device[] @relation("DevicePairer")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -690,6 +692,10 @@ model Workspace {
   indexJobs    IndexJob[]
   projects      Project[]
   drawings     DrawingConversion[]
+  agentJobs     AgentJob[]
+  gisWorkerRuns GisWorkerRun[]
+  devices       Device[]
+  remoteTasks   RemoteAgentTask[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1238,18 +1244,25 @@ model PublicApiKey {
 }
 
 model GisWorkerRun {
-  id      String @id @default(cuid())
-  userId  String
-  user    User   @relation(fields: [userId], references: [id], onDelete: Cascade)
-  kind    String
-  status  String @default("queued")
-  payload Json?
-  result  Json?
+  id          String    @id @default(cuid())
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  agentJob    AgentJob?
+  kind        String
+  status      String    @default("queued")
+  payload     Json?
+  result      Json?
+  idempotencyKey String?
+  payloadHash String?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([userId, createdAt])
+  @@index([workspaceId, createdAt])
+  @@unique([workspaceId, idempotencyKey])
   @@map("gis_worker_runs")
 }
 
@@ -1527,68 +1540,235 @@ enum AgentJobStatus {
   EXPIRED
 }
 
+enum AgentJobExecutorKind {
+  SERVER
+  DEVICE
+  GIS_WORKER
+}
+
 /// One run of a versioned agent definition. Inputs and results hold metadata only: geometry
 /// supplied by the user and model text live in artifacts, never in these columns.
 model AgentJob {
-  id                String              @id @default(cuid())
+  id                String               @id @default(cuid())
   userId            String
-  user              User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user              User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspaceId       String
+  workspace         Workspace            @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
   agentId           String
   agentVersion      Int
+  executorKind      AgentJobExecutorKind @default(SERVER)
   origin            String
-  status            AgentJobStatus      @default(QUEUED)
-  phase             String              @default("queued")
-  progressDone      Int                 @default(0)
-  progressTotal     Int                 @default(0)
+  status            AgentJobStatus       @default(QUEUED)
+  phase             String               @default("queued")
+  progressDone      Int                  @default(0)
+  progressTotal     Int                  @default(0)
   input             Json
   inputHash         String
   idempotencyKey    String
   payloadHash       String
   prices            Json
   budgetCredits     Int
-  spentCredits      Int                 @default(0)
-  creditHoldId      String?             @unique
-  creditHold        CreditHold?         @relation(fields: [creditHoldId], references: [id], onDelete: SetNull)
+  spentCredits      Int                  @default(0)
+  creditHoldId      String?              @unique
+  creditHold        CreditHold?          @relation(fields: [creditHoldId], references: [id], onDelete: SetNull)
   pendingGate       String?
-  approvedGates     String[]            @default([])
-  approvals         Json                @default("[]")
+  approvedGates     String[]             @default([])
+  approvals         Json                 @default("[]")
   approvalExpiresAt DateTime?
-  cancelRequested   Boolean             @default(false)
+  cancelRequested   Boolean              @default(false)
   result            Json?
   errorCode         String?
   error             String?
   leaseToken        String?
   leaseUntil        DateTime?
-  attempts          Int                 @default(0)
-  generation        Int                 @default(0)
+  attempts          Int                  @default(0)
+  generation        Int                  @default(0)
   dispatchedAt      DateTime?
-  nextDispatchAt    DateTime            @default(now())
-  dispatchAttempts  Int                 @default(0)
+  nextDispatchAt    DateTime             @default(now())
+  dispatchAttempts  Int                  @default(0)
   dispatchError     String?
-  eventSeq          Int                 @default(0)
+  eventSeq          Int                  @default(0)
   deadline          DateTime
   expiresAt         DateTime
   clientSessionId   String?
   agentRunId        String?
   /// Desktop conversation id; no foreign key so chat retention never deletes jobs.
   chatSessionId     String?
-  workspaceId       String?
   agentMode         String?
+  gisWorkerRunId    String?              @unique
+  gisWorkerRun      GisWorkerRun?        @relation(fields: [gisWorkerRunId], references: [id], onDelete: SetNull)
   operations        AgentJobOperation[]
   events            AgentJobEvent[]
   artifacts         AgentJobArtifact[]
-  createdAt         DateTime            @default(now())
-  updatedAt         DateTime            @updatedAt
+  reviews           AgentJobReview[]
+  expertDecisions   ExpertDecision[]
+  remoteTask        RemoteAgentTask?
+  createdAt         DateTime             @default(now())
+  updatedAt         DateTime             @updatedAt
   startedAt         DateTime?
   finishedAt        DateTime?
 
   @@unique([userId, idempotencyKey])
   @@index([userId, status, createdAt])
   @@index([userId, chatSessionId, createdAt])
+  @@index([workspaceId, status, createdAt])
   @@index([status, leaseUntil])
   @@index([status, dispatchedAt, nextDispatchAt])
   @@index([expiresAt])
   @@map("agent_jobs")
+}
+
+model AgentJobReview {
+  id           String   @id @default(cuid())
+  jobId        String
+  job          AgentJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  reviewerId   String
+  reviewer     User     @relation("AgentJobReviewer", fields: [reviewerId], references: [id], onDelete: Restrict)
+  reviewerRole String
+  motivation   String
+  decision     String
+  diff         Json
+  createdAt    DateTime @default(now())
+
+  @@index([jobId, createdAt])
+  @@index([reviewerId, createdAt])
+  @@map("agent_job_reviews")
+}
+
+model ExpertDecision {
+  id           String   @id @default(cuid())
+  jobId        String
+  job          AgentJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  reviewerId   String
+  reviewer     User     @relation("ExpertDecisionReviewer", fields: [reviewerId], references: [id], onDelete: Restrict)
+  reviewerRole String
+  motivation   String
+  decision     String
+  diff         Json
+  createdAt    DateTime @default(now())
+
+  @@index([jobId, createdAt])
+  @@index([reviewerId, createdAt])
+  @@map("expert_decisions")
+}
+
+model Device {
+  id               String               @id @default(cuid())
+  workspaceId      String
+  workspace        Workspace            @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  pairedById       String
+  pairedBy         User                 @relation("DevicePairer", fields: [pairedById], references: [id], onDelete: Restrict)
+  name             String
+  status           String               @default("PENDING")
+  pairingCodeHash  String?              @unique
+  pairingExpiresAt DateTime?
+  credentialHash   String?              @unique
+  credentialPrefix String?
+  lastSeenAt       DateTime?
+  revokedAt        DateTime?
+  installations    RunnerInstallation[]
+  tasks            RemoteAgentTask[]
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
+
+  @@index([workspaceId, createdAt])
+  @@index([lastSeenAt, revokedAt])
+  @@map("devices")
+}
+
+model RunnerInstallation {
+  id           String             @id @default(cuid())
+  deviceId     String
+  device       Device             @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  platform     String
+  version      String
+  machineName  String?
+  lastSeenAt   DateTime?
+  revokedAt    DateTime?
+  capabilities RunnerCapability[]
+  tasks        RemoteAgentTask[]
+  leases       TaskLease[]
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+
+  @@index([deviceId, lastSeenAt])
+  @@map("runner_installations")
+}
+
+model RunnerCapability {
+  id             String             @id @default(cuid())
+  installationId String
+  installation   RunnerInstallation @relation(fields: [installationId], references: [id], onDelete: Cascade)
+  name           String
+  enabled        Boolean            @default(true)
+  metadata       Json               @default("{}")
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+
+  @@unique([installationId, name])
+  @@map("runner_capabilities")
+}
+
+model RemoteAgentTask {
+  id                 String              @id @default(cuid())
+  agentJobId         String              @unique
+  agentJob           AgentJob            @relation(fields: [agentJobId], references: [id], onDelete: Cascade)
+  workspaceId        String
+  workspace          Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  deviceId           String
+  device             Device              @relation(fields: [deviceId], references: [id], onDelete: Restrict)
+  installationId     String?
+  installation       RunnerInstallation? @relation(fields: [installationId], references: [id], onDelete: SetNull)
+  capability         String
+  projectFingerprint String
+  payload            Json
+  status             String              @default("QUEUED")
+  idempotencyKey     String
+  payloadHash        String
+  cancelRequested    Boolean             @default(false)
+  eventSeq           Int                 @default(0)
+  leases             TaskLease[]
+  events             TaskEvent[]
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+  startedAt          DateTime?
+  finishedAt         DateTime?
+
+  @@unique([workspaceId, idempotencyKey])
+  @@index([deviceId, status, createdAt])
+  @@index([workspaceId, status, createdAt])
+  @@map("remote_agent_tasks")
+}
+
+model TaskLease {
+  id             String             @id @default(cuid())
+  taskId         String
+  task           RemoteAgentTask    @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  installationId String
+  installation   RunnerInstallation @relation(fields: [installationId], references: [id], onDelete: Cascade)
+  tokenHash      String             @unique
+  expiresAt      DateTime
+  releasedAt     DateTime?
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+
+  @@index([taskId, expiresAt])
+  @@index([installationId, expiresAt])
+  @@map("task_leases")
+}
+
+model TaskEvent {
+  id        String          @id @default(cuid())
+  taskId    String
+  task      RemoteAgentTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  seq       Int
+  type      String
+  data      Json            @default("{}")
+  requestId String?         @unique
+  createdAt DateTime        @default(now())
+
+  @@unique([taskId, seq])
+  @@map("task_events")
 }
 
 /// Memoized side effect of a job node. Only the input hash is kept; large, model-written or

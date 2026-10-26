@@ -51,6 +51,7 @@ export type JobOperation = <T>(key: string, options: OperationOptions, work: (ct
 
 export interface AgentJobSnapshot {
   id: string;
+  workspaceId: string;
   agentId: string;
   agentVersion: number;
   input: Record<string, unknown>;

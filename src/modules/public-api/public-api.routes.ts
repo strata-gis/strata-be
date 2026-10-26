@@ -44,14 +44,14 @@ export function createPublicApiRoutes(deps: { publicApiService: PublicApiService
     app.post('/gis-runs', {
       preHandler: authOrApiKey(['gis:run']),
       schema: { tags: ['public-api'], security: [{ bearerAuth: [] }], body: RunBody, response: { 200: RunResponse, ...errorResponses } },
-    }, async (request) => deps.publicApiService.createRun(request.user.id, request.body));
+    }, async (request) => deps.publicApiService.createRun(request.user, request.body, request.headers['idempotency-key']));
     app.get('/gis-runs/:id', {
       preHandler: authOrApiKey(['gis:read', 'gis:run']),
       schema: { tags: ['public-api'], security: [{ bearerAuth: [] }], params: RunParams, response: { 200: RunResponse, ...errorResponses } },
-    }, async (request) => deps.publicApiService.getRun(request.user.id, request.params.id));
+    }, async (request) => deps.publicApiService.getRun(request.user, request.params.id));
     app.post('/gis-runs/:id/approve', {
       preHandler: authOrApiKey(['gis:run']),
       schema: { tags: ['public-api'], security: [{ bearerAuth: [] }], params: RunParams, response: { 200: RunResponse, ...errorResponses } },
-    }, async (request) => deps.publicApiService.approveRun(request.user.id, request.params.id));
+    }, async (request) => deps.publicApiService.approveRun(request.user, request.params.id));
   };
 }
