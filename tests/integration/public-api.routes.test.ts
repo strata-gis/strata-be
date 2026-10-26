@@ -12,6 +12,7 @@ let prisma: Database;
 let taskQueue: LocalTaskQueue;
 let token = '';
 let workspaceId = '';
+const expectedWorker = process.env.GIS_WORKER_URL ? 'strata-qgis-headless-3.44.15' : 'local-gis-worker';
 
 const auth = () => ({ authorization: `Bearer ${token}` });
 const apiAuth = (apiKey: string) => ({ authorization: `Bearer ${apiKey}` });
@@ -72,7 +73,7 @@ describe('public API and GIS worker orchestration', () => {
     expect(completed.statusCode).toBe(200);
     expect(completed.json()).toMatchObject({
       status: 'completed',
-      result: { ok: true, worker: 'local-gis-worker', webhookQueued: false },
+      result: { ok: true, worker: expectedWorker, webhookQueued: false },
     });
   });
 

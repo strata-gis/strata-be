@@ -10,7 +10,7 @@ import tempfile
 from qgis.core import QgsApplication, QgsCoordinateReferenceSystem
 
 MAX_BODY = 1024 * 1024
-ALLOWED_KINDS = {"agent:urban-green", "agent:data-quality-inspector"}
+ALLOWED_KINDS = {"agent:urban_green", "agent:data_quality_inspector"}
 
 
 def artifact(name, role, payload):
