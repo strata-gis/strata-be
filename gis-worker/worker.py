@@ -3,6 +3,7 @@
 from base64 import b64encode
 from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import hmac
 import json
 import os
 import tempfile
@@ -11,6 +12,7 @@ from qgis.core import QgsApplication, QgsCoordinateReferenceSystem
 
 MAX_BODY = 1024 * 1024
 ALLOWED_KINDS = {"agent:urban_green", "agent:data_quality_inspector"}
+EXPECTED_SECRET = os.environ.get("TASK_HANDLER_SECRET", "")
 
 
 def artifact(name, role, payload):
@@ -52,7 +54,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.path != "/run":
             self.send_error(404)
             return
-        if self.headers.get("x-strata-worker-secret") != os.environ.get("STRATA_WORKER_SECRET"):
+        supplied_secret = self.headers.get("x-strata-worker-secret", "")
+        if not EXPECTED_SECRET or not hmac.compare_digest(supplied_secret, EXPECTED_SECRET):
             self.send_error(401)
             return
         length = int(self.headers.get("content-length", "0"))
@@ -77,6 +80,8 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    if len(EXPECTED_SECRET) < 32:
+        raise RuntimeError("TASK_HANDLER_SECRET must contain at least 32 characters")
     qgis = QgsApplication([], False)
     qgis.initQgis()
     try:

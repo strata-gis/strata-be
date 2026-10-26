@@ -37,7 +37,7 @@ services:
     image: strata-gis-worker:local
     container_name: strata-remote-agents-gis-worker
     environment:
-      STRATA_WORKER_SECRET: ${STRATA_WORKER_SECRET:-local-synthetic-worker-secret}
+      TASK_HANDLER_SECRET: ${TASK_HANDLER_SECRET:-local-synthetic-worker-secret-0001}
     ports:
       - "38080:8080"
     read_only: true
