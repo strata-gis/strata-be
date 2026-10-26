@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { tooManyRequests } from '../../core/errors.js';
 import { toJsonValue } from '../../core/json.js';
 import type { Database } from '../../core/prisma.js';
 import type { AgentJobStatus } from '../../generated/prisma/index.js';
@@ -53,11 +54,16 @@ export function createAgentJobsRepository(prisma: Database) {
   const wallet = createCreditsWallet(prisma);
   return {
     /** Reserves the whole budget, creates the job and its first event atomically. */
-    async createJob(job: NewAgentJob) {
+    async createJob(job: NewAgentJob, maxActive: number) {
       assertMetadataOnly(job.input, 'input');
       const id = randomUUID();
       const { accountId, ...row } = job;
       return prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(87211401, hashtext(${job.userId}))`;
+        const active = await tx.agentJob.count({ where: { userId: job.userId, status: { in: [...ACTIVE_STATUSES] } } });
+        if (active >= maxActive) {
+          throw tooManyRequests(`At most ${maxActive} agent jobs can run at once`, 'too_many_active_jobs');
+        }
         const creditHoldId = await wallet.reserve(tx, accountId, job.budgetCredits, 'agent_job', id);
         const created = await tx.agentJob.create({ data: {
           ...row, id, input: toJsonValue(row.input), prices: toJsonValue(row.prices), creditHoldId, eventSeq: 1,

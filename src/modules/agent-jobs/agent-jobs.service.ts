@@ -1,5 +1,5 @@
 import { Value } from 'typebox/value';
-import { badRequest, conflict, forbidden, notFound, tooManyRequests } from '../../core/errors.js';
+import { badRequest, conflict, forbidden, notFound } from '../../core/errors.js';
 import { payloadHash, requestIdentity } from '../../core/idempotency.js';
 import type { UserContext } from '../auth/auth.types.js';
 import type { CreditsService } from '../credits/credits.service.js';
@@ -90,9 +90,6 @@ export function createAgentJobsService(deps: AgentJobsServiceDeps) {
       if (body.maxCredits < price.max) {
         throw badRequest(`maxCredits must be at least ${price.max} for ${definition.id}`, 'max_credits_too_low', { requiredMaxCredits: price.max });
       }
-      if (await repo.countActive(user.id) >= deps.maxActivePerUser) {
-        throw tooManyRequests(`At most ${deps.maxActivePerUser} agent jobs can run at once`, 'too_many_active_jobs');
-      }
       const context: AgentJobContextBody = body.context ?? {};
       const now = Date.now();
       try {
@@ -112,7 +109,7 @@ export function createAgentJobsService(deps: AgentJobsServiceDeps) {
           deadline: new Date(now + definition.deadlineMs),
           expiresAt: new Date(now + 30 * 86_400_000),
           ...context,
-        });
+        }, deps.maxActivePerUser);
         await deps.dispatchPending();
         return { ...(await view(job.id)), replayed: false };
       } catch (error) {

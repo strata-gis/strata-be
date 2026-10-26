@@ -108,10 +108,10 @@ describe.skipIf(!hasGdal)('screening graph end to end (fake services, real GDAL)
     const parcel = { reference: 'Z901_001200.345', label: '345', administrativeUnit: 'Z901', bbox: [9.05, 45.05, 9.051, 45.051] as [number, number, number, number],
       polygons: [[[[9.05, 45.05], [9.051, 45.05], [9.051, 45.051], [9.05, 45.051], [9.05, 45.05]]]] };
     const cadastre = { findSheet: vi.fn(), findParcel: vi.fn(async () => ({ parcel, sheet: parcel })) };
-    const acquirer = { acquire: vi.fn(async (theme: { id: string }, area: { utmRings: number[][][] }) => {
+    const acquirer = { acquire: vi.fn(async (theme: { id: string }, area: { utmPolygons: number[][][][] }) => {
       if (theme.id === 'pai_fasce') return { ...ok('pai_fasce', 0), status: 'failed' as const };
       if (theme.id !== 'pgra_alluvioni') return ok(theme.id, 0);
-      const [x, y] = area.utmRings[0]![0]!;
+      const [x, y] = area.utmPolygons[0]![0]![0]!;
       return { ...ok(theme.id, 0), features: [{ type: 'Feature' as const, properties: { theme: 'pgra_alluvioni', class_key: 'H', redistribute: true },
         geometry: { type: 'Polygon', coordinates: [[[x!, y!], [x! + 40, y!], [x! + 40, y! + 40], [x!, y! + 40], [x!, y!]]] } }] };
     }) };
