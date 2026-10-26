@@ -22,6 +22,7 @@ import { createAgentJobsService } from './agent-jobs.service.js';
 import { createAgentJobsTaskRoutes } from './agent-jobs.task-routes.js';
 import type { AgentDefinition } from './agent-jobs.types.js';
 import { createAgentJobsWorker } from './agent-jobs.worker.js';
+import { createJobFiles } from './agent-jobs.files.js';
 
 /** Wires the agent-jobs module so app.ts only registers routes and the artifact resolver. */
 export function createAgentJobsModule(deps: {
@@ -77,6 +78,8 @@ export function createAgentJobsModule(deps: {
     registry,
     service,
     lease,
+    createFiles: (jobId: string) => createJobFiles({ storage, repo, jobId,
+      ttlMs: config.AGENT_JOBS_ARTIFACT_TTL_SECONDS * 1000 }),
     queries,
     processRun,
     reconcile,

@@ -51,9 +51,6 @@ export function createPublicApiRepository(prisma: Database) {
     updateRun(id: string, data: { status?: string; result?: Prisma.InputJsonValue }) {
       return prisma.gisWorkerRun.update({ where: { id }, data, include: { agentJob: true } });
     },
-    markAgentRunning(agentJobId: string) {
-      return prisma.agentJob.update({ where: { id: agentJobId }, data: { status: 'RUNNING', phase: 'gis_worker', startedAt: new Date() } });
-    },
   };
 }
 

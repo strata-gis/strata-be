@@ -31,10 +31,11 @@ DISCOVERY_SCRATCH_PATH=/Volumes/LLM_MODELS/strata-remote-agents/scratch
 AGENT_JOBS_ENABLED=true
 REMOTE_RUNNER_ENABLED=true
 GIS_WORKER_ENABLED=true
+GIS_WORKER_URL=http://127.0.0.1:38080
 R3GIS_ENABLED=false
 ```
 
-The first three flags are enabled only in this isolated local environment. Production defaults remain `false` and are promoted independently through the allowlist rollout.
+The first three flags are enabled only in this isolated local environment. The local GIS worker accepts only the two approved synthetic fixtures. Production defaults remain `false` and are promoted independently through the allowlist rollout.
 
 Keep credentials in an untracked environment file. Never point local tests at production database, queues or buckets.
 

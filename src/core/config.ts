@@ -35,6 +35,7 @@ const EnvSchema = Type.Object({
   AGENT_JOBS_ENABLED: Type.Boolean({ default: false }),
   REMOTE_RUNNER_ENABLED: Type.Boolean({ default: false }),
   GIS_WORKER_ENABLED: Type.Boolean({ default: false }),
+  GIS_WORKER_URL: Type.Optional(Type.String({ minLength: 1 })),
   R3GIS_ENABLED: Type.Boolean({ default: false }),
   AGENT_JOBS_MAX_ACTIVE_PER_USER: Type.Integer({ default: 3, minimum: 1, maximum: 50 }),
   AGENT_JOBS_APPROVAL_TTL_SECONDS: Type.Integer({ default: 86400, minimum: 60 }),
@@ -133,6 +134,7 @@ export function createConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     AGENT_JOBS_ENABLED: env.AGENT_JOBS_ENABLED,
     REMOTE_RUNNER_ENABLED: env.REMOTE_RUNNER_ENABLED,
     GIS_WORKER_ENABLED: env.GIS_WORKER_ENABLED,
+    GIS_WORKER_URL: env.GIS_WORKER_URL,
     R3GIS_ENABLED: env.R3GIS_ENABLED,
     AGENT_JOBS_MAX_ACTIVE_PER_USER: env.AGENT_JOBS_MAX_ACTIVE_PER_USER,
     AGENT_JOBS_APPROVAL_TTL_SECONDS: env.AGENT_JOBS_APPROVAL_TTL_SECONDS,
@@ -251,6 +253,12 @@ export function createConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   }
   if (parsed.NODE_ENV === 'production' && parsed.LOCAL_TASK_DRAIN_MS > 0) {
     throw new Error('LOCAL_TASK_DRAIN_MS is a development setting and must be 0 in production');
+  }
+  if (parsed.NODE_ENV === 'production' && parsed.GIS_WORKER_ENABLED && !parsed.GIS_WORKER_URL) {
+    throw new Error('Invalid environment configuration:\n  /GIS_WORKER_URL: required when GIS_WORKER_ENABLED=true in production');
+  }
+  if (parsed.NODE_ENV === 'production' && parsed.GIS_WORKER_URL && !parsed.GIS_WORKER_URL.startsWith('https://')) {
+    throw new Error('Invalid environment configuration:\n  /GIS_WORKER_URL: HTTPS is required in production');
   }
   if (parsed.NODE_ENV === 'production' && parsed.DISCOVERY_ENABLED && !parsed.DISCOVERY_SCRATCH_PATH) {
     throw new Error('DISCOVERY_SCRATCH_PATH is required before enabling discovery in production');

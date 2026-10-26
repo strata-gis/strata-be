@@ -29,3 +29,28 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+
+  remote-agents-gis-worker:
+    build:
+      context: ./gis-worker
+      platforms: ["linux/amd64"]
+    image: strata-gis-worker:local
+    container_name: strata-remote-agents-gis-worker
+    environment:
+      TASK_HANDLER_SECRET: ${TASK_HANDLER_SECRET:-local-synthetic-worker-secret-0001}
+    ports:
+      - "38080:8080"
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+      - /scratch:size=256m,uid=10001,gid=10001,mode=0700
+    volumes:
+      - ${STRATA_REMOTE_AGENTS_ROOT:-/Volumes/LLM_MODELS/strata-remote-agents}/artifacts:/artifacts
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: ["ALL"]
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import socket; s=socket.create_connection(('127.0.0.1',8080),2); s.close()"]
+      interval: 5s
+      timeout: 3s
+      retries: 20

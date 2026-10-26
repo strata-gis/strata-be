@@ -76,6 +76,15 @@ describe('agent job privacy and configuration', () => {
     expect(() => createConfig({ ...testEnv, LANGCHAIN_TRACING_V2: 'true' })).toThrow(/LANGSMITH_TRACING/);
     expect(createConfig(testEnv).AGENT_JOBS_ENABLED).toBe(false);
   });
+
+  it('requires an HTTPS GIS worker endpoint in production', () => {
+    const production = { ...testEnv, NODE_ENV: 'production', GIS_WORKER_ENABLED: 'true',
+      INDEX_VECTOR_STORE: 'chroma', LOCAL_TASK_DRAIN_MS: '0',
+      TASKS_MODE: 'cloud-tasks', TASKS_TARGET_URL: 'https://tasks.example.test',
+      TASK_HANDLER_SECRET: 'x'.repeat(32), TASKS_SERVICE_ACCOUNT_EMAIL: 'tasks@example.test' };
+    expect(() => createConfig(production)).toThrow(/GIS_WORKER_URL/);
+    expect(() => createConfig({ ...production, GIS_WORKER_URL: 'http://worker.internal' })).toThrow(/HTTPS/);
+  });
 });
 
 describe('agent registry', () => {

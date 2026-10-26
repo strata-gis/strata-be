@@ -12,6 +12,7 @@ let prisma: Database;
 let taskQueue: LocalTaskQueue;
 let token = '';
 let workspaceId = '';
+const expectedWorker = process.env.GIS_WORKER_URL ? 'strata-qgis-headless-3.44.15' : 'local-gis-worker';
 
 const auth = () => ({ authorization: `Bearer ${token}` });
 const apiAuth = (apiKey: string) => ({ authorization: `Bearer ${apiKey}` });
@@ -57,7 +58,7 @@ describe('public API and GIS worker orchestration', () => {
       method: 'POST',
       url: '/v1/gis-runs',
       headers: { ...apiAuth(apiKey), 'idempotency-key': 'gis-run-1' },
-      payload: { workspaceId, kind: 'agent:demo_area_report', maxCredits: 5, payload: { bbox: [9.18, 45.46, 9.2, 45.48] } },
+      payload: { workspaceId, kind: 'agent:urban_green', maxCredits: 1, payload: { fixture: 'urban-green-v1' } },
     });
     expect(run.statusCode).toBe(200);
     expect(run.json().status).toBe('queued');
@@ -72,7 +73,7 @@ describe('public API and GIS worker orchestration', () => {
     expect(completed.statusCode).toBe(200);
     expect(completed.json()).toMatchObject({
       status: 'completed',
-      result: { ok: true, worker: 'local-gis-worker', webhookQueued: false },
+      result: { ok: true, worker: expectedWorker, webhookQueued: false },
     });
   });
 
@@ -89,7 +90,7 @@ describe('public API and GIS worker orchestration', () => {
       method: 'POST',
       url: '/v1/gis-runs',
       headers: apiAuth(readOnly.json().token),
-      payload: { workspaceId, kind: 'agent:demo_area_report', maxCredits: 5, payload: { bbox: [9.18, 45.46, 9.2, 45.48] } },
+      payload: { workspaceId, kind: 'agent:urban_green', maxCredits: 1, payload: { fixture: 'urban-green-v1' } },
     });
     expect(forbidden.statusCode).toBe(403);
     expect(forbidden.json().error).toBe('api_scope_forbidden');
@@ -98,7 +99,7 @@ describe('public API and GIS worker orchestration', () => {
       method: 'POST',
       url: '/v1/gis-runs',
       headers: { ...auth(), 'idempotency-key': 'gis-sensitive' },
-      payload: { workspaceId, kind: 'agent:demo_area_report', maxCredits: 5, payload: { geometry: 'POINT(0 0)' } },
+      payload: { workspaceId, kind: 'agent:urban_green', maxCredits: 1, payload: { geometry: 'POINT(0 0)' } },
     });
     expect(sensitive.statusCode).toBe(400);
     expect(sensitive.json().error).toBe('gis_payload_forbidden');
@@ -107,8 +108,8 @@ describe('public API and GIS worker orchestration', () => {
       method: 'POST',
       url: '/v1/gis-runs',
       headers: { ...auth(), 'idempotency-key': 'gis-approval' },
-      payload: { workspaceId, kind: 'agent:demo_area_report', maxCredits: 5, requiresApproval: true,
-        payload: { bbox: [9.18, 45.46, 9.2, 45.48] } },
+      payload: { workspaceId, kind: 'agent:data_quality_inspector', maxCredits: 1, requiresApproval: true,
+        payload: { fixture: 'data-quality-v1' } },
     });
     expect(approval.statusCode).toBe(200);
     expect(approval.json().status).toBe('approval_required');
