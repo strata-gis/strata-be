@@ -1,3 +1,4 @@
+import { registerFilesystemObjectRoutes } from './modules/projects/projects.filesystem-storage.js';
 import { createProviderHealthCheck } from './modules/gateway/gateway.provider-health.js';
 import { createProviderCooldownRepository } from './modules/gateway/gateway.cooldown.repository.js';
 import { createProviderCooldownService, managedProviderKey } from './modules/gateway/gateway.cooldown.service.js';
@@ -433,6 +434,7 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
 
   app.decorate('authenticate', createAuthGuard(authService));
 
+  await registerFilesystemObjectRoutes(app, config);
   await app.register(createHealthRoutes({ prisma, config, chromaClient }));
   await app.register(createAuthRoutes({ authService }), { prefix: '/v1/auth' });
   await app.register(createOAuthRoutes({ oauthService }), { prefix: '/v1/auth/oauth' });

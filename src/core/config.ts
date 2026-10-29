@@ -19,7 +19,8 @@ const EnvSchema = Type.Object({
 
   // Async task dispatch. Local tests use an in-process adapter that calls the same HTTP task
   // handlers via fastify.inject(); production uses Google Cloud Tasks HTTP targets.
-  TASK_QUEUE_DRIVER: Type.Union([Type.Literal('cloud'), Type.Literal('local-test')], { default: 'local-test' }),
+  TASK_QUEUE_DRIVER: Type.Union([Type.Literal('cloud'), Type.Literal('local-test'), Type.Literal('filesystem')], { default: 'local-test' }),
+  TASK_QUEUE_PATH: Type.String({ default: '.strata-tasks' }),
   TASK_HANDLER_SECRET: Type.String({ default: 'dev-task-handler-secret', minLength: 16 }),
   GCP_PROJECT_ID: Type.String({ default: '' }),
   CLOUD_TASKS_LOCATION: Type.String({ default: 'europe-west1' }),
@@ -42,7 +43,7 @@ const EnvSchema = Type.Object({
   CLOUD_TASKS_AGENT_QUEUE_NAME: Type.Optional(Type.String({ minLength: 1 })),
   // Development only: drain the local task queue on a timer so async jobs run under `npm run dev`.
   LOCAL_TASK_DRAIN_MS: Type.Integer({ default: 0, minimum: 0 }),
-  DATAHUB_STORAGE_DRIVER: Type.Union([Type.Literal('local-test'), Type.Literal('gcs')], { default: 'local-test' }),
+  DATAHUB_STORAGE_DRIVER: Type.Union([Type.Literal('local-test'), Type.Literal('gcs'), Type.Literal('filesystem')], { default: 'local-test' }),
   DATAHUB_LOCAL_STORAGE_PATH: Type.String({ default: '.datahub-artifacts' }),
   DATAHUB_GCS_BUCKET: Type.Optional(Type.String()),
   DATAHUB_ARTIFACT_TTL_SECONDS: Type.Integer({ default: 86400, minimum: 60 }),
@@ -144,6 +145,7 @@ export function createConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     ACCESS_TOKEN_TTL: env.ACCESS_TOKEN_TTL,
     REFRESH_TOKEN_TTL: env.REFRESH_TOKEN_TTL,
     TASK_QUEUE_DRIVER: env.TASK_QUEUE_DRIVER,
+    TASK_QUEUE_PATH: env.TASK_QUEUE_PATH,
     TASK_HANDLER_SECRET: env.TASK_HANDLER_SECRET,
     GCP_PROJECT_ID: env.GCP_PROJECT_ID,
     CLOUD_TASKS_LOCATION: env.CLOUD_TASKS_LOCATION,
@@ -243,7 +245,7 @@ export function createConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   if (env.LANGSMITH_TRACING === 'true' || env.LANGCHAIN_TRACING_V2 === 'true') {
     throw new Error('LANGSMITH_TRACING / LANGCHAIN_TRACING_V2 must stay off: agent jobs never send traces to LangSmith');
   }
-  if (parsed.NODE_ENV === 'production' && parsed.LOCAL_TASK_DRAIN_MS > 0) {
+  if (parsed.NODE_ENV === 'production' && parsed.LOCAL_TASK_DRAIN_MS > 0 && parsed.TASK_QUEUE_DRIVER !== 'filesystem') {
     throw new Error('LOCAL_TASK_DRAIN_MS is a development setting and must be 0 in production');
   }
   if (parsed.NODE_ENV === 'production' && parsed.DISCOVERY_ENABLED && !parsed.DISCOVERY_SCRATCH_PATH) {

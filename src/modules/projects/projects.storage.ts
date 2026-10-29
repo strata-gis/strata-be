@@ -1,3 +1,4 @@
+import { createFilesystemProjectObjectStore } from './projects.filesystem-storage.js';
 import { Storage } from '@google-cloud/storage';
 import type { AppConfig } from '../../core/config.js';
 import { badGateway } from '../../core/errors.js';
@@ -134,6 +135,7 @@ export function createGcsProjectObjectStore(config: AppConfig): ProjectObjectSto
 }
 
 export function createProjectObjectStore(config: AppConfig): ProjectObjectStore {
+  if (config.DATAHUB_STORAGE_DRIVER === 'filesystem') return createFilesystemProjectObjectStore(config);
   return config.DATAHUB_STORAGE_DRIVER === 'gcs'
     ? createGcsProjectObjectStore(config)
     : createLocalProjectObjectStore(config);

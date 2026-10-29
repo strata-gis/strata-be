@@ -1,3 +1,4 @@
+import { startFilesystemTaskRunner } from './filesystem-task-runner.js';
 import type { FastifyInstance } from 'fastify';
 import type { AppConfig } from './config.js';
 import type { LocalTaskQueue, TaskQueue } from './tasks.js';
@@ -14,6 +15,8 @@ function isLocalQueue(queue: TaskQueue): queue is LocalTaskQueue {
  * reconciler like Cloud Scheduler does in production.
  */
 export function startLocalTaskRunner(app: FastifyInstance, config: AppConfig, queue: TaskQueue): () => void {
+  if (config.TASK_QUEUE_DRIVER === 'filesystem') return config.LOCAL_TASK_DRAIN_MS > 0
+    ? startFilesystemTaskRunner(app, config, queue) : () => undefined;
   if (config.LOCAL_TASK_DRAIN_MS <= 0 || !isLocalQueue(queue)) return () => undefined;
   let draining = false;
   const drain = setInterval(() => {

@@ -1,3 +1,4 @@
+import { createFilesystemTaskQueue } from './filesystem-task-queue.js';
 import { CloudTasksClient } from '@google-cloud/tasks';
 import type { FastifyInstance } from 'fastify';
 import type { AppConfig } from './config.js';
@@ -139,7 +140,7 @@ const TASK_PATHS: Record<TaskKind, string> = {
   'agent-jobs-reconcile': '/internal/tasks/agent-jobs-reconcile',
 };
 
-function taskPath(kind: TaskKind): string {
+export function taskPath(kind: TaskKind): string {
   return TASK_PATHS[kind];
 }
 
@@ -239,5 +240,6 @@ export function createLocalTaskQueue(config: AppConfig): LocalTaskQueue {
 }
 
 export function createTaskQueue(config: AppConfig): TaskQueue {
+  if (config.TASK_QUEUE_DRIVER === 'filesystem') return createFilesystemTaskQueue(config);
   return config.TASK_QUEUE_DRIVER === 'cloud' ? createCloudTaskQueue(config) : createLocalTaskQueue(config);
 }

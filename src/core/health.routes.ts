@@ -39,7 +39,7 @@ export function createHealthRoutes(deps: HealthDeps): FastifyPluginAsync {
           checks.database = false;
         }
         checks.taskQueue =
-          deps.config.TASK_QUEUE_DRIVER === 'local-test' ||
+          deps.config.TASK_QUEUE_DRIVER === 'local-test' || deps.config.TASK_QUEUE_DRIVER === 'filesystem' ||
           (deps.config.GCP_PROJECT_ID.trim().length > 0 &&
             deps.config.CLOUD_TASKS_QUEUE_NAME.trim().length > 0 &&
             deps.config.CLOUD_TASKS_HANDLER_BASE_URL.trim().length > 0);
