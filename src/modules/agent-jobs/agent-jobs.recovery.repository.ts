@@ -8,7 +8,7 @@ const DISPATCH_RETRY_MS = 30_000;
 export function createAgentJobsRecoveryRepository(prisma: Database) {
   return {
     pendingDispatches(limit = 100) {
-      return prisma.agentJob.findMany({ where: { status: 'QUEUED', dispatchedAt: null, nextDispatchAt: { lte: new Date() } },
+      return prisma.agentJob.findMany({ where: { executorKind: 'SERVER', status: 'QUEUED', dispatchedAt: null, nextDispatchAt: { lte: new Date() } },
         orderBy: { nextDispatchAt: 'asc' }, take: limit, select: { id: true, generation: true } });
     },
     markDispatched(id: string, generation: number, error?: string) {
@@ -18,7 +18,7 @@ export function createAgentJobsRecoveryRepository(prisma: Database) {
     },
     /** Queued jobs whose task was sent but never claimed (lost task, cold worker). */
     unclaimed(sentBefore: Date, limit = 100) {
-      return prisma.agentJob.findMany({ where: { status: 'QUEUED', dispatchedAt: { lt: sentBefore } }, take: limit,
+      return prisma.agentJob.findMany({ where: { executorKind: 'SERVER', status: 'QUEUED', dispatchedAt: { lt: sentBefore } }, take: limit,
         select: { id: true, generation: true } });
     },
     redispatch(id: string, generation: number) {

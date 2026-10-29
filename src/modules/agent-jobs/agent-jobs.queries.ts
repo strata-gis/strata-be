@@ -26,7 +26,7 @@ export interface AgentResultDocument {
 
 export function createAgentJobsQueries(deps: {
   repo: AgentJobsRepository;
-  service: Pick<AgentJobsService, 'ownedJob' | 'view'>;
+  service: Pick<AgentJobsService, 'ownedJob' | 'view' | 'authorizeWorkspace'>;
   registry: AgentRegistry;
   pricingRepo: Pick<PricingRepository, 'findToolPrice'>;
   storage: ArtifactStorage;
@@ -56,10 +56,11 @@ export function createAgentJobsQueries(deps: {
     },
 
     async list(user: UserContext, query: AgentJobListQuery) {
+      await service.authorizeWorkspace(user, query.workspaceId, 'read');
       const statuses: AgentJobStatus[] | undefined = query.status === 'active' ? [...ACTIVE_STATUSES]
         : query.status === 'terminal' ? [...TERMINAL_STATUSES] : undefined;
       const limit = query.limit ?? 20;
-      const rows = await repo.listJobs(user.id, { statuses, chatSessionId: query.chatSessionId, clientSessionId: query.clientSessionId,
+      const rows = await repo.listJobs(query.workspaceId, { statuses, chatSessionId: query.chatSessionId, clientSessionId: query.clientSessionId,
         limit, cursor: query.cursor });
       const page = rows.slice(0, limit);
       return { items: page.map((job) => jobView(job)), nextCursor: rows.length > limit ? page.at(-1)!.id : null };
@@ -76,7 +77,7 @@ export function createAgentJobsQueries(deps: {
           const page = events.slice(0, limit);
           return {
             jobId: id,
-            status: statusView(job!.status),
+            status: statusView(job?.status ?? 'CANCELLED'),
             terminal: done,
             events: page.map(eventView),
             nextAfterSeq: page.at(-1)?.seq ?? afterSeq,
@@ -109,6 +110,13 @@ export function createAgentJobsQueries(deps: {
         decisionCase: document?.decisionCase ?? {},
         disclaimer: document?.disclaimer ?? '',
       };
+    },
+
+    async reviews(user: UserContext, id: string) {
+      await service.ownedJob(user, id);
+      return { items: (await repo.listReviews(id)).map((review) => ({ id: review.id, reviewerId: review.reviewerId,
+        reviewerRole: review.reviewerRole, motivation: review.motivation, decision: review.decision,
+        diff: review.diff as Record<string, unknown>, createdAt: review.createdAt.toISOString() })) };
     },
   };
 }

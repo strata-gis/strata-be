@@ -39,8 +39,8 @@ export function buildDecisionCase(input: {
   return {
     schemaVersion: 'strata-decision-case/1',
     id: input.job.id,
-    tenantId: `user:${input.userId}`,
-    scope: { userId: input.userId, workspaceId: null, domain: 'agent-job' },
+    tenantId: `workspace:${input.job.workspaceId}`,
+    scope: { userId: input.userId, workspaceId: input.job.workspaceId, domain: 'agent-job' },
     workflowType: `agent.${input.job.agentId}`,
     inputRefs: input.inputRefs,
     proposal: input.proposal,

@@ -51,6 +51,7 @@ export type JobOperation = <T>(key: string, options: OperationOptions, work: (ct
 
 export interface AgentJobSnapshot {
   id: string;
+  workspaceId: string;
   agentId: string;
   agentVersion: number;
   input: Record<string, unknown>;
@@ -94,6 +95,8 @@ export interface AgentDefinition {
   phases: readonly AgentPhase[];
   deadlineMs: number;
   promptVersion: string;
+  /** Optional execution boundary. Definitions without it retain the legacy all-executors behavior. */
+  executorKinds?: readonly ('SERVER' | 'DEVICE' | 'GIS_WORKER')[];
   /** Domain checks beyond the schema; returns the metadata-only input persisted on the job. */
   validateInput(input: unknown): Record<string, unknown>;
   createRunner(): AgentRunner;

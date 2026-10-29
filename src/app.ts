@@ -128,6 +128,10 @@ import { createAgentJobsModule } from './modules/agent-jobs/agent-jobs.factory.j
 import type { AgentDefinition } from './modules/agent-jobs/agent-jobs.types.js';
 import { DEFAULT_AGENT_DEFINITIONS } from './modules/agent-jobs/agents/index.js';
 import type { McpExecutor } from './modules/mcp/mcp.types.js';
+import { createRemoteRunnerRepository } from './modules/remote-runner/remote-runner.repository.js';
+import { createRemoteRunnerService } from './modules/remote-runner/remote-runner.service.js';
+import { createRemoteRunnerRoutes } from './modules/remote-runner/remote-runner.routes.js';
+import { createHttpGisWorkerExecutor, createLocalTestGisWorkerExecutor, type GisWorkerExecutor } from './modules/public-api/gis-worker.executor.js';
 
 export interface AppDeps {
   config: AppConfig;
@@ -160,6 +164,8 @@ export interface AppDeps {
   mcpFetch?: typeof fetch;
   /** Test seam: server-side agent definitions (defaults to the agents shipped with the backend). */
   agentDefinitions?: readonly AgentDefinition[];
+  /** Test seam for the isolated QGIS headless worker. */
+  gisWorkerExecutor?: GisWorkerExecutor;
 }
 
 function buildLoggerOptions(config: AppConfig) {
@@ -343,7 +349,9 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
   });
   discoveryRef.current = discoveryService;
   const agentJobs = createAgentJobsModule({ config, prisma, taskQueue, storage: artifactStorage, pricingRepo, creditsService,
-    gatewayService, authService, definitions: deps.agentDefinitions ?? DEFAULT_AGENT_DEFINITIONS });
+    gatewayService, authService, authorizeWorkspace, definitions: deps.agentDefinitions ?? DEFAULT_AGENT_DEFINITIONS });
+  const remoteRunnerService = createRemoteRunnerService({ enabled: config.REMOTE_RUNNER_ENABLED,
+    repo: createRemoteRunnerRepository(prisma), authorizeWorkspace, agentJobs: agentJobs.service, agentLease: agentJobs.lease });
   artifactResolvers.push(agentJobs.artifactResolver);
   if (config.AGENT_JOBS_ENABLED) mcpExecutors['strata-agents'] = agentJobs.mcpExecutor;
   const treesService = createTreesService({
@@ -378,7 +386,12 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
     auditService: agentsService,
   });
   const enterpriseService = createEnterpriseService({ repo: createEnterpriseRepository(prisma) });
-  const publicApiService = createPublicApiService({ repo: createPublicApiRepository(prisma), taskQueue });
+  const publicApiService = createPublicApiService({ enabled: config.GIS_WORKER_ENABLED,
+    repo: createPublicApiRepository(prisma), taskQueue, authorizeWorkspace, agentJobs: agentJobs.service, agentLease: agentJobs.lease,
+    createFiles: agentJobs.createFiles,
+    worker: deps.gisWorkerExecutor ?? (config.GIS_WORKER_URL
+      ? createHttpGisWorkerExecutor(config.GIS_WORKER_URL, config.TASK_HANDLER_SECRET)
+      : createLocalTestGisWorkerExecutor()) });
   const feedbackService = deps.feedbackService ?? createFeedbackFactory(config);
   const projectObjectStore = deps.projectObjectStore ?? createProjectObjectStore(config);
   const projectsRepository = createProjectsRepository(prisma);
@@ -463,6 +476,7 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(createDrawingsRoutes({ drawingsService }), { prefix: '/v1' });
   await app.register(createFeedbackRoutes({ feedbackService }), { prefix: '/v1' });
   await app.register(agentJobs.routes, { prefix: '/v1' });
+  await app.register(createRemoteRunnerRoutes(remoteRunnerService), { prefix: '/v1' });
   await app.register(agentJobs.taskRoutes, { prefix: '/internal/tasks' });
   await app.register(
     createTaskRoutes({

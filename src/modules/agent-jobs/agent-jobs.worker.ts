@@ -80,7 +80,7 @@ export function createAgentJobsWorker(deps: AgentJobsWorkerDeps) {
     try {
       const files = createJobFiles({ storage: deps.storage, repo, jobId, ttlMs: deps.artifactTtlMs });
       const context: AgentJobContext = {
-        job: { id: job.id, agentId: job.agentId, agentVersion: job.agentVersion, input: job.input as Record<string, unknown>,
+        job: { id: job.id, workspaceId: job.workspaceId, agentId: job.agentId, agentVersion: job.agentVersion, input: job.input as Record<string, unknown>,
           approvedGates: job.approvedGates, prices: job.prices as Record<string, number>, createdAt: job.createdAt },
         user,
         signal: controller.signal,

@@ -11,7 +11,8 @@ const SIMPLIFY_M = 2;
 /** The screened area in both reference systems (lon/lat for WFS, EPSG:32632 for ArcGIS and the overlay). */
 export interface ScreeningArea {
   lonLatBbox: [number, number, number, number];
-  utmRings: number[][][];
+  /** MultiPolygon rings in EPSG:32632; each item is one polygon (exterior + holes). */
+  utmPolygons: number[][][][];
 }
 
 export interface ThemeAcquisition {
@@ -55,16 +56,30 @@ export function createThemeAcquirer(deps: { arcgis: ArcgisRestClient; wfs?: WfsF
     const layer = theme.source.layers.find((item) => item.id === layerId)!;
     // A layer with a fixed class needs no class field (and may not have the theme's one).
     const outFields = layer.class ? [] : [layer.classField ?? theme.source.classField].filter((field): field is string => Boolean(field));
-    const geometry = theme.searchRadiusM > 0
-      ? { kind: 'envelope' as const, bbox: envelope(area.utmRings.flat(), theme.searchRadiusM) }
-      : { kind: 'polygon' as const, rings: area.utmRings };
-    const query = { layerUrl: `${theme.source.endpoint}/${layerId}`, geometry, srid: 32632, outFields, where: theme.source.where, signal };
-    const presence = await deps.arcgis.presence(query);
-    if (!presence.attributes.some((attributes) => classify(theme, layerId, attributes))) return { features: [], truncated: presence.truncated };
-    const { collection, truncated } = await deps.arcgis.features(query, { maxAllowableOffset: SIMPLIFY_M, maxFeatures: MAX_FEATURES });
-    const features = collection.features.map((feature) => keep(theme, layerId, (feature.properties ?? {}) as Record<string, unknown>, feature.geometry))
-      .filter((feature): feature is ClassifiedFeature => feature !== null);
-    return { features, truncated: truncated || presence.truncated };
+    // ArcGIS expects one polygon per request; additional MultiPolygon parts can otherwise be interpreted as holes.
+    const geometries = theme.searchRadiusM > 0
+      ? [{ kind: 'envelope' as const, bbox: envelope(area.utmPolygons.flat(2), theme.searchRadiusM) }]
+      : area.utmPolygons.map((rings) => ({ kind: 'polygon' as const, rings }));
+    const features: ClassifiedFeature[] = [];
+    const seen = new Set<string>();
+    let truncated = false;
+    for (const geometry of geometries) {
+      const query = { layerUrl: `${theme.source.endpoint}/${layerId}`, geometry, srid: 32632, outFields, where: theme.source.where, signal };
+      const presence = await deps.arcgis.presence(query);
+      truncated ||= presence.truncated;
+      if (!presence.attributes.some((attributes) => classify(theme, layerId, attributes))) continue;
+      const result = await deps.arcgis.features(query, { maxAllowableOffset: SIMPLIFY_M, maxFeatures: MAX_FEATURES });
+      truncated ||= result.truncated;
+      for (const feature of result.collection.features) {
+        const kept = keep(theme, layerId, (feature.properties ?? {}) as Record<string, unknown>, feature.geometry);
+        if (!kept) continue;
+        const key = JSON.stringify([kept.properties, kept.geometry]);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        features.push(kept);
+      }
+    }
+    return { features, truncated };
   }
 
   async function wfsLayer(theme: ScreeningTheme, layerId: string, area: ScreeningArea) {

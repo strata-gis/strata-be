@@ -47,7 +47,7 @@ const fakeProvider: GatewayProviderAdapter = {
 const auth = () => ({ authorization: `Bearer ${token}` });
 
 beforeAll(async () => {
-  const config = createConfig();
+  const config = { ...createConfig(), AGENT_JOBS_ENABLED: true, GIS_WORKER_ENABLED: true };
   if (!config.isTest) throw new Error(`Refusing integration with NODE_ENV=${config.NODE_ENV}`);
   prisma = createPrisma(config.DATABASE_URL);
   taskQueue = createLocalTaskQueue(config);
@@ -724,8 +724,10 @@ describe('B5-B7 agents, enterprise, public API', () => {
     const run = await app.inject({
       method: 'POST',
       url: '/v1/gis-runs',
-      headers: auth(),
-      payload: { kind: 'headless-agent', payload: { workspaceId: 'abc123' } },
+      headers: { ...auth(), 'idempotency-key': 'managed-gis-run' },
+      payload: { workspaceId: (await app.inject({ method: 'POST', url: '/v1/workspaces', headers: auth(),
+        payload: { fingerprint: 'managed-gis-run', name: 'Managed GIS run' } })).json().id,
+      kind: 'agent:demo_area_report', maxCredits: 5, payload: { bbox: [9.18, 45.46, 9.2, 45.48] } },
     });
     expect(run.statusCode).toBe(200);
     expect(run.json().status).toBe('queued');

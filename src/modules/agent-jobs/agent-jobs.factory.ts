@@ -7,6 +7,7 @@ import type { ArtifactResolver } from '../datahub/artifact-resolvers.js';
 import type { ArtifactStorage } from '../datahub/artifact-storage.js';
 import type { GatewayService } from '../gateway/gateway.service.js';
 import type { PricingRepository } from '../pricing/pricing.repository.js';
+import type { WorkspaceAuthorizer } from '../workspaces/workspaces.authorizer.js';
 import { createGatewayChatModel } from './ai/gateway-chat-model.js';
 import { createAgentJobsDispatcher } from './agent-jobs.dispatch.js';
 import { createAgentJobsLeaseRepository } from './agent-jobs.lease.repository.js';
@@ -21,6 +22,7 @@ import { createAgentJobsService } from './agent-jobs.service.js';
 import { createAgentJobsTaskRoutes } from './agent-jobs.task-routes.js';
 import type { AgentDefinition } from './agent-jobs.types.js';
 import { createAgentJobsWorker } from './agent-jobs.worker.js';
+import { createJobFiles } from './agent-jobs.files.js';
 
 /** Wires the agent-jobs module so app.ts only registers routes and the artifact resolver. */
 export function createAgentJobsModule(deps: {
@@ -33,6 +35,7 @@ export function createAgentJobsModule(deps: {
   gatewayService: Pick<GatewayService, 'prepare'>;
   authService: Pick<AuthService, 'getUserContext'>;
   definitions: readonly AgentDefinition[];
+  authorizeWorkspace: WorkspaceAuthorizer;
 }) {
   const { config, storage } = deps;
   const repo = createAgentJobsRepository(deps.prisma);
@@ -40,8 +43,10 @@ export function createAgentJobsModule(deps: {
   const recovery = createAgentJobsRecoveryRepository(deps.prisma);
   const registry = createAgentRegistry(deps.definitions, config.AGENT_JOBS_AGENTS);
   const dispatchPending = createAgentJobsDispatcher({ recovery, taskQueue: deps.taskQueue });
-  const service = createAgentJobsService({ enabled: config.AGENT_JOBS_ENABLED, maxActivePerUser: config.AGENT_JOBS_MAX_ACTIVE_PER_USER,
-    repo, lease, registry, pricingRepo: deps.pricingRepo, creditsService: deps.creditsService, dispatchPending });
+  const service = createAgentJobsService({ enabled: config.AGENT_JOBS_ENABLED, remoteRunnerEnabled: config.REMOTE_RUNNER_ENABLED,
+    gisWorkerEnabled: config.GIS_WORKER_ENABLED, maxActivePerUser: config.AGENT_JOBS_MAX_ACTIVE_PER_USER,
+    repo, lease, registry, pricingRepo: deps.pricingRepo, creditsService: deps.creditsService, dispatchPending,
+    authorizeWorkspace: deps.authorizeWorkspace });
   const queries = createAgentJobsQueries({ repo, service, registry, pricingRepo: deps.pricingRepo, storage });
   const processRun = createAgentJobsWorker({
     repo, lease, registry, storage, dispatchPending,
@@ -72,6 +77,9 @@ export function createAgentJobsModule(deps: {
     artifactResolver,
     registry,
     service,
+    lease,
+    createFiles: (jobId: string) => createJobFiles({ storage, repo, jobId,
+      ttlMs: config.AGENT_JOBS_ARTIFACT_TTL_SECONDS * 1000 }),
     queries,
     processRun,
     reconcile,

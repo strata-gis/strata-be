@@ -1,0 +1,56 @@
+services:
+  remote-agents-postgres:
+    image: pgvector/pgvector:pg17
+    container_name: strata-remote-agents-postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: strata_test
+    ports:
+      - "35433:5432"
+    volumes:
+      - ${STRATA_REMOTE_AGENTS_ROOT:-/Volumes/LLM_MODELS/strata-remote-agents}/postgres:/var/lib/postgresql/data
+      - ./docker/initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d strata_test"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  remote-agents-chroma:
+    image: chromadb/chroma:1.5.3
+    container_name: strata-remote-agents-chroma
+    ports:
+      - "38001:8000"
+    volumes:
+      - ${STRATA_REMOTE_AGENTS_ROOT:-/Volumes/LLM_MODELS/strata-remote-agents}/chroma:/data
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8000 && printf 'GET /api/v2/heartbeat HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 && grep -q '200 OK' <&3"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  remote-agents-gis-worker:
+    build:
+      context: ./gis-worker
+      platforms: ["linux/amd64"]
+    image: strata-gis-worker:local
+    container_name: strata-remote-agents-gis-worker
+    environment:
+      TASK_HANDLER_SECRET: ${TASK_HANDLER_SECRET:-local-synthetic-worker-secret-0001}
+    ports:
+      - "38080:8080"
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+      - /scratch:size=256m,uid=10001,gid=10001,mode=0700
+    volumes:
+      - ${STRATA_REMOTE_AGENTS_ROOT:-/Volumes/LLM_MODELS/strata-remote-agents}/artifacts:/artifacts
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: ["ALL"]
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import socket; s=socket.create_connection(('127.0.0.1',8080),2); s.close()"]
+      interval: 5s
+      timeout: 3s
+      retries: 20

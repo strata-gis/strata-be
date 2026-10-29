@@ -3,9 +3,9 @@ import { Type, type Static } from 'typebox';
 export const AgentJobIdParams = Type.Object({ id: Type.String({ minLength: 1, maxLength: 64 }) });
 
 export const AgentJobContextBody = Type.Object({
+  workspaceId: Type.String({ minLength: 1, maxLength: 64 }),
   chatSessionId: Type.Optional(Type.String({ minLength: 1, maxLength: 200 })),
   clientSessionId: Type.Optional(Type.String({ minLength: 1, maxLength: 200 })),
-  workspaceId: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
   agentRunId: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
   agentMode: Type.Optional(Type.String({ minLength: 1, maxLength: 40 })),
 }, { additionalProperties: false });
@@ -19,14 +19,16 @@ export type AgentJobQuoteBody = Static<typeof AgentJobQuoteBody>;
 
 export const CreateAgentJobBody = Type.Object({
   agentId: Type.String({ minLength: 1, maxLength: 60 }),
+  executorKind: Type.Optional(Type.Union([Type.Literal('SERVER'), Type.Literal('DEVICE'), Type.Literal('GIS_WORKER')], { default: 'SERVER' })),
   input: Type.Record(Type.String(), Type.Unknown()),
   /** Hard spending cap accepted by the user; must cover the quoted maximum. */
   maxCredits: Type.Integer({ minimum: 1, maximum: 100_000 }),
-  context: Type.Optional(AgentJobContextBody),
+  context: AgentJobContextBody,
 }, { additionalProperties: false });
 export type CreateAgentJobBody = Static<typeof CreateAgentJobBody>;
 
 export const AgentJobListQuery = Type.Object({
+  workspaceId: Type.String({ minLength: 1, maxLength: 64 }),
   status: Type.Optional(Type.Union([Type.Literal('active'), Type.Literal('terminal'), Type.Literal('all')], { default: 'all' })),
   chatSessionId: Type.Optional(Type.String({ minLength: 1, maxLength: 200 })),
   clientSessionId: Type.Optional(Type.String({ minLength: 1, maxLength: 200 })),
@@ -45,5 +47,7 @@ export type AgentJobEventsQuery = Static<typeof AgentJobEventsQuery>;
 export const AgentJobApproveBody = Type.Object({
   gate: Type.String({ minLength: 1, maxLength: 60 }),
   decision: Type.Union([Type.Literal('approve'), Type.Literal('reject')]),
+  motivation: Type.String({ minLength: 3, maxLength: 2000 }),
+  diff: Type.Record(Type.String(), Type.Unknown()),
 }, { additionalProperties: false });
 export type AgentJobApproveBody = Static<typeof AgentJobApproveBody>;
