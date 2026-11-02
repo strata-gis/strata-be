@@ -351,7 +351,7 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
   const agentJobs = createAgentJobsModule({ config, prisma, taskQueue, storage: artifactStorage, pricingRepo, creditsService,
     gatewayService, authService, authorizeWorkspace, definitions: deps.agentDefinitions ?? DEFAULT_AGENT_DEFINITIONS });
   const remoteRunnerService = createRemoteRunnerService({ enabled: config.REMOTE_RUNNER_ENABLED,
-    repo: createRemoteRunnerRepository(prisma), authorizeWorkspace, agentJobs: agentJobs.service, agentLease: agentJobs.lease });
+    repo: createRemoteRunnerRepository(prisma), authorizeWorkspace, agentJobs: agentJobs.service });
   artifactResolvers.push(agentJobs.artifactResolver);
   if (config.AGENT_JOBS_ENABLED) mcpExecutors['strata-agents'] = agentJobs.mcpExecutor;
   const treesService = createTreesService({

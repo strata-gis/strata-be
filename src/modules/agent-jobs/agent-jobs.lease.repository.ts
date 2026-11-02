@@ -20,7 +20,36 @@ export interface TerminalOutcome {
   error?: string;
 }
 
+export type FinishAgentJobInTransaction = (
+  tx: Prisma.TransactionClient,
+  id: string,
+  token: string | null,
+  outcome: TerminalOutcome,
+) => Promise<AgentJob>;
+
 const leaseUntil = () => new Date(Date.now() + LEASE_MS);
+
+/** Builds the canonical terminal transition so related domain rows can share its transaction. */
+export function createFinishAgentJobInTransaction(prisma: Database): FinishAgentJobInTransaction {
+  const wallet = createCreditsWallet(prisma);
+  return async (tx, id, token, outcome) => {
+    if (outcome.result) assertMetadataOnly(outcome.result, 'result');
+    await lockJob(tx, id);
+    const job = await tx.agentJob.findUniqueOrThrow({ where: { id } });
+    if (isTerminal(job.status)) return job;
+    if (token !== null && job.leaseToken !== token) throw conflict('Agent job lease lost', 'agent_job_lease_lost');
+    await wallet.settle(tx, job.creditHoldId, Math.min(job.spentCredits, job.budgetCredits));
+    const finished = await tx.agentJob.update({ where: { id }, data: {
+      status: outcome.status, phase: 'done', result: outcome.result ? toJsonValue(outcome.result) : undefined,
+      errorCode: outcome.errorCode ?? null, error: outcome.error?.slice(0, 500) ?? null,
+      cancelRequested: outcome.status === 'CANCELLED' ? true : undefined,
+      pendingGate: null, leaseToken: null, leaseUntil: null, finishedAt: new Date(),
+    } });
+    await appendJobEvent(tx, id, 'terminal', { status: outcome.status.toLowerCase(), spentCredits: job.spentCredits,
+      ...(outcome.errorCode ? { errorCode: outcome.errorCode } : {}) });
+    return finished;
+  };
+}
 
 /** Locks the job and proves the caller still owns its lease (generalized from discovery steps). */
 async function lockLeased(tx: Prisma.TransactionClient, jobId: string, token: string): Promise<AgentJob> {
@@ -34,6 +63,7 @@ async function lockLeased(tx: Prisma.TransactionClient, jobId: string, token: st
 
 export function createAgentJobsLeaseRepository(prisma: Database) {
   const wallet = createCreditsWallet(prisma);
+  const finishInTransaction = createFinishAgentJobInTransaction(prisma);
   return {
     async claim(id: string): Promise<string | undefined> {
       const token = randomUUID();
@@ -78,22 +108,7 @@ export function createAgentJobsLeaseRepository(prisma: Database) {
      * idle job) the lease is not checked.
      */
     async finish(id: string, token: string | null, outcome: TerminalOutcome) {
-      if (outcome.result) assertMetadataOnly(outcome.result, 'result');
-      return prisma.$transaction(async (tx) => {
-        await lockJob(tx, id);
-        const job = await tx.agentJob.findUniqueOrThrow({ where: { id } });
-        if (isTerminal(job.status)) return job;
-        if (token !== null && job.leaseToken !== token) throw conflict('Agent job lease lost', 'agent_job_lease_lost');
-        await wallet.settle(tx, job.creditHoldId, Math.min(job.spentCredits, job.budgetCredits));
-        const finished = await tx.agentJob.update({ where: { id }, data: {
-          status: outcome.status, phase: 'done', result: outcome.result ? toJsonValue(outcome.result) : undefined,
-          errorCode: outcome.errorCode ?? null, error: outcome.error?.slice(0, 500) ?? null,
-          pendingGate: null, leaseToken: null, leaseUntil: null, finishedAt: new Date(),
-        } });
-        await appendJobEvent(tx, id, 'terminal', { status: outcome.status.toLowerCase(), spentCredits: job.spentCredits,
-          ...(outcome.errorCode ? { errorCode: outcome.errorCode } : {}) });
-        return finished;
-      });
+      return prisma.$transaction((tx) => finishInTransaction(tx, id, token, outcome));
     },
     /**
      * Journals one side effect. A finished operation is replayed (and must have the same input);

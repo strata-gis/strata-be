@@ -3,7 +3,6 @@ import { requestIdentity } from '../../core/idempotency.js';
 import { hasForbiddenGisContent } from '../../core/privacy.js';
 import { generateOpaqueToken, hashToken } from '../../core/tokens.js';
 import type { UserContext } from '../auth/auth.types.js';
-import type { AgentJobsLeaseRepository } from '../agent-jobs/agent-jobs.lease.repository.js';
 import type { AgentJobsService } from '../agent-jobs/agent-jobs.service.js';
 import type { WorkspaceAuthorizer } from '../workspaces/workspaces.authorizer.js';
 import type { RemoteRunnerRepository } from './remote-runner.repository.js';
@@ -18,7 +17,7 @@ function taskView(task: { id: string; agentJobId: string; workspaceId: string; d
 }
 
 export function createRemoteRunnerService(deps: { enabled: boolean; repo: RemoteRunnerRepository; authorizeWorkspace: WorkspaceAuthorizer;
-  agentJobs: Pick<AgentJobsService, 'ownedJob' | 'cancel'>; agentLease: Pick<AgentJobsLeaseRepository, 'finish'> }) {
+  agentJobs: Pick<AgentJobsService, 'ownedJob'> }) {
   function assertEnabled() {
     if (!deps.enabled) throw forbidden('Remote runner is not enabled', 'remote_runner_disabled');
   }
@@ -83,12 +82,7 @@ export function createRemoteRunnerService(deps: { enabled: boolean; repo: Remote
       const device = await deps.repo.findDevice(id);
       if (!device) throw notFound('Device not found', 'device_not_found');
       await deps.authorizeWorkspace(user, device.workspaceId, 'manage');
-      const tasks = await deps.repo.activeTasksForDevice(id);
       await deps.repo.revokeDevice(id);
-      for (const task of tasks) {
-        await deps.repo.requestCancel(task.id);
-        await deps.agentLease.finish(task.agentJobId, null, { status: 'CANCELLED', errorCode: 'runner_revoked' });
-      }
       return { success: true };
     },
 
@@ -161,11 +155,6 @@ export function createRemoteRunnerService(deps: { enabled: boolean; repo: Remote
     async result(credential: string | null, taskId: string, input: { installationId: string; leaseToken: string; requestId: string;
       status: 'SUCCEEDED' | 'PARTIAL' | 'FAILED'; result?: Record<string, unknown>; errorCode?: string }) {
       await runner(credential, input.installationId);
-      if (await deps.repo.findRequest(taskId, input.requestId)) return { success: true };
-      const lease = await deps.repo.findLease(taskId, input.installationId, hashToken(input.leaseToken));
-      if (!lease) throw conflict('Task lease is invalid or expired', 'task_lease_lost');
-      await deps.agentLease.finish(lease.task.agentJobId, null, { status: input.status, result: input.result,
-        errorCode: input.status === 'FAILED' ? input.errorCode ?? 'remote_task_failed' : undefined });
       const task = await deps.repo.finishTask(taskId, hashToken(input.leaseToken), input);
       if (!task) throw conflict('Task lease is invalid or expired', 'task_lease_lost');
       return { success: true };
@@ -176,9 +165,7 @@ export function createRemoteRunnerService(deps: { enabled: boolean; repo: Remote
       const task = await deps.repo.findTask(id);
       if (!task) throw notFound('Remote task not found', 'remote_task_not_found');
       await deps.authorizeWorkspace(user, task.workspaceId, 'write');
-      await deps.repo.requestCancel(id);
-      await deps.agentJobs.cancel(user, task.agentJobId);
-      await deps.agentLease.finish(task.agentJobId, null, { status: 'CANCELLED', errorCode: 'remote_task_cancelled' });
+      await deps.repo.cancelTask(id, 'user_cancelled');
       return { success: true };
     },
   };

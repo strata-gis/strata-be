@@ -1,6 +1,15 @@
+import { conflict } from '../../core/errors.js';
 import { toJsonValue } from '../../core/json.js';
 import type { Database } from '../../core/prisma.js';
 import type { Prisma } from '../../generated/prisma/index.js';
+import { createFinishAgentJobInTransaction, type TerminalOutcome } from '../agent-jobs/agent-jobs.lease.repository.js';
+
+const TERMINAL_TASK_STATUSES = ['SUCCEEDED', 'PARTIAL', 'FAILED', 'CANCELLED'] as const;
+
+async function lockTask(tx: Prisma.TransactionClient, taskId: string) {
+  await tx.$queryRaw`SELECT id FROM remote_agent_tasks WHERE id = ${taskId} FOR UPDATE`;
+  return tx.remoteAgentTask.findUniqueOrThrow({ where: { id: taskId } });
+}
 
 async function appendEvent(tx: Prisma.TransactionClient, taskId: string, type: string, data: Record<string, unknown> = {}, requestId?: string) {
   const task = await tx.remoteAgentTask.update({ where: { id: taskId }, data: { eventSeq: { increment: 1 } }, select: { eventSeq: true } });
@@ -8,6 +17,21 @@ async function appendEvent(tx: Prisma.TransactionClient, taskId: string, type: s
 }
 
 export function createRemoteRunnerRepository(prisma: Database) {
+  const finishAgentJob = createFinishAgentJobInTransaction(prisma);
+
+  async function cancelTaskInTransaction(tx: Prisma.TransactionClient, taskId: string, reason: string) {
+    const task = await lockTask(tx, taskId);
+    if (TERMINAL_TASK_STATUSES.includes(task.status as typeof TERMINAL_TASK_STATUSES[number])) return task;
+    await finishAgentJob(tx, task.agentJobId, null, { status: 'CANCELLED', errorCode: reason });
+    const now = new Date();
+    const cancelled = await tx.remoteAgentTask.update({ where: { id: taskId }, data: {
+      cancelRequested: true, status: 'CANCELLED', finishedAt: now,
+    } });
+    await tx.taskLease.updateMany({ where: { taskId, releasedAt: null }, data: { releasedAt: now } });
+    await appendEvent(tx, taskId, 'terminal', { status: 'CANCELLED', reason });
+    return cancelled;
+  }
+
   return {
     createPairing(input: { workspaceId: string; pairedById: string; name: string; pairingCodeHash: string; pairingExpiresAt: Date }) {
       return prisma.device.create({ data: input });
@@ -52,12 +76,14 @@ export function createRemoteRunnerRepository(prisma: Database) {
         include: { capabilities: { where: { enabled: true } } }, orderBy: { createdAt: 'desc' }, take: 1 } }, orderBy: { createdAt: 'desc' } });
     },
     revokeDevice(id: string) {
-      const now = new Date();
-      return prisma.$transaction([prisma.device.update({ where: { id }, data: { status: 'REVOKED', revokedAt: now, credentialHash: null,
-        pairingCodeHash: null, pairingExpiresAt: null } }), prisma.runnerInstallation.updateMany({ where: { deviceId: id }, data: { revokedAt: now } })]);
-    },
-    activeTasksForDevice(deviceId: string) {
-      return prisma.remoteAgentTask.findMany({ where: { deviceId, status: { in: ['QUEUED', 'RUNNING'] } } });
+      return prisma.$transaction(async (tx) => {
+        const now = new Date();
+        await tx.device.update({ where: { id }, data: { status: 'REVOKED', revokedAt: now, credentialHash: null,
+          pairingCodeHash: null, pairingExpiresAt: null } });
+        await tx.runnerInstallation.updateMany({ where: { deviceId: id }, data: { revokedAt: now } });
+        const tasks = await tx.remoteAgentTask.findMany({ where: { deviceId: id, status: { in: ['QUEUED', 'RUNNING'] } }, select: { id: true } });
+        for (const task of tasks) await cancelTaskInTransaction(tx, task.id, 'runner_revoked');
+      });
     },
     findDevice(id: string) { return prisma.device.findUnique({ where: { id } }); },
     async deviceHasCapability(deviceId: string, capability: string) {
@@ -101,9 +127,6 @@ export function createRemoteRunnerRepository(prisma: Database) {
         return tx.remoteAgentTask.findUniqueOrThrow({ where: { id: task.id } });
       });
     },
-    findLease(taskId: string, installationId: string, tokenHash: string) {
-      return prisma.taskLease.findFirst({ where: { taskId, installationId, tokenHash, releasedAt: null, expiresAt: { gt: new Date() } }, include: { task: true } });
-    },
     async progress(taskId: string, tokenHash: string, input: { installationId: string; requestId: string; phase: string; done: number; total: number;
       data?: Record<string, unknown>; expiresAt: Date }) {
       return prisma.$transaction(async (tx) => {
@@ -118,24 +141,30 @@ export function createRemoteRunnerRepository(prisma: Database) {
         return lease.task;
       });
     },
-    async finishTask(taskId: string, tokenHash: string, input: { installationId: string; requestId: string; status: string }) {
+    async finishTask(taskId: string, tokenHash: string, input: { installationId: string; requestId: string;
+      status: TerminalOutcome['status']; result?: Record<string, unknown>; errorCode?: string }) {
       return prisma.$transaction(async (tx) => {
-        const replay = await tx.taskEvent.findFirst({ where: { taskId, requestId: input.requestId } });
-        if (replay) return tx.remoteAgentTask.findUnique({ where: { id: taskId } });
+        const task = await lockTask(tx, taskId);
+        const replay = await tx.taskEvent.findUnique({ where: { requestId: input.requestId } });
+        if (replay?.taskId === taskId && replay.type === 'terminal') return task;
+        if (replay) throw conflict('Task already concluded with another request', 'remote_task_terminal');
+        if (task.status === 'CANCELLED') throw conflict('Task was cancelled', 'remote_task_cancelled');
+        if (TERMINAL_TASK_STATUSES.includes(task.status as typeof TERMINAL_TASK_STATUSES[number])) {
+          throw conflict('Task already concluded with another request', 'remote_task_terminal');
+        }
         const lease = await tx.taskLease.findFirst({ where: { taskId, installationId: input.installationId, tokenHash, releasedAt: null,
-          expiresAt: { gt: new Date() } }, include: { task: true } });
+          expiresAt: { gt: new Date() } } });
         if (!lease) return null;
-        const task = await tx.remoteAgentTask.update({ where: { id: taskId }, data: { status: input.status, finishedAt: new Date() } });
-        await tx.taskLease.update({ where: { id: lease.id }, data: { releasedAt: new Date() } });
+        await finishAgentJob(tx, task.agentJobId, null, { status: input.status, result: input.result,
+          errorCode: input.status === 'FAILED' ? input.errorCode ?? 'remote_task_failed' : undefined });
+        const finished = await tx.remoteAgentTask.update({ where: { id: taskId }, data: { status: input.status, finishedAt: new Date() } });
+        await tx.taskLease.updateMany({ where: { taskId, releasedAt: null }, data: { releasedAt: new Date() } });
         await appendEvent(tx, taskId, 'terminal', { status: input.status }, input.requestId);
-        return task;
+        return finished;
       });
     },
-    requestCancel(id: string) {
-      return prisma.remoteAgentTask.update({ where: { id }, data: { cancelRequested: true, status: 'CANCELLED', finishedAt: new Date() } });
-    },
-    findRequest(taskId: string, requestId: string) {
-      return prisma.taskEvent.findFirst({ where: { taskId, requestId } });
+    cancelTask(id: string, reason: 'user_cancelled' | 'runner_revoked') {
+      return prisma.$transaction((tx) => cancelTaskInTransaction(tx, id, reason));
     },
   };
 }
