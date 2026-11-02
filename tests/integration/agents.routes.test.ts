@@ -68,7 +68,7 @@ describe('managed agent policies', () => {
     try {
       const agents = await app.inject({ method: 'GET', url: '/v1/agents', headers: auth() });
       expect(agents.statusCode).toBe(200);
-      expect(agents.json().toolCatalogVersion).toBe(11);
+      expect(agents.json().toolCatalogVersion).toBe(12);
       const reviewer = agents.json().items.find((item: { mode: string }) => item.mode === 'reviewer');
       expect(reviewer).toMatchObject({ label: 'Reviewer' });
       expect(reviewer.allowedTools).toContain('search_workspace');
@@ -81,7 +81,7 @@ describe('managed agent policies', () => {
 
       const policy = await app.inject({ method: 'GET', url: '/v1/agents/policy', headers: auth() });
       expect(policy.statusCode).toBe(200);
-      expect(policy.json().toolCatalogVersion).toBe(11);
+      expect(policy.json().toolCatalogVersion).toBe(12);
       expect(Array.isArray(policy.json().mcpTools)).toBe(true);
       expect(policy.json().modes).toContain('ask_before_edits');
       expect(policy.json().allowedTools).toContain('web_search');
@@ -174,11 +174,11 @@ describe('managed agent policies', () => {
         stream: false,
         agent_mode: 'auto_edit',
         messages: [{ role: 'user', content: 'Plan this' }],
-        tools: [{ name: 'web_search' }, { name: 'datahub_extract' }, { name: 'trees_detect' }, { name: 'unknown_future_tool' }],
+        tools: [{ name: 'web_search' }, { name: 'read_chat_history' }, { name: 'datahub_extract' }, { name: 'trees_detect' }, { name: 'unknown_future_tool' }],
       },
     });
     expect(denied.statusCode).toBe(200);
-    expect(lastProviderTools).toEqual([{ name: 'web_search' }]);
+    expect(lastProviderTools).toEqual([{ name: 'web_search' }, { name: 'read_chat_history' }]);
     const audit = await prisma.auditEvent.findFirst({
       where: { userId, type: 'policy_denied', toolName: 'datahub_extract' },
       orderBy: { createdAt: 'desc' },

@@ -21,6 +21,7 @@ export const READ_ONLY_TOOL_IDS = [
   'list_database_connections',
   'describe_database_schema',
   'query_sql',
+  'read_chat_history',
 ] as const;
 
 export const MUTATING_TOOL_IDS = [

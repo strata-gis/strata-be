@@ -65,7 +65,7 @@ describe('MCP gateway', () => {
 
     const policy = await app.inject({ method: 'GET', url: '/v1/agents/policy', headers: auth() });
     expect(policy.statusCode).toBe(200);
-    expect(policy.json().toolCatalogVersion).toBe(11);
+    expect(policy.json().toolCatalogVersion).toBe(12);
     expect(policy.json().mcpTools.map((tool: { name: string }) => tool.name)).toContain('mcp__nominatim__geocode');
     expect(policy.json().allowedTools).not.toContain('mcp__nominatim__geocode');
   });
