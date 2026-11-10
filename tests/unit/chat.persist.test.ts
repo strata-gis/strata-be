@@ -46,4 +46,37 @@ describe('chat.persist', () => {
     expect(sanitizePersistedText(`token ${'A'.repeat(80)}`)).toBe('token [binary omitted]');
     expect(sanitized.length).toBeLessThanOrEqual(PERSIST_CONTENT_CAP);
   });
+
+  // Assistant replies describe layers as "Polygon (2.031 feature)" or
+  // "MultiPolygon (EPSG:3003)". Those are geometry types, not coordinates.
+  it('keeps geometry type names followed by a non-coordinate parenthesis', () => {
+    const descriptions = [
+      'Tipo geometria: Polygon (2.031 feature)',
+      '| `comuni` | Vettoriale | MultiPolygon (EPSG:3003) | PostGIS |',
+      'Area di servizio: 9 feature MultiLineString (linee), CRS EPSG:3003',
+      '`civici` — PointZ (35.428 feature)',
+      'Layer type: LineString (1 feature)',
+      'Empty input: POINT EMPTY',
+    ];
+    for (const text of descriptions) {
+      expect(sanitizePersistedText(text)).toBe(text);
+    }
+  });
+
+  it('redacts WKT coordinates in every dimension and nesting', () => {
+    const cases: Array<[string, string]> = [
+      ['at POINT Z (12.3 45.6 7) now', 'at [geometry redacted] now'],
+      // QGIS asWkt() writes the dimension suffix without a space.
+      ['PointZ (1720428.5 5032011.25 12)', '[geometry redacted]'],
+      ['LineStringZM (1 2 3 4, 5 6 7 8)', '[geometry redacted]'],
+      ['MultiPolygon (((10.5 45.1, 10.6 45.1, 10.6 45.2, 10.5 45.1)), ((1 1, 2 2, 1 2, 1 1)))', '[geometry redacted]'],
+      ['LINESTRING(-1.5 2, 3 -4.25) e poi', '[geometry redacted] e poi'],
+      ['POINT(1.5e-05 2)', '[geometry redacted]'],
+    ];
+    for (const [text, expected] of cases) {
+      expect(sanitizePersistedText(text)).toBe(expected);
+    }
+    const collection = sanitizePersistedText('GEOMETRYCOLLECTION(POINT(1 2), LINESTRING(3 4, 5 6))') ?? '';
+    expect(collection).not.toMatch(/\d/);
+  });
 });
