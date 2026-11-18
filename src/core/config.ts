@@ -231,8 +231,8 @@ export function createConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
 
   const parsed = converted as Static<typeof EnvSchema>;
   if (parsed.MANAGED_ANTHROPIC_FALLBACK_ENABLED &&
-    (!parsed.OPENROUTER_API_KEY?.trim() || !parsed.ANTHROPIC_API_KEY?.startsWith('sk-ant-api'))) {
-    throw new Error('Managed Anthropic fallback requires OpenRouter and a Claude API service key');
+    (!parsed.OPENROUTER_API_KEY?.trim() || !parsed.ANTHROPIC_API_KEY)) {
+    throw new Error('Managed Anthropic fallback requires OpenRouter and Anthropic API credentials');
   }
   if (parsed.TASK_QUEUE_DRIVER === 'cloud' && parsed.GCP_PROJECT_ID.trim().length === 0) {
     throw new Error('Invalid environment configuration:\n  /GCP_PROJECT_ID: required when TASK_QUEUE_DRIVER=cloud');

@@ -13,7 +13,7 @@ import { managedProviderKey } from '../../src/modules/gateway/gateway.cooldown.s
 import { FAST_MODEL, MANAGED_PLAN_MODEL } from '../../src/modules/pricing/curated-models.js';
 
 const OR_KEY = 'synthetic-strata-anthropic-failover';
-const TEST_KEY = 'sk-ant-api03-synthetic-fixture';
+const TEST_KEY = 'sk-ant-usr-synthetic-fixture';
 const CLAUDE_HAIKU = 'claude-haiku-5-5';
 const TOOL = { name: 'list_project_layers', description: 'List layers', input_schema: { type: 'object', properties: {} } };
 const INPUT = { model: 'managed-plan', messages: [{ role: 'user', content: 'synthetic map' }], persist: false };
@@ -46,13 +46,13 @@ function request(payload = {}, stream = false) {
 }
 
 async function startApp() {
-  const config = createConfig();
+  const config = createConfig({
+    ...process.env, DATAHUB_LOCAL_STORAGE_PATH: storagePath, AGENT_JOBS_ENABLED: 'true',
+    OPENROUTER_API_KEY: OR_KEY, ANTHROPIC_API_KEY: TEST_KEY, MANAGED_ANTHROPIC_FALLBACK_ENABLED: 'true',
+  });
   taskQueue = createLocalTaskQueue(config);
   app = await createApp({
-    prisma, taskQueue, agentDefinitions: [createEchoDefinition({ step1: 0, step2: 0 })], config: {
-      ...config, DATAHUB_LOCAL_STORAGE_PATH: storagePath, AGENT_JOBS_ENABLED: true, OPENROUTER_API_KEY: OR_KEY, ANTHROPIC_API_KEY: TEST_KEY,
-      MANAGED_ANTHROPIC_FALLBACK_ENABLED: true,
-    },
+    prisma, config, taskQueue, agentDefinitions: [createEchoDefinition({ step1: 0, step2: 0 })],
   });
 }
 
