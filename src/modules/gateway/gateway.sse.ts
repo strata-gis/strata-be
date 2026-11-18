@@ -5,17 +5,17 @@ export async function* readSseData(body: ReadableStream<Uint8Array>): AsyncItera
 
   async function* flushEvents(text: string, final = false): AsyncIterable<string> {
     buffer += text;
-    let boundary = buffer.indexOf('\n\n');
-    while (boundary >= 0) {
-      const raw = buffer.slice(0, boundary);
-      buffer = buffer.slice(boundary + 2);
+    let boundary = /\r?\n\r?\n/u.exec(buffer);
+    while (boundary) {
+      const raw = buffer.slice(0, boundary.index);
+      buffer = buffer.slice(boundary.index + boundary[0].length);
       const data = raw
         .split(/\r?\n/u)
         .filter((line) => line.startsWith('data:'))
         .map((line) => line.slice(5).trimStart())
         .join('\n');
       if (data) yield data;
-      boundary = buffer.indexOf('\n\n');
+      boundary = /\r?\n\r?\n/u.exec(buffer);
     }
     if (final && buffer.trim()) {
       const data = buffer

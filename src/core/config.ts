@@ -92,6 +92,10 @@ const EnvSchema = Type.Object({
   // is unrelated to the gateway — it is only used by the OpenAI embeddings provider below.
   OPENAI_API_KEY: Type.Optional(Type.String()),
   OPENROUTER_API_KEY: Type.Optional(Type.String()),
+  ANTHROPIC_API_KEY: Type.Optional(Type.String()),
+  MANAGED_ANTHROPIC_FALLBACK_ENABLED: Type.Boolean({ default: false }),
+  MANAGED_ANTHROPIC_DAILY_BUDGET_USD: Type.Number({ default: 2, minimum: 0.01, maximum: 60 }),
+  MANAGED_ANTHROPIC_MONTHLY_BUDGET_USD: Type.Number({ default: 60, minimum: 0.01, maximum: 60 }),
 
   // Managed context/search providers. Tests default to deterministic local adapters; production can
   // opt into upstream services without changing route contracts.
@@ -189,6 +193,10 @@ export function createConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     CREDITS_PURCHASE_URL: env.CREDITS_PURCHASE_URL,
     OPENAI_API_KEY: env.OPENAI_API_KEY,
     OPENROUTER_API_KEY: env.OPENROUTER_API_KEY,
+    ANTHROPIC_API_KEY: env.ANTHROPIC_API_KEY?.trim(),
+    MANAGED_ANTHROPIC_FALLBACK_ENABLED: env.MANAGED_ANTHROPIC_FALLBACK_ENABLED,
+    MANAGED_ANTHROPIC_DAILY_BUDGET_USD: env.MANAGED_ANTHROPIC_DAILY_BUDGET_USD,
+    MANAGED_ANTHROPIC_MONTHLY_BUDGET_USD: env.MANAGED_ANTHROPIC_MONTHLY_BUDGET_USD,
     EMBEDDINGS_PROVIDER: env.EMBEDDINGS_PROVIDER,
     EMBEDDINGS_MODEL: env.EMBEDDINGS_MODEL,
     EMBEDDINGS_DIMENSION: env.EMBEDDINGS_DIMENSION,
@@ -222,6 +230,10 @@ export function createConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   }
 
   const parsed = converted as Static<typeof EnvSchema>;
+  if (parsed.MANAGED_ANTHROPIC_FALLBACK_ENABLED &&
+    (!parsed.OPENROUTER_API_KEY?.trim() || !parsed.ANTHROPIC_API_KEY?.startsWith('sk-ant-api'))) {
+    throw new Error('Managed Anthropic fallback requires OpenRouter and a Claude API service key');
+  }
   if (parsed.TASK_QUEUE_DRIVER === 'cloud' && parsed.GCP_PROJECT_ID.trim().length === 0) {
     throw new Error('Invalid environment configuration:\n  /GCP_PROJECT_ID: required when TASK_QUEUE_DRIVER=cloud');
   }

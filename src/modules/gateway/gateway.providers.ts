@@ -1,3 +1,4 @@
+import type { AnthropicFallbackPlan } from './gateway.anthropic-policy.js';
 import type { AppConfig } from '../../core/config.js';
 import { createAppError } from '../../core/errors.js';
 import { contentText } from './gateway.openai-format.js';
@@ -10,6 +11,8 @@ export interface ProviderCompletionInput {
   model: string;
   /** Exact OpenRouter models permitted if the primary needs a managed fallback. */
   fallbackModels?: string[];
+  requestId?: string;
+  anthropicFallback?: AnthropicFallbackPlan;
   messages: ProviderMessage[];
   system?: string;
   tools?: unknown[];

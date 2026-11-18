@@ -11,7 +11,7 @@ import type { EventsService } from '../events/events.service.js';
 import type { FeatureFlagsService } from '../feature-flags/feature-flags.service.js';
 import { currentModelId } from '../pricing/curated-models.js';
 import { resolveManagedModelRoute, type ManagedModelRoute } from './gateway.model-routing.js';
-import type { GatewayProviderAdapter, ProviderCompletion, ProviderContentBlock, ProviderStreamEvent } from './gateway.providers.js';
+import type { GatewayProviderAdapter, ProviderCompletion } from './gateway.providers.js';
 import { normalizeGatewayMessages } from './gateway.history.js';
 import { createGatewayTelemetry } from './gateway.telemetry.js';
 import { validateGatewayImages } from './gateway.images.js';
@@ -21,47 +21,14 @@ import { parseMcpToolName } from '../mcp/mcp.namespace.js';
 import { MIN_JOB_OUTPUT_TOKENS, type GatewayCallOptions } from './gateway.options.js';
 import { applyManagedLimits, estimateGatewayInputTokens, INPUT_TOKEN_HOLD_CAP, requestedTools, toolName } from './gateway.request.js';
 
-export interface GatewayInput {
-  model: string;
-  stream: boolean;
-  system?: string;
-  messages: Array<{ role: string; content: string | ProviderContentBlock[] }>;
-  tools?: unknown[];
-  max_tokens?: number;
-  agent_mode?: string;
-  agentMode?: string;
-  agentRunId?: string;
-  agentClientSessionId?: string;
-  workspaceId?: string;
-  sessionId?: string;
-  session_id?: string;
-  persist?: boolean;
-}
+import type { GatewayInput, GatewayResult, GatewayStreamResult } from './gateway.types.js';
+import { planAnthropicFallback, type AnthropicFallbackPlan } from './gateway.anthropic-policy.js';
 
-export interface GatewayResult {
-  requestId: string;
-  text: string;
-  /** Model actually served upstream (may be a managed fallback). */
-  model: string;
-  usage: { input_tokens: number; output_tokens: number };
-  raw?: unknown;
-  /** Settles the call and resolves to the credits it cost. */
-  settle: () => Promise<number>;
-  release: () => Promise<void>;
-}
-
-export interface GatewayStreamResult {
-  fail: (error: unknown, partial?: ProviderCompletion) => Promise<void>;
-  requestId: string;
-  stream: AsyncIterable<ProviderStreamEvent>;
-  settle: (completion: ProviderCompletion) => Promise<void>;
-  release: () => Promise<void>;
-}
-
+export type { GatewayInput, GatewayResult, GatewayStreamResult } from './gateway.types.js';
 export { estimateGatewayInputTokens } from './gateway.request.js';
 
 function providerInput(route: ManagedModelRoute, input: GatewayInput, outputTokens: number, signal?: AbortSignal,
-  reasoningEffort?: GatewayCallOptions['reasoningEffort']) {
+  reasoningEffort?: GatewayCallOptions['reasoningEffort'], requestId?: string, fallback?: AnthropicFallbackPlan) {
   return {
     model: route.primaryModel,
     fallbackModels: route.candidateModels,
@@ -71,6 +38,8 @@ function providerInput(route: ManagedModelRoute, input: GatewayInput, outputToke
     maxTokens: outputTokens,
     sessionId: input.session_id,
     signal,
+    requestId,
+    anthropicFallback: fallback,
     ...(reasoningEffort ? { reasoningEffort } : {}),
   };
 }
@@ -85,6 +54,7 @@ export function createGatewayService(deps: {
   auditService?: Pick<AgentsService, 'audit' | 'authorizeGatewayRequest'>;
   chatService?: Pick<ChatService, 'recordGatewayTurn' | 'recordErrorTurn'>;
   provider: GatewayProviderAdapter;
+  anthropicFallbackEnabled?: boolean;
   authorizeWorkspace: WorkspaceAuthorizer;
 }) {
   const { creditsService, featureFlagsService, rateLimitRepository, eventsService, auditService, chatService, provider, authorizeWorkspace } = deps;
@@ -126,7 +96,7 @@ export function createGatewayService(deps: {
       input = { ...input, tools: input.tools?.filter((tool) => !deniedTools.includes(toolName(tool) ?? '')) };
     }
     await deps.cooldown?.check();
-    await auditService?.authorizeGatewayRequest(user, {
+    const authorization = await auditService?.authorizeGatewayRequest(user, {
       mode: input.agent_mode ?? input.agentMode,
       runId: input.agentRunId,
       model: route.primaryModel,
@@ -149,12 +119,22 @@ export function createGatewayService(deps: {
     if (options.billing && outputTokens < MIN_JOB_OUTPUT_TOKENS) {
       throw paymentRequired('Agent job budget too low for this model call', 'agent_job_budget_exhausted');
     }
+    const fallback = deps.anthropicFallbackEnabled
+      ? planAnthropicFallback(route, user.tier, features.allowedModels,
+        Boolean(authorization?.runId && authorization.mode === 'ask_before_edits'))
+      : undefined;
     const quotes = await Promise.all(
       route.candidateModels.map((candidate) => creditsService.quoteCredits(candidate, inputTokens, outputTokens)),
     );
     const estimatedCredits = quotes[route.candidateModels.indexOf(route.primaryModel)]!;
     // An expensive fallback must never inflate the selected model's reservation.
     route.candidateModels = route.candidateModels.filter((_, index) => quotes[index]! <= estimatedCredits);
+    // Keep the OpenRouter model list unchanged. Anthropic may serve a cheaper model
+    // for the automatic option, but its quote still has to fit the original hold.
+    const fallbackCredits = fallback && await creditsService.quoteCredits(
+      fallback.model, inputTokens, Math.min(outputTokens, fallback.maxTokens),
+    );
+    const allowedFallback = fallback && fallbackCredits !== undefined && fallbackCredits <= estimatedCredits ? fallback : undefined;
     const requestId = randomUUID();
     await deps.cooldown?.check();
     await deps.leases?.acquire(requestId);
@@ -169,7 +149,7 @@ export function createGatewayService(deps: {
       await releaseLease(requestId);
       throw error;
     }
-    return { input, route, requestId, holdId, outputTokens, startedAt: Date.now() };
+    return { input, route, requestId, holdId, outputTokens, fallback: allowedFallback, startedAt: Date.now() };
   }
 
   async function settleCompletion(
@@ -181,9 +161,13 @@ export function createGatewayService(deps: {
     completion: ProviderCompletion,
     startedAt: number,
     maxCredits?: number,
+    fallback?: AnthropicFallbackPlan,
   ): Promise<number> {
     try {
-      if (!route.candidateModels.includes(completion.model)) {
+      const modelAllowed = completion.provider === 'anthropic'
+        ? completion.model === fallback?.model
+        : route.candidateModels.includes(completion.model);
+      if (!modelAllowed) {
         if (holdId) await creditsService.settle(holdId, Number.MAX_SAFE_INTEGER);
         await telemetry.emit(user, input, route, requestId, completion, startedAt, 'error', 'upstream_model_not_allowed');
         throw badRequest('Upstream selected a model outside the managed route', 'upstream_model_not_allowed');
@@ -243,7 +227,7 @@ export function createGatewayService(deps: {
 
       try {
         await deps.cooldown?.check();
-        const completion = await provider.complete(providerInput(started.route, normalizedInput, started.outputTokens, options.signal, options.reasoningEffort));
+        const completion = await provider.complete(providerInput(started.route, normalizedInput, started.outputTokens, options.signal, options.reasoningEffort, started.requestId, started.fallback));
         return {
           requestId: started.requestId,
           text: completion.text,
@@ -251,7 +235,7 @@ export function createGatewayService(deps: {
           usage: completion.usage,
           raw: completion.raw,
           settle: () => settleCompletion(started.holdId, user, started.requestId, normalizedInput, started.route, completion,
-            started.startedAt, options.billing?.maxCredits),
+            started.startedAt, options.billing?.maxCredits, started.fallback),
           release: () => releaseHold(started.holdId, started.requestId),
         };
       } catch (error) {
@@ -267,7 +251,7 @@ export function createGatewayService(deps: {
       const holdId = started.holdId as string;
       try {
         await deps.cooldown?.check();
-        const request = providerInput(started.route, normalizedInput, started.outputTokens, signal);
+        const request = providerInput(started.route, normalizedInput, started.outputTokens, signal, undefined, started.requestId, started.fallback);
         const stream = provider.stream
           ? provider.stream(request)
           : (async function* fallback() {
@@ -300,7 +284,7 @@ export function createGatewayService(deps: {
           settle: async (completion) => {
             if (finalized) return;
             finalized = true;
-            await settleCompletion(holdId, user, started.requestId, normalizedInput, started.route, completion, started.startedAt);
+            await settleCompletion(holdId, user, started.requestId, normalizedInput, started.route, completion, started.startedAt, undefined, started.fallback);
           },
           release: () => releaseHold(holdId, started.requestId),
         };

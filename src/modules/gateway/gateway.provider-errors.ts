@@ -8,6 +8,7 @@ export type ManagedProviderError = AppError & {
   limitSource?: string;
   reason?: string;
   partialOutput?: boolean;
+  rejectedBeforeGeneration?: boolean;
 };
 
 export function parseRetryAfter(value: string | null, now = Date.now()): number | undefined {

@@ -1513,6 +1513,23 @@ model ManagedProviderCooldown {
   @@map("managed_provider_cooldowns")
 }
 
+/// Production Claude fallback spend, in USD micros. Uncertain calls retain their reservation.
+model ManagedAnthropicSpend {
+  requestId         String   @id
+  day               DateTime @db.Date
+  model             String
+  reason            String
+  bookedMicros      Int
+  providerRequestId String?
+  settledAt         DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([day])
+  @@map("managed_anthropic_spend")
+}
+
 /// In-flight slots for one provider credential. Opus and other models use separate pools.
 model ManagedProviderLease {
   key        String

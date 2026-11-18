@@ -1,3 +1,4 @@
+import { serviceUnavailable } from '../../core/errors.js';
 import type { AppConfig } from '../../core/config.js';
 import { openRouterUpstreamError } from './gateway.provider-errors.js';
 import { toOpenAiMessages, toOpenAiTools, toolCallsToRawMessage, toolCallsToSseEvents } from './gateway.openai-format.js';
@@ -14,12 +15,28 @@ export function hasTools(input: ProviderCompletionInput): boolean {
 }
 
 const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
+const CONNECTION_FAILURES = new Set(['UND_ERR_CONNECT_TIMEOUT', 'ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'ENETUNREACH', 'EHOSTUNREACH']);
+
+function openRouterConnectionError(error: unknown, signal?: AbortSignal) {
+  const aborted = upstreamAbortError(signal, false);
+  if (aborted) return aborted;
+  const cause = (error as { cause?: { code?: string } } | null)?.cause;
+  if (cause?.code && CONNECTION_FAILURES.has(cause.code)) {
+    // These failures occur before sending the request body. A generic socket error or
+    // deadline can happen after the request was accepted and must not trigger replay.
+    return Object.assign(serviceUnavailable('OpenRouter could not be reached.', 'managed_provider_error'), {
+      rejectedBeforeGeneration: true, upstreamStatus: 503, recoverable: true,
+    });
+  }
+  return error;
+}
+
 const AUTO_ROUTER_MODEL = 'openrouter/auto';
 
 async function parseJsonResponse<T>(response: Response): Promise<T> {
   if (!response.ok) {
     const body = await response.text().catch(() => '');
-    throw openRouterUpstreamError(response.status, body, response.headers.get('retry-after'));
+    throw Object.assign(openRouterUpstreamError(response.status, body, response.headers.get('retry-after')), { rejectedBeforeGeneration: true });
   }
   return (await response.json()) as T;
 }
@@ -93,9 +110,7 @@ export async function openRouterCompletion(config: ProviderConfig, input: Provid
       signal: input.signal,
     });
   } catch (failure) {
-    const aborted = upstreamAbortError(input.signal, false);
-    if (aborted) throw aborted;
-    throw failure;
+    throw openRouterConnectionError(failure, input.signal);
   }
   const data = await parseJsonResponse<OpenRouterCompletionResponse>(response);
   if (data.error) throw openRouterUpstreamError(data.error.code ?? 502, JSON.stringify(data), response.headers.get('retry-after'));
@@ -131,19 +146,18 @@ export async function* openRouterStream(config: ProviderConfig, input: ProviderC
       signal: input.signal,
     });
   } catch (failure) {
-    const aborted = upstreamAbortError(input.signal, false);
-    if (aborted) throw aborted;
-    throw failure;
+    throw openRouterConnectionError(failure, input.signal);
   }
   if (!response.ok || !response.body) {
     const body = await response.text().catch(() => '');
-    throw openRouterUpstreamError(response.status, body, response.headers.get('retry-after'));
+    throw Object.assign(openRouterUpstreamError(response.status, body, response.headers.get('retry-after')), { rejectedBeforeGeneration: true });
   }
 
   // OpenAI-style streaming sends tool_calls incrementally (by index); accumulate until usage arrives.
   const toolCallsByIndex = new Map<number, { id?: string; function?: { name?: string; arguments?: string } }>();
   let sawToolCalls = false;
   let sawContent = false;
+  let sawUsage = false;
   let servedModel = model;
 
   try {
@@ -159,7 +173,8 @@ export async function* openRouterStream(config: ProviderConfig, input: ProviderC
     };
     if (event.error) {
       const error = openRouterUpstreamError(event.error.code ?? 502, data, response.headers.get('retry-after'));
-      error.partialOutput = sawContent || sawToolCalls;
+      error.partialOutput = sawContent || sawToolCalls || sawUsage;
+      error.rejectedBeforeGeneration = !error.partialOutput && !event.usage;
       throw error;
     }
     if (event.model) servedModel = event.model;
@@ -180,6 +195,7 @@ export async function* openRouterStream(config: ProviderConfig, input: ProviderC
       toolCallsByIndex.set(index, acc);
     }
     if (event.usage) {
+      sawUsage = true;
       const usage = usageFromOpenRouter(event.usage, input);
       if (sawToolCalls) {
         for (const sseEvent of toolCallsToSseEvents([...toolCallsByIndex.values()], usage)) {

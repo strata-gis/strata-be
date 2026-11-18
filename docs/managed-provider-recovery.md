@@ -15,3 +15,26 @@ Run `node scripts/configure-provider-monitoring.mjs PROJECT REGION SERVICE GCLOU
 Validation on 2026-10-04: TypeScript checks and production build passed; 308 unit tests passed. The 186 integration tests passed on local PostgreSQL and again on a separate PostgreSQL 17 staging container with a separate Chroma instance. All 41 migrations applied on staging. Staging `/docs/json` exposed the compatible HTTP/SSE error fields. Fixtures are synthetic. Coverage includes cross-instance cooldown, no extra hold during the wait, expiry followed by success, one released and one settled hold, provider/user error separation, and requested-only tool telemetry.
 
 Desktop acceptance additionally requires same-model retry with no tool replay, persistent manual resume after restart, deterministic GIS revalidation and a correctly georeferenced raster. Backend health alone does not prove those outcomes.
+
+## Direct Claude fallback
+
+Set `ANTHROPIC_API_KEY` in the backend secret environment and opt in with
+`MANAGED_ANTHROPIC_FALLBACK_ENABLED=true`. The default caps are USD 2 per UTC day
+and USD 60 per UTC month. The monthly cap tracks Strata gateway usage. Usage by
+other applications against the same Claude account is governed by Claude Console
+limits. Validate model access and data-handling requirements before enabling the
+flag. Apply the additive budget migration before starting the candidate image.
+
+OpenRouter retains priority. The same request can switch providers once after a
+definitive primary rejection or a connection failure before send. A turn with
+partial output, a cancellation, or an ambiguous transport failure keeps the
+existing error path. The automatic model uses Haiku by default, with Sonnet for
+eligible server-authorized complex runs. Explicit Lite and Standard selections
+retain their model. Existing Strata credit eligibility and holds still apply.
+
+`managed_anthropic_spend` records the USD-micros amount, UTC date, model, request
+IDs, reason and settlement time. Missing settlement means the worst-case amount
+is still booked for that period. Review these rows against provider evidence
+before changing their booked amount. `managed_anthropic_completion` records
+confirmed usage and cost without request content. Disable the flag and recreate
+only the backend container to return to OpenRouter-only routing.

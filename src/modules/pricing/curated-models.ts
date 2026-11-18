@@ -21,6 +21,8 @@ export interface CuratedModel {
   agentToolRounds?: number;
 }
 
+export const FAST_MODEL = 'anthropic/claude-haiku-5.5';
+
 const TIER_ORDER: Tier[] = ['FREE', 'PRO', 'ULTRA', 'ENTERPRISE'];
 
 /**
@@ -40,7 +42,7 @@ export const CURATED_MODELS: CuratedModel[] = [
     agentToolRounds: 6,
   },
   {
-    modelId: 'anthropic/claude-haiku-5.5',
+    modelId: FAST_MODEL,
     label: 'Lite',
     kind: 'openrouter',
     category: 'fast',
@@ -96,7 +98,6 @@ export function curatedChatModelsForTier(tier: Tier): string[] {
 }
 
 /** The fast chat model of the catalog (Lite): short, checked outputs such as agent-job summaries. */
-export const FAST_MODEL = CURATED_MODELS.find((model) => model.kind === 'openrouter' && model.category === 'fast')!.modelId;
 
 /** `managed-plan` resolves to Standard on every tier and cannot be overridden by environment. */
 export const MANAGED_PLAN_MODEL = 'anthropic/claude-sonnet-5.5';

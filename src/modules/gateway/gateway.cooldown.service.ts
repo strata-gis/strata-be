@@ -7,13 +7,14 @@ const FUNDING_COOLDOWN_SECONDS = 15 * 60;
 export const PROVIDER_FUNDING_REASON = 'provider_funding_required';
 
 /** Key rotation starts an independent budget scope. Never persist or log the credential. */
-export function managedProviderKey(apiKey: string): string {
-  return createHash('sha256').update(`openrouter:${apiKey}`).digest('hex');
+export function managedProviderKey(apiKey: string, provider = 'openrouter'): string {
+  return createHash('sha256').update(`${provider}:${apiKey}`).digest('hex');
 }
 
 export function createProviderCooldownService(deps: {
   repository: ProviderCooldownRepository;
   apiKey: string;
+  enableAvailabilityCooldown?: boolean;
   alert: (fields: Record<string, unknown>, message: string) => void;
 }) {
   const key = managedProviderKey(deps.apiKey);
@@ -42,6 +43,9 @@ export function createProviderCooldownService(deps: {
         await deps.repository.defer(key, FUNDING_COOLDOWN_SECONDS, err.limitSource ?? 'openrouter_credits', PROVIDER_FUNDING_REASON);
       } else if (err.code === 'managed_provider_busy') {
         await deps.repository.defer(key, err.retryAfter ?? 120, err.limitSource, err.reason);
+      } else if (deps.enableAvailabilityCooldown && err.rejectedBeforeGeneration
+        && (err.upstreamStatus === 429 || (err.upstreamStatus ?? 0) >= 500)) {
+        await deps.repository.defer(key, Math.max(5, Math.min(err.retryAfter ?? 30, 300)), 'openrouter', 'upstream_unavailable');
       }
     },
   };

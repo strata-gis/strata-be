@@ -1,9 +1,5 @@
 import { registerFilesystemObjectRoutes } from './modules/projects/projects.filesystem-storage.js';
-import { createProviderHealthCheck } from './modules/gateway/gateway.provider-health.js';
-import { createProviderCooldownRepository } from './modules/gateway/gateway.cooldown.repository.js';
-import { createProviderCooldownService, managedProviderKey } from './modules/gateway/gateway.cooldown.service.js';
-import { createProviderLeaseRepository } from './modules/gateway/gateway.lease.repository.js';
-import { createProviderLeaseService } from './modules/gateway/gateway.lease.service.js';
+import { createGatewayRuntime } from './modules/gateway/gateway.runtime.js';
 import Fastify, { type FastifyInstance } from 'fastify';
 import jwt from '@fastify/jwt';
 import formbody from '@fastify/formbody';
@@ -52,7 +48,7 @@ import { createModelsRoutes } from './modules/models/models.routes.js';
 import { createModelsService } from './modules/models/models.service.js';
 import { createGatewayRoutes } from './modules/gateway/gateway.routes.js';
 import { createGatewayService } from './modules/gateway/gateway.service.js';
-import { createManagedProviderAdapter, type GatewayProviderAdapter } from './modules/gateway/gateway.providers.js';
+import type { GatewayProviderAdapter } from './modules/gateway/gateway.providers.js';
 import { createEventsRepository } from './modules/events/events.repository.js';
 import { createEventsRoutes } from './modules/events/events.routes.js';
 import { createEventsService } from './modules/events/events.service.js';
@@ -282,19 +278,19 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
     authorize: authorizeWorkspace,
     upsertInbox: (input) => workspacesRepository.upsertWorkspace(input),
   });
-  const providerApiKey = config.OPENROUTER_API_KEY ?? '';
-  const cooldownRepository = createProviderCooldownRepository(prisma);
+  const gatewayRuntime = createGatewayRuntime(config, prisma, {
+    info: (fields, message) => app.log.info(fields, message),
+    warn: (fields, message) => app.log.warn(fields, message),
+    error: (fields, message) => app.log.error(fields, message),
+  }, deps.gatewayProviderAdapter);
   const gatewayService = createGatewayService({
-    cooldown: createProviderCooldownService({ repository: cooldownRepository,
-      apiKey: providerApiKey, alert: (fields, message) => app.log.error(fields, message) }),
-    leases: createProviderLeaseService({ repository: createProviderLeaseRepository(prisma), apiKey: providerApiKey }),
+    ...gatewayRuntime.gateway,
     creditsService,
     featureFlagsService,
     rateLimitRepository,
     eventsService,
     auditService: agentsService,
     chatService,
-    provider: deps.gatewayProviderAdapter ?? createManagedProviderAdapter(config),
     authorizeWorkspace,
   });
   const instructionsService = createInstructionsService({
@@ -487,9 +483,7 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
       processIndexPurge: indexService.processPurgeTask,
       processGisRun: publicApiService.processGisRun,
       runPricingSync: pricingSyncService.run,
-      runProviderHealth: createProviderHealthCheck({ apiKey: providerApiKey,
-        log: (fields, message) => app.log.info(fields, message), warn: (fields, message) => app.log.error(fields, message),
-        clearFunding: () => cooldownRepository.clearFunding(managedProviderKey(providerApiKey)) }),
+      runProviderHealth: gatewayRuntime.runProviderHealth,
       processDataHubExtract: dataHubService.processExtract,
       processDataHubHarvest: harvestService.processHarvest,
       processDiscoveryPack: discoveryService.processPack,
