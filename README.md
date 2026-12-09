@@ -147,6 +147,30 @@ Apri **http://localhost:3001/docs** per l’explorer API interattivo.
 
 ---
 
+## Backend locale al posto di api.getstrata.org
+
+Chi non vuole usare `https://api.getstrata.org/ai/messages` può avviare questo server in locale e puntarci Strata Desktop.
+
+I passi sono quelli dell’[avvio rapido](#avvio-rapido): Docker alza Postgres e Chroma (`npm run db:up`), poi `npm run dev` pubblica l’API su `http://localhost:3001`.
+
+In Strata Desktop apri **AI Settings → Advanced → Backend endpoint** e sostituisci l’URL cloud con:
+
+```text
+http://localhost:3001/ai/messages
+```
+
+![Campo Backend endpoint nelle Impostazioni AI. Sostituisci l’URL cloud con http://localhost:3001/ai/messages.](docs/images/backend-endpoint-settings.png)
+
+Il login e il session token sono quelli del server locale, non dell’account su api.getstrata.org. Senza `OPENROUTER_API_KEY` nel `.env` il gateway usa l’adapter locale deterministico; per i modelli reali imposta la chiave.
+
+Le build desktop già distribuite riscrivono un endpoint `localhost` o `127.0.0.1` verso `https://api.getstrata.org/ai/messages`. Su quelle build, fino all’aggiornamento che conserva l’URL salvato, esporta la variabile prima dell’avvio:
+
+```bash
+export STRATA_PLAN_ENDPOINT=http://localhost:3001/ai/messages
+```
+
+---
+
 ## Test
 
 ```bash
@@ -258,6 +282,6 @@ Note:
 
 ## Licenza
 
-Proprietaria — vedi [`LICENSE`](LICENSE).
+[GNU General Public License, versione 2.0](LICENSE) (GPL-2.0-only), la stessa di Strata Desktop.
 
-Strata Desktop resta **GPL**. Questo backend è il layer cloud commerciale che monetizza l’AI gestita e le funzionalità team, senza limitare il client open source.
+Il servizio su `https://api.getstrata.org` resta il backend hosted. Questo repository è il codice con cui chiunque può eseguire lo stesso server in locale.
