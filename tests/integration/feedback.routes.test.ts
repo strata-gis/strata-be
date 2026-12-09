@@ -55,6 +55,19 @@ describe('POST /v1/feedback', () => {
     expect(frasma.createTask).toHaveBeenCalledOnce();
     expect(github.createIssue.mock.calls[0]?.[0].title).toMatch(/^\[Feedback\]/);
     expect(github.createIssue.mock.calls[0]?.[0].body).toContain('beta@example.com');
+    expect(github.createIssue.mock.calls[0]?.[0].body).toContain('Origine: scrivici');
+  });
+
+  it('labels first-trial feedback from the guide', async () => {
+    github.createIssue.mockClear();
+    const res = await app.inject({
+      method: 'POST',
+      url: '/v1/feedback',
+      payload: { ...valid, source: 'first-trial', title: 'Prima prova' },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(github.createIssue.mock.calls[0]?.[0].title).toBe('[Prima prova] Prima prova');
+    expect(github.createIssue.mock.calls[0]?.[0].body).toContain('Origine: first-trial');
   });
 
   it('rejects a missing or invalid email', async () => {

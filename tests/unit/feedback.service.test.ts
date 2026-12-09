@@ -10,6 +10,7 @@ describe('feedback.format', () => {
   it('prefixes GitHub titles once', () => {
     expect(githubIssueTitle('Login lento')).toBe('[Feedback] Login lento');
     expect(githubIssueTitle('[Feedback] Già prefissato')).toBe('[Feedback] Già prefissato');
+    expect(githubIssueTitle('Prima prova', 'first-trial')).toBe('[Prima prova] Prima prova');
   });
 
   it('keeps contact email and original copy out of the optimized section', () => {
@@ -20,6 +21,7 @@ describe('feedback.format', () => {
       githubUrl: 'https://github.com/strata-gis/strata-fe/issues/12',
     });
     expect(body).toContain('user@example.com');
+    expect(body).toContain('Origine: scrivici');
     expect(body).toContain('### Contesto');
     expect(body).toContain('Dopo il login la gallery resta vuota');
     expect(body).toContain('https://github.com/strata-gis/strata-fe/issues/12');
@@ -75,6 +77,20 @@ describe('feedback.service', () => {
       frasma: { createTask: async () => ({ ok: false }) },
     });
     await expect(service.submit(input)).resolves.toEqual({ ok: true });
+  });
+
+  it('labels first-trial feedback in the issue title and body', async () => {
+    const github = { createIssue: vi.fn(async () => ({ ok: true as const, url: 'https://github.com/x/y/issues/2' })) };
+    const frasma = { createTask: vi.fn(async () => ({ ok: true as const })) };
+    const service = createFeedbackService({
+      optimize: createPassthroughOptimizer(),
+      github,
+      frasma,
+    });
+    await expect(service.submit({ ...input, source: 'first-trial' })).resolves.toEqual({ ok: true });
+    expect(github.createIssue.mock.calls[0]?.[0].title).toBe('[Prima prova] Login lento');
+    expect(github.createIssue.mock.calls[0]?.[0].body).toContain('Origine: first-trial');
+    expect(frasma.createTask.mock.calls[0]?.[0].description).toContain('Origine: first-trial');
   });
 
   it('returns 502 when both destinations fail', async () => {

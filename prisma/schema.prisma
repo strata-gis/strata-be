@@ -1845,3 +1845,17 @@ model AgentJobArtifact {
   @@index([expiresAt, deletedAt])
   @@map("agent_job_artifacts")
 }
+
+/// Anonymous daily counts of marketing-site download clicks. No user id and no desktop client.
+model SiteDownloadEvent {
+  id        String   @id @default(cuid())
+  day       DateTime @db.Date
+  source    String
+  platform  String
+  count     Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([day, source, platform])
+  @@map("site_download_events")
+}

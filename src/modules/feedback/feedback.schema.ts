@@ -6,6 +6,9 @@ export const FeedbackEmailSchema = Type.String({
   description: 'Contact email for the feedback author',
 });
 
+export const FEEDBACK_SOURCES = ['scrivici', 'first-trial'] as const;
+export type FeedbackSource = (typeof FEEDBACK_SOURCES)[number];
+
 export const FeedbackBody = Type.Object(
   {
     email: FeedbackEmailSchema,
@@ -13,6 +16,8 @@ export const FeedbackBody = Type.Object(
     description: Type.String({ minLength: 10, maxLength: 4000 }),
     /** Honeypot. Humans leave this empty; a filled value is ignored without writing destinations. */
     website: Type.Optional(Type.String({ maxLength: 200 })),
+    /** scrivici is the generic contact form. first-trial is the guide's first-map note. */
+    source: Type.Optional(Type.Union([Type.Literal('scrivici'), Type.Literal('first-trial')])),
   },
   { $id: 'FeedbackBody', additionalProperties: false },
 );

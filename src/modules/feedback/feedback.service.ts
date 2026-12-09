@@ -1,5 +1,6 @@
 import { badGateway } from '../../core/errors.js';
 import { formatFeedbackBody, githubIssueTitle, type FeedbackCopy } from './feedback.format.js';
+import type { FeedbackSource } from './feedback.schema.js';
 import type { FeedbackOptimize } from './feedback.optimize.js';
 import type { FrasmaTaskClient, GithubIssueClient } from './feedback.types.js';
 
@@ -7,6 +8,7 @@ export interface SubmitFeedbackInput {
   email: string;
   title: string;
   description: string;
+  source?: FeedbackSource;
 }
 
 export interface FeedbackServiceDeps {
@@ -18,6 +20,7 @@ export interface FeedbackServiceDeps {
 export function createFeedbackService(deps: FeedbackServiceDeps) {
   return {
     async submit(input: SubmitFeedbackInput): Promise<{ ok: true }> {
+      const source = input.source ?? 'scrivici';
       const original: FeedbackCopy = { title: input.title.trim(), description: input.description.trim() };
       let optimized = original;
       try {
@@ -25,15 +28,16 @@ export function createFeedbackService(deps: FeedbackServiceDeps) {
       } catch {
         optimized = original;
       }
-      const title = githubIssueTitle(optimized.title);
+      const title = githubIssueTitle(optimized.title, source);
       const github = await deps.github.createIssue({
         title,
-        body: formatFeedbackBody({ email: input.email, original, optimized }),
+        body: formatFeedbackBody({ email: input.email, source, original, optimized }),
       });
       const frasma = await deps.frasma.createTask({
         title,
         description: formatFeedbackBody({
           email: input.email,
+          source,
           original,
           optimized,
           ...(github.ok && github.url ? { githubUrl: github.url } : {}),

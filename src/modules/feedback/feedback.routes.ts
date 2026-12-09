@@ -35,6 +35,7 @@ export function createFeedbackRoutes(deps: { feedbackService: FeedbackService })
           email: request.body.email.trim(),
           title: request.body.title,
           description: request.body.description,
+          source: request.body.source ?? 'scrivici',
         });
       },
     );

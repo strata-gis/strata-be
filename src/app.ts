@@ -120,6 +120,9 @@ import { createDrawingObjectStore, type DrawingObjectStore } from './modules/dra
 import { createFeedbackFactory } from './modules/feedback/feedback.factory.js';
 import { createFeedbackRoutes } from './modules/feedback/feedback.routes.js';
 import type { FeedbackService } from './modules/feedback/feedback.service.js';
+import { createSiteEventsRepository } from './modules/site-events/site-events.repository.js';
+import { createSiteEventsRoutes } from './modules/site-events/site-events.routes.js';
+import { createSiteEventsService } from './modules/site-events/site-events.service.js';
 import { createAgentJobsModule } from './modules/agent-jobs/agent-jobs.factory.js';
 import type { AgentDefinition } from './modules/agent-jobs/agent-jobs.types.js';
 import { DEFAULT_AGENT_DEFINITIONS } from './modules/agent-jobs/agents/index.js';
@@ -471,6 +474,12 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(createProjectsRoutes({ projectsService }), { prefix: '/v1' });
   await app.register(createDrawingsRoutes({ drawingsService }), { prefix: '/v1' });
   await app.register(createFeedbackRoutes({ feedbackService }), { prefix: '/v1' });
+  await app.register(
+    createSiteEventsRoutes({
+      siteEventsService: createSiteEventsService({ repo: createSiteEventsRepository(prisma) }),
+    }),
+    { prefix: '/v1' },
+  );
   await app.register(agentJobs.routes, { prefix: '/v1' });
   await app.register(createRemoteRunnerRoutes(remoteRunnerService), { prefix: '/v1' });
   await app.register(agentJobs.taskRoutes, { prefix: '/internal/tasks' });
