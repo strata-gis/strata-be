@@ -1859,3 +1859,19 @@ model SiteDownloadEvent {
   @@unique([day, source, platform])
   @@map("site_download_events")
 }
+
+/// Voluntary answers only. All dates are the Monday of the same UTC week.
+model SurveyCount {
+  week      DateTime @db.Date
+  channel   String
+  period    String
+  stage     String
+  usage     String
+  barrier   String
+  count     Int      @default(0)
+  createdAt DateTime @db.Date
+  updatedAt DateTime @db.Date
+
+  @@id([week, channel, period, stage, usage, barrier])
+  @@map("survey_counts")
+}

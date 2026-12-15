@@ -120,6 +120,9 @@ import { createDrawingObjectStore, type DrawingObjectStore } from './modules/dra
 import { createFeedbackFactory } from './modules/feedback/feedback.factory.js';
 import { createFeedbackRoutes } from './modules/feedback/feedback.routes.js';
 import type { FeedbackService } from './modules/feedback/feedback.service.js';
+import { createSurveyRepository } from './modules/survey/survey.repository.js';
+import { createSurveyRoutes } from './modules/survey/survey.routes.js';
+import { createSurveyService } from './modules/survey/survey.service.js';
 import { createSiteEventsRepository } from './modules/site-events/site-events.repository.js';
 import { createSiteEventsRoutes } from './modules/site-events/site-events.routes.js';
 import { createSiteEventsService } from './modules/site-events/site-events.service.js';
@@ -480,6 +483,7 @@ export async function createApp(deps: AppDeps): Promise<FastifyInstance> {
     }),
     { prefix: '/v1' },
   );
+  await app.register(createSurveyRoutes(createSurveyService(createSurveyRepository(prisma))), { prefix: '/v1' });
   await app.register(agentJobs.routes, { prefix: '/v1' });
   await app.register(createRemoteRunnerRoutes(remoteRunnerService), { prefix: '/v1' });
   await app.register(agentJobs.taskRoutes, { prefix: '/internal/tasks' });
